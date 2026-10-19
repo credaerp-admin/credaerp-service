@@ -235,17 +235,61 @@ public class PurchaseOrderHistoryController implements Initializable {
         }
         
         List<Shortage> poItems = shortageDAO.getShortagesByOrderRef(orderRef);
+        if (poItems == null || poItems.isEmpty()) {
+            showAlert("No items found for PO " + orderRef, Alert.AlertType.WARNING);
+            return;
+        }
+
         com.saitech.pos.model.Vendor vendor = null;
         if (selected.getVendorId() > 0) {
             vendor = new com.saitech.pos.dao.VendorDAO().getVendorById(selected.getVendorId());
         }
         
-        String vendorName = vendor != null ? vendor.getName() : "Unknown Vendor";
         String currentUser = "System";
         if (com.saitech.pos.util.SessionManager.getCurrentUser() != null) {
             currentUser = com.saitech.pos.util.SessionManager.getCurrentUser().getUsername();
         }
-        com.saitech.pos.util.PrinterUtil.printPurchaseOrder(orderRef, poItems, vendor, currentUser, success -> {});
+        setBusy(true);
+        com.saitech.pos.util.PrinterUtil.printPurchaseOrder(orderRef, poItems, vendor, currentUser, success -> {
+            javafx.application.Platform.runLater(() -> {
+                setBusy(false);
+                if (Boolean.TRUE.equals(success)) {
+                    showAlert("Purchase Order " + orderRef + " has been sent to the printer.", Alert.AlertType.INFORMATION);
+                } else {
+                    showAlert("Printing was cancelled or failed for PO " + orderRef + ".", Alert.AlertType.WARNING);
+                }
+            });
+        });
+    }
+
+    @FXML
+    private void handleExportPdfPO() {
+        Shortage selected = orderTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert("Please select a PO row first.", Alert.AlertType.WARNING);
+            return;
+        }
+        String orderRef = selected.getOrderRef();
+        if (orderRef == null || orderRef.isEmpty()) {
+            showAlert("Selected item has no PO reference.", Alert.AlertType.WARNING);
+            return;
+        }
+
+        List<Shortage> poItems = shortageDAO.getShortagesByOrderRef(orderRef);
+        if (poItems == null || poItems.isEmpty()) {
+            showAlert("No items found for PO " + orderRef, Alert.AlertType.WARNING);
+            return;
+        }
+
+        com.saitech.pos.model.Vendor vendor = null;
+        if (selected.getVendorId() > 0) {
+            vendor = new com.saitech.pos.dao.VendorDAO().getVendorById(selected.getVendorId());
+        }
+
+        String currentUser = com.saitech.pos.util.SessionManager.getCurrentUser() != null
+                ? com.saitech.pos.util.SessionManager.getCurrentUser().getUsername() : "System";
+
+        com.saitech.pos.util.PrinterUtil.exportPurchaseOrderToPdf(orderRef, poItems, vendor, currentUser, success -> {});
     }
 
     @FXML
@@ -262,12 +306,21 @@ public class PurchaseOrderHistoryController implements Initializable {
         }
         
         List<Shortage> poItems = shortageDAO.getShortagesByOrderRef(orderRef);
+        if (poItems == null || poItems.isEmpty()) {
+            showAlert("No items found for PO " + orderRef, Alert.AlertType.WARNING);
+            return;
+        }
+
         com.saitech.pos.model.Vendor vendor = null;
         if (selected.getVendorId() > 0) {
             vendor = new com.saitech.pos.dao.VendorDAO().getVendorById(selected.getVendorId());
         }
         if (vendor == null) {
-            showAlert("Vendor not found for this PO.", Alert.AlertType.WARNING);
+            showAlert("Vendor not found for this PO. Please assign a vendor before ordering.", Alert.AlertType.WARNING);
+            return;
+        }
+        if (vendor.getPhone() == null || vendor.getPhone().trim().isEmpty()) {
+            showAlert("Vendor '" + vendor.getName() + "' does not have a phone number configured in Vendor Master.", Alert.AlertType.WARNING);
             return;
         }
         

@@ -25,9 +25,11 @@ public class VendorLedgerDAO {
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
+            int tenantId = entry.getTenantId() > 0 ? entry.getTenantId() : TenantContext.getCurrentTenantId();
+            ps.setInt(1, tenantId);
             ps.setInt(2, entry.getVendorId());
-            ps.setDate(3, Date.valueOf(entry.getTransactionDate()));
+            java.time.LocalDate txDate = entry.getTransactionDate() != null ? entry.getTransactionDate() : java.time.LocalDate.now();
+            ps.setDate(3, Date.valueOf(txDate));
             ps.setString(4, entry.getTransactionType());
             if (entry.getReferenceId() != null) ps.setInt(5, entry.getReferenceId()); else ps.setNull(5, Types.INTEGER);
             ps.setString(6, entry.getReferenceNo());

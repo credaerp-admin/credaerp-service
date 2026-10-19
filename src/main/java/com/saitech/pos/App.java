@@ -244,6 +244,14 @@ public class App extends Application {
         // and prevents pg_notify listener from logging a false I/O error on pool close.
         CacheMonitoringService.shutdown();
         com.saitech.pos.service.OwnerReportScheduler.stop();
+
+        // Step 1b: Ensure in-flight owner report completes and pending reports are flushed before pool closes
+        try {
+            com.saitech.pos.service.OwnerReportWorker.processDueSynchronously();
+        } catch (Throwable t) {
+            logger.warn("Error flushing owner reports during shutdown: {}", t.getMessage());
+        }
+
         com.saitech.pos.util.DatabaseInitializer.notifyShutdown();
 
         // Step 2: Backup, scheduler, executor

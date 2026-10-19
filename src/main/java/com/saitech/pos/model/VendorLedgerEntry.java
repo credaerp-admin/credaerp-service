@@ -15,16 +15,22 @@ import java.time.LocalDateTime;
 @Builder
 public class VendorLedgerEntry {
     private int id;
-    private int tenantId;
+    @Builder.Default
+    private int tenantId = 0;
     private int vendorId;
-    private LocalDate transactionDate;
+    @Builder.Default
+    private LocalDate transactionDate = LocalDate.now();
     private String transactionType; // PURCHASE, PURCHASE_RETURN, PAYMENT, ADJUSTMENT, OPENING_BALANCE
     private Integer referenceId;
     private String referenceNo;
-    private BigDecimal debitAmount;  // Decreases payable
-    private BigDecimal creditAmount; // Increases payable
-    private BigDecimal runningBalance;
+    @Builder.Default
+    private BigDecimal debitAmount = BigDecimal.ZERO;  // Decreases payable
+    @Builder.Default
+    private BigDecimal creditAmount = BigDecimal.ZERO; // Increases payable
+    @Builder.Default
+    private BigDecimal runningBalance = BigDecimal.ZERO;
     private String notes;
-    private LocalDateTime createdAt;
+    @Builder.Default
+    private LocalDateTime createdAt = LocalDateTime.now();
     private Integer createdBy;
 }

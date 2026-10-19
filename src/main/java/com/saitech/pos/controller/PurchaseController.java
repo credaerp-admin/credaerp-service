@@ -616,30 +616,107 @@ public class PurchaseController implements Initializable {
         looseQtyCol.setStyle("-fx-alignment: CENTER; -fx-text-fill: -t-text-muted;");
         freeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
         freeQtyCol.setStyle("-fx-alignment: CENTER;");
-        rateCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getPurchaseRate()));
+        rateCol.setCellValueFactory(new PropertyValueFactory<>("purchaseRate"));
         rateCol.setStyle("-fx-alignment: CENTER-RIGHT;");
-        mrpCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getMrp()));
+        rateCol.setCellFactory(col -> new TableCell<>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setText(null);
+                } else {
+                    PurchaseItem pi = (getIndex() >= 0 && getIndex() < getTableView().getItems().size())
+                            ? getTableView().getItems().get(getIndex()) : null;
+                    BigDecimal val = pi != null && pi.getPurchaseRate() != null ? pi.getPurchaseRate() : item;
+                    setText(val != null ? String.format("%.2f", val) : "0.00");
+                }
+            }
+        });
+
+        mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
         mrpCol.setStyle("-fx-alignment: CENTER-RIGHT;");
-        cgstCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getCgstAmount()));
+        mrpCol.setCellFactory(col -> new TableCell<>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setText(null);
+                } else {
+                    PurchaseItem pi = (getIndex() >= 0 && getIndex() < getTableView().getItems().size())
+                            ? getTableView().getItems().get(getIndex()) : null;
+                    BigDecimal val = pi != null && pi.getMrp() != null ? pi.getMrp() : item;
+                    setText(val != null ? String.format("%.2f", val) : "0.00");
+                }
+            }
+        });
+
+        cgstCol.setCellValueFactory(new PropertyValueFactory<>("cgstAmount"));
         cgstCol.setStyle("-fx-alignment: CENTER-RIGHT;");
-        sgstCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getSgstAmount()));
+        cgstCol.setCellFactory(col -> new TableCell<>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setText(null);
+                } else {
+                    PurchaseItem pi = (getIndex() >= 0 && getIndex() < getTableView().getItems().size())
+                            ? getTableView().getItems().get(getIndex()) : null;
+                    BigDecimal val = pi != null && pi.getCgstAmount() != null ? pi.getCgstAmount() : item;
+                    setText(val != null ? String.format("%.2f", val) : "0.00");
+                }
+            }
+        });
+
+        sgstCol.setCellValueFactory(new PropertyValueFactory<>("sgstAmount"));
         sgstCol.setStyle("-fx-alignment: CENTER-RIGHT;");
-        igstCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getIgstAmount()));
+        sgstCol.setCellFactory(col -> new TableCell<>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setText(null);
+                } else {
+                    PurchaseItem pi = (getIndex() >= 0 && getIndex() < getTableView().getItems().size())
+                            ? getTableView().getItems().get(getIndex()) : null;
+                    BigDecimal val = pi != null && pi.getSgstAmount() != null ? pi.getSgstAmount() : item;
+                    setText(val != null ? String.format("%.2f", val) : "0.00");
+                }
+            }
+        });
+
+        igstCol.setCellValueFactory(new PropertyValueFactory<>("igstAmount"));
         igstCol.setStyle("-fx-alignment: CENTER-RIGHT;");
+        igstCol.setCellFactory(col -> new TableCell<>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setText(null);
+                } else {
+                    PurchaseItem pi = (getIndex() >= 0 && getIndex() < getTableView().getItems().size())
+                            ? getTableView().getItems().get(getIndex()) : null;
+                    BigDecimal val = pi != null && pi.getIgstAmount() != null ? pi.getIgstAmount() : item;
+                    setText(val != null ? String.format("%.2f", val) : "0.00");
+                }
+            }
+        });
         
         itcEligibilityCol.setCellValueFactory(new PropertyValueFactory<>("itcEligibility"));
         itcEligibilityCol.setStyle("-fx-alignment: CENTER;");
 
-        netCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getNetAmount()));
+        netCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
         netCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         netCol.setCellFactory(col -> new TableCell<>() {
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
-                if (empty || item == null) {
+                if (empty) {
                     setText(null);
                 } else {
-                    setText(String.format("%.2f", item));
+                    PurchaseItem pi = (getIndex() >= 0 && getIndex() < getTableView().getItems().size())
+                            ? getTableView().getItems().get(getIndex()) : null;
+                    BigDecimal val = pi != null && pi.getNetAmount() != null ? pi.getNetAmount() : item;
+                    setText(val != null ? String.format("%.2f", val) : "0.00");
                 }
             }
         });
@@ -1351,6 +1428,22 @@ public class PurchaseController implements Initializable {
             pi.setPurchaseRate(purchaseRate);
             pi.setCessPercent(selectedItem.getCessPercent() != null ? selectedItem.getCessPercent() : BigDecimal.ZERO);
 
+            BigDecimal totalPacks = effectivePacks(pi);
+            BigDecimal itemGrossBase = purchaseRate.multiply(totalPacks);
+            BigDecimal cessPct = pi.getCessPercent() != null ? pi.getCessPercent() : BigDecimal.ZERO;
+            TaxCalculationService.TaxBreakdown initialBreakdown = taxCalculationService.calculate(
+                    itemGrossBase,
+                    taxPercent,
+                    isInterstatePurchase,
+                    false,
+                    cessPct);
+            pi.setCgstAmount(initialBreakdown.getCgst());
+            pi.setSgstAmount(initialBreakdown.getSgst());
+            pi.setIgstAmount(initialBreakdown.getIgst());
+            pi.setTaxAmount(initialBreakdown.getTotalTax());
+            pi.setCessAmount(initialBreakdown.getCessAmount());
+            pi.setNetAmount(initialBreakdown.getNetAmount());
+
             purchaseItems.add(pi);
             updateTotals();
 
@@ -1701,7 +1794,13 @@ public class PurchaseController implements Initializable {
                 effectivePacks = BigDecimal.valueOf(item.getLooseQuantity()).divide(unitRatio, 8, RoundingMode.HALF_UP);
             }
             if (effectivePacks.compareTo(BigDecimal.ZERO) > 0) {
-                CompanySettings settings = CompanySettingsDAO.getCachedSettings();
+                CompanySettings settings = null;
+                try {
+                    if (com.saitech.pos.util.TenantContext.getOptionalTenantId() != null) {
+                        settings = CompanySettingsDAO.getCachedSettings();
+                    }
+                } catch (Exception ignored) {
+                }
                 boolean buyerGstRegistered = settings != null && settings.isGstRegistered();
                 boolean itcEligible = "ELIGIBLE".equalsIgnoreCase(item.getItcEligibility());
                 if (buyerGstRegistered && itcEligible) {

@@ -78,16 +78,18 @@ public class VendorPaymentDAO {
                     }
 
                     // 2. Post to Vendor Ledger (SSOT for financial position)
-                    com.saitech.pos.model.VendorLedgerEntry ledgerEntry = com.saitech.pos.model.VendorLedgerEntry.builder()
-                            .vendorId(payment.getVendorId())
-                            .transactionDate(payment.getPaymentDate())
-                            .transactionType("PAYMENT")
-                            .referenceId(payment.getId())
-                            .referenceNo("PAY-" + payment.getId())
-                            .debitAmount(payment.getAmount()) // Payment decreases payable
-                            .creditAmount(BigDecimal.ZERO)
-                            .notes((payment.getNotes() != null ? payment.getNotes() : "") + (payment.getPurchaseInvoiceId() != null ? " [Bill-wise]" : " [Unallocated/Advance]"))
-                            .build();
+                    com.saitech.pos.model.VendorLedgerEntry ledgerEntry = new com.saitech.pos.model.VendorLedgerEntry();
+                    ledgerEntry.setTenantId(TenantContext.getCurrentTenantId());
+                    ledgerEntry.setVendorId(payment.getVendorId());
+                    ledgerEntry.setTransactionDate(payment.getPaymentDate());
+                    ledgerEntry.setTransactionType("PAYMENT");
+                    ledgerEntry.setReferenceId(payment.getId());
+                    ledgerEntry.setReferenceNo("PAY-" + payment.getId());
+                    ledgerEntry.setDebitAmount(payment.getAmount() != null ? payment.getAmount() : BigDecimal.ZERO);
+                    ledgerEntry.setCreditAmount(BigDecimal.ZERO);
+                    ledgerEntry.setRunningBalance(BigDecimal.ZERO);
+                    ledgerEntry.setNotes((payment.getNotes() != null ? payment.getNotes() : "") + (payment.getPurchaseInvoiceId() != null ? " [Bill-wise]" : " [Unallocated/Advance]"));
+                    ledgerEntry.setCreatedAt(java.time.LocalDateTime.now());
                     
                     if (!vendorLedgerDAO.postEntry(conn, ledgerEntry)) {
                         conn.rollback();

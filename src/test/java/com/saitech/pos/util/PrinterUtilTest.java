@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class PrinterUtilTest {
@@ -77,5 +78,34 @@ public class PrinterUtilTest {
 
         assertTrue(tempFile.exists());
         assertTrue(tempFile.length() > 0);
+    }
+
+    @Test
+    public void testCreditNoteQuantityIsStrictlyNumerical() {
+        com.saitech.pos.model.SaleReturn sr = new com.saitech.pos.model.SaleReturn();
+        sr.setReturnNo("CR-TEST-001");
+        sr.setReturnDate(java.time.LocalDateTime.now());
+        sr.setTotalAmount(new BigDecimal("150.00"));
+        sr.setNetAmount(new BigDecimal("150.00"));
+
+        com.saitech.pos.model.SaleReturnItem item = new com.saitech.pos.model.SaleReturnItem();
+        item.setItemName("Nocold Tablet");
+        item.setQuantity(15);
+        item.setLooseQuantity(0);
+        item.setUnitRatio(BigDecimal.ONE);
+        item.setMrp(new BigDecimal("10.00"));
+        item.setPrice(new BigDecimal("10.00"));
+        item.setNetAmount(new BigDecimal("150.00"));
+        sr.setItems(Collections.singletonList(item));
+
+        com.saitech.pos.util.print.TransactionPrintDocument doc =
+                com.saitech.pos.util.print.SaleCreditNotePrintLayout.document(sr, "Test Customer", null);
+
+        assertNotNull(doc);
+        assertFalse(doc.rows().isEmpty());
+        List<String> firstRow = doc.rows().get(0);
+        // Column 7 is "QTY."
+        assertEquals("QTY.", doc.columns().get(7).title());
+        assertEquals("15", firstRow.get(7), "Credit note quantity should be numerical only, without 'pcs' suffix");
     }
 }

@@ -339,16 +339,19 @@ public class PurchaseDAO {
                 }
             }
 
-            com.saitech.pos.model.VendorLedgerEntry ledgerEntry = com.saitech.pos.model.VendorLedgerEntry.builder()
-                    .vendorId(invoice.getVendorId())
-                    .transactionDate(invoice.getInvoiceDate())
-                    .transactionType("PURCHASE")
-                    .referenceId(invoiceId)
-                    .referenceNo(invoice.getInvoiceNo())
-                    .debitAmount(BigDecimal.ZERO)
-                    .creditAmount(invoice.getNetAmount()) // Purchase increases payable
-                    .notes("Purchase Invoice recording")
-                    .build();
+            com.saitech.pos.model.VendorLedgerEntry ledgerEntry = new com.saitech.pos.model.VendorLedgerEntry();
+            ledgerEntry.setTenantId(TenantContext.getCurrentTenantId());
+            ledgerEntry.setVendorId(invoice.getVendorId());
+            ledgerEntry.setTransactionDate(invoice.getInvoiceDate());
+            ledgerEntry.setTransactionType("PURCHASE");
+            ledgerEntry.setReferenceId(invoiceId);
+            ledgerEntry.setReferenceNo(invoice.getInvoiceNo());
+            ledgerEntry.setDebitAmount(BigDecimal.ZERO);
+            ledgerEntry.setCreditAmount(invoice.getNetAmount() != null ? invoice.getNetAmount() : BigDecimal.ZERO);
+            ledgerEntry.setRunningBalance(BigDecimal.ZERO);
+            ledgerEntry.setNotes("Purchase Invoice recording");
+            ledgerEntry.setCreatedAt(java.time.LocalDateTime.now());
+            ledgerEntry.setCreatedBy(invoice.getCreatedBy() > 0 ? invoice.getCreatedBy() : (SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : null));
             
             if (!vendorLedgerDAO.postEntry(conn, ledgerEntry)) {
                 throw new SQLException("Failed to post purchase to vendor ledger");
@@ -356,16 +359,19 @@ public class PurchaseDAO {
 
             // 2. Handle immediate payment if applicable (Cash purchase)
             if (invoice.getPaidAmount() != null && invoice.getPaidAmount().compareTo(BigDecimal.ZERO) > 0) {
-                 com.saitech.pos.model.VendorLedgerEntry paymentEntry = com.saitech.pos.model.VendorLedgerEntry.builder()
-                        .vendorId(invoice.getVendorId())
-                        .transactionDate(invoice.getInvoiceDate())
-                        .transactionType("PAYMENT")
-                        .referenceId(invoiceId)
-                        .referenceNo(invoice.getInvoiceNo())
-                        .debitAmount(invoice.getPaidAmount())
-                        .creditAmount(BigDecimal.ZERO)
-                        .notes("Auto-payment for purchase invoice")
-                        .build();
+                com.saitech.pos.model.VendorLedgerEntry paymentEntry = new com.saitech.pos.model.VendorLedgerEntry();
+                paymentEntry.setTenantId(TenantContext.getCurrentTenantId());
+                paymentEntry.setVendorId(invoice.getVendorId());
+                paymentEntry.setTransactionDate(invoice.getInvoiceDate());
+                paymentEntry.setTransactionType("PAYMENT");
+                paymentEntry.setReferenceId(invoiceId);
+                paymentEntry.setReferenceNo(invoice.getInvoiceNo());
+                paymentEntry.setDebitAmount(invoice.getPaidAmount());
+                paymentEntry.setCreditAmount(BigDecimal.ZERO);
+                paymentEntry.setRunningBalance(BigDecimal.ZERO);
+                paymentEntry.setNotes("Auto-payment for purchase invoice");
+                paymentEntry.setCreatedAt(java.time.LocalDateTime.now());
+                paymentEntry.setCreatedBy(invoice.getCreatedBy() > 0 ? invoice.getCreatedBy() : (SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : null));
                 vendorLedgerDAO.postEntry(conn, paymentEntry);
             }
 

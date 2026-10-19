@@ -233,16 +233,19 @@ public class PurchaseReturnDAO {
                     applyPurchaseAdjustmentToInvoice(conn, pReturn.getPurchaseId(), pReturn.getNetAmount());
                     
                     // Post to Vendor Ledger (SSOT for financial position)
-                    com.saitech.pos.model.VendorLedgerEntry ledgerEntry = com.saitech.pos.model.VendorLedgerEntry.builder()
-                            .vendorId(pReturn.getVendorId())
-                            .transactionDate(pReturn.getReturnDate() != null ? pReturn.getReturnDate().toLocalDate() : null)
-                            .transactionType("PURCHASE_RETURN")
-                            .referenceId(returnId)
-                            .referenceNo(pReturn.getReturnNo())
-                            .debitAmount(pReturn.getNetAmount()) // Return decreases payable (Debit)
-                            .creditAmount(BigDecimal.ZERO)
-                            .notes("Purchase Return recording [" + pReturn.getDocumentType() + "]")
-                            .build();
+                    com.saitech.pos.model.VendorLedgerEntry ledgerEntry = new com.saitech.pos.model.VendorLedgerEntry();
+                    ledgerEntry.setTenantId(TenantContext.getCurrentTenantId());
+                    ledgerEntry.setVendorId(pReturn.getVendorId());
+                    ledgerEntry.setTransactionDate(pReturn.getReturnDate() != null ? pReturn.getReturnDate().toLocalDate() : LocalDate.now());
+                    ledgerEntry.setTransactionType("PURCHASE_RETURN");
+                    ledgerEntry.setReferenceId(returnId);
+                    ledgerEntry.setReferenceNo(pReturn.getReturnNo());
+                    ledgerEntry.setDebitAmount(pReturn.getNetAmount() != null ? pReturn.getNetAmount() : BigDecimal.ZERO);
+                    ledgerEntry.setCreditAmount(BigDecimal.ZERO);
+                    ledgerEntry.setRunningBalance(BigDecimal.ZERO);
+                    ledgerEntry.setNotes("Purchase Return recording [" + pReturn.getDocumentType() + "]");
+                    ledgerEntry.setCreatedAt(java.time.LocalDateTime.now());
+                    ledgerEntry.setCreatedBy(pReturn.getCreatedBy() > 0 ? pReturn.getCreatedBy() : (SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : null));
                     
                     if (!vendorLedgerDAO.postEntry(conn, ledgerEntry)) {
                         throw new SQLException("Failed to post return to vendor ledger");
@@ -441,16 +444,19 @@ public class PurchaseReturnDAO {
                 syncVendorOutstandingBalance(conn, vendorId);
                 PurchaseReturn pr = getReturnById(conn, returnId);
                 if (pr != null) {
-                    VendorLedgerEntry ledgerEntry = VendorLedgerEntry.builder()
-                            .vendorId(vendorId)
-                            .transactionDate(pr.getReturnDate() != null ? pr.getReturnDate().toLocalDate() : LocalDate.now())
-                            .transactionType("PURCHASE_RETURN")
-                            .referenceId(returnId)
-                            .referenceNo(pr.getReturnNo())
-                            .debitAmount(netAmount)
-                            .creditAmount(BigDecimal.ZERO)
-                            .notes("Deferred debit note claim settled")
-                            .build();
+                    VendorLedgerEntry ledgerEntry = new VendorLedgerEntry();
+                    ledgerEntry.setTenantId(TenantContext.getCurrentTenantId());
+                    ledgerEntry.setVendorId(vendorId);
+                    ledgerEntry.setTransactionDate(pr.getReturnDate() != null ? pr.getReturnDate().toLocalDate() : LocalDate.now());
+                    ledgerEntry.setTransactionType("PURCHASE_RETURN");
+                    ledgerEntry.setReferenceId(returnId);
+                    ledgerEntry.setReferenceNo(pr.getReturnNo());
+                    ledgerEntry.setDebitAmount(netAmount != null ? netAmount : BigDecimal.ZERO);
+                    ledgerEntry.setCreditAmount(BigDecimal.ZERO);
+                    ledgerEntry.setRunningBalance(BigDecimal.ZERO);
+                    ledgerEntry.setNotes("Deferred debit note claim settled");
+                    ledgerEntry.setCreatedAt(java.time.LocalDateTime.now());
+                    ledgerEntry.setCreatedBy(pr.getCreatedBy() > 0 ? pr.getCreatedBy() : (SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : null));
                     if (!vendorLedgerDAO.postEntry(conn, ledgerEntry)) {
                         throw new SQLException("Failed to post deferred debit note to vendor ledger");
                     }

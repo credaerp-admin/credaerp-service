@@ -34,15 +34,17 @@ public class CustomerLedgerDAO {
 
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, entry.getCustomerId());
-            ps.setDate(2, Date.valueOf(entry.getTransactionDate()));
+            java.time.LocalDate txDate = entry.getTransactionDate() != null ? entry.getTransactionDate() : java.time.LocalDate.now();
+            ps.setDate(2, Date.valueOf(txDate));
             ps.setString(3, entry.getTransactionType());
             ps.setObject(4, entry.getReferenceId());
             ps.setString(5, entry.getReferenceNo());
-            ps.setBigDecimal(6, entry.getDebitAmount());
-            ps.setBigDecimal(7, entry.getCreditAmount());
-            ps.setBigDecimal(8, entry.getRunningBalance());
+            ps.setBigDecimal(6, entry.getDebitAmount() != null ? entry.getDebitAmount() : BigDecimal.ZERO);
+            ps.setBigDecimal(7, entry.getCreditAmount() != null ? entry.getCreditAmount() : BigDecimal.ZERO);
+            ps.setBigDecimal(8, entry.getRunningBalance() != null ? entry.getRunningBalance() : BigDecimal.ZERO);
             ps.setString(9, entry.getNotes());
-            ps.setInt(10, TenantContext.getCurrentTenantId());
+            int tenantId = entry.getTenantId() > 0 ? entry.getTenantId() : TenantContext.getCurrentTenantId();
+            ps.setInt(10, tenantId);
 
             int affected = ps.executeUpdate();
             if (affected > 0) {

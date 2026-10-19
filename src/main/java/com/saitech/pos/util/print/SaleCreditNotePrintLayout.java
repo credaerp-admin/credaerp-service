@@ -128,16 +128,19 @@ public final class SaleCreditNotePrintLayout {
     }
 
     private static String quantityDetails(SaleReturnItem item) {
+        if (item == null) {
+            return "0";
+        }
         String returned = PrintDesignSupport.formatDualQty(item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio());
         int totalPieces = item.getTotalPieces();
         if (item.getFreeQuantity() > 0) {
-            return "Returned: " + returned + "\nFree: " + item.getFreeQuantity() + "\nTotal: " + totalPieces + " pcs";
+            return "Returned: " + returned + "\nFree: " + item.getFreeQuantity() + "\nTotal: " + totalPieces;
         }
-        return returned + "\nTotal: " + totalPieces + " pcs";
+        return returned + "\nTotal: " + totalPieces;
     }
 
     private static String quantityDisplay(SaleReturnItem item) {
-        return item.getTotalPieces() + " pcs";
+        return item != null ? String.valueOf(item.getTotalPieces()) : "0";
     }
 
     private static String packing(SaleReturnItem item) {

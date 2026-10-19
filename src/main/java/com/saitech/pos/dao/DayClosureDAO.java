@@ -780,11 +780,6 @@ public class DayClosureDAO {
                     }
                     
                     conn.commit(); // Atomic commit
-
-                    // Trigger immediate processing of enqueued owner report
-                    if ("CLOSED".equals(closure.getStatus())) {
-                        AppExecutor.executeDbTask(() -> com.saitech.pos.service.OwnerReportWorker.processDue());
-                    }
                     return true;
                 }
             }

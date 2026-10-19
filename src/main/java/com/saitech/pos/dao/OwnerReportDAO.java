@@ -77,6 +77,22 @@ public class OwnerReportDAO {
         }
     }
 
+    public OwnerReportJob getLatestJobForClosure(int closureId) {
+        String sql = "SELECT * FROM owner_report_job WHERE tenant_id=? AND closure_id=? ORDER BY id DESC LIMIT 1";
+        try (Connection c = DatabaseUtil.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setInt(2, closureId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return map(rs);
+                }
+            }
+        } catch (SQLException e) {
+            return null;
+        }
+        return null;
+    }
+
     public List<OwnerReportJob> claimDue(int limit) throws SQLException {
         List<OwnerReportJob> jobs = new ArrayList<>();
         try (Connection c = DatabaseUtil.getConnection()) {

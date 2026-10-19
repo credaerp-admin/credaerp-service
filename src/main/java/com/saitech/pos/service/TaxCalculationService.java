@@ -102,7 +102,13 @@ public class TaxCalculationService {
         BigDecimal sgst = BigDecimal.ZERO;
         BigDecimal igst = BigDecimal.ZERO;
 
-        com.saitech.pos.model.CompanySettings settings = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+        com.saitech.pos.model.CompanySettings settings = null;
+        try {
+            if (com.saitech.pos.util.TenantContext.getOptionalTenantId() != null) {
+                settings = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+            }
+        } catch (Exception ignored) {
+        }
         if (settings != null && settings.isCompositionScheme()) {
             return new TaxBreakdown(netAmount, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, netAmount, BigDecimal.ZERO);
         }

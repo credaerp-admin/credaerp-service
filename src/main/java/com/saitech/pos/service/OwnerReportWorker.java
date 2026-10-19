@@ -22,6 +22,50 @@ public final class OwnerReportWorker {
 
     private OwnerReportWorker() {}
 
+    public static boolean isRunning() {
+        return running.get();
+    }
+
+    public static void processDueSynchronously() {
+        Integer tenantId = TenantContext.getOptionalTenantId();
+        if (tenantId == null || tenantId <= 0) {
+            tenantId = Constants.APP_TENANT_ID;
+        }
+        processDueSynchronously(tenantId);
+    }
+
+    public static void processDueSynchronously(int tenantId) {
+        int waitCount = 0;
+        while (!running.compareAndSet(false, true)) {
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            if (++waitCount > 100) {
+                log.warn("Timed out waiting for inflight OwnerReportWorker for tenant {}", tenantId);
+                return;
+            }
+        }
+        try {
+            TenantContext.runWithTenantCallable(tenantId, () -> {
+                if (!OwnerReportSettings.enabled()) return null;
+                List<OwnerReportJob> batch;
+                while (!(batch = dao.claimDue(5)).isEmpty()) {
+                    for (OwnerReportJob job : batch) {
+                        process(job);
+                    }
+                }
+                return null;
+            });
+        } catch (Exception e) {
+            log.warn("Owner report synchronous processing failed for tenant {}: {}", tenantId, e.getMessage());
+        } finally {
+            running.set(false);
+        }
+    }
+
     public static void processDue() {
         Integer tenantId = TenantContext.getOptionalTenantId();
         if (tenantId == null || tenantId <= 0) {

@@ -379,6 +379,17 @@ public class PrinterUtil {
         }
     }
 
+    public static void exportPurchaseOrderToPdf(String orderRef, List<Shortage> items,
+                                                Vendor vendor, String createdBy,
+                                                Consumer<Boolean> onComplete) {
+        CompanySettings cs = getSettings();
+        exportTransactionToPdf(
+                PurchaseOrderPrintLayout.document(orderRef, items, vendor, createdBy, cs),
+                () -> PurchaseOrderPrintLayout.buildPages(orderRef, items, vendor, createdBy, cs),
+                onComplete,
+                orderRef);
+    }
+
     // ═══════════════════════════════════════════════════════════════════════
     //  Export to PDF (save dialog)
     // ═══════════════════════════════════════════════════════════════════════

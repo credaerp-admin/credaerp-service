@@ -432,9 +432,9 @@ public class DayClosureController implements Initializable {
         final DayClosure closureToSave = currentClosure;
         final boolean isClosingShift = "CLOSED".equals(closureToSave.getStatus());
 
-        javafx.concurrent.Task<Boolean> saveTask = new javafx.concurrent.Task<>() {
+        javafx.concurrent.Task<ShiftCloseOutcome> saveTask = new javafx.concurrent.Task<>() {
             @Override
-            protected Boolean call() throws Exception {
+            protected ShiftCloseOutcome call() throws Exception {
                 // PRE-FLIGHT CHECKS — run on background thread since they touch the DB
                 if (isClosingShift) {
                     DayClosureDAO.PendingItemCounts pending = dao.getPendingItemCounts();
@@ -455,20 +455,61 @@ public class DayClosureController implements Initializable {
                             synchronized (lock) { lock.notifyAll(); }
                         });
                         synchronized (lock) { lock.wait(10_000); } // max 10s wait
-                        if (!proceed[0]) return false; // operator declined
+                        if (!proceed[0]) return new ShiftCloseOutcome(false, false, null, null); // operator declined
                     }
                 }
-                return dao.saveClosure(closureToSave, SessionManager.getCurrentUser().getId());
+                updateMessage("Saving shift closure in database...");
+                boolean saved = dao.saveClosure(closureToSave, SessionManager.getCurrentUser().getId());
+                if (!saved) {
+                    return new ShiftCloseOutcome(false, false, null, null);
+                }
+
+                boolean reportSent = false;
+                String recipient = null;
+                String reportError = null;
+
+                if (isClosingShift && com.saitech.pos.util.OwnerReportSettings.enabled()) {
+                    updateMessage("Generating and sending Owner Operations Report email...");
+                    logger.info("Synchronously delivering Owner Operations Report for shift closure {}...", closureToSave.getId());
+                    try {
+                        com.saitech.pos.service.OwnerReportWorker.processDueSynchronously();
+                        com.saitech.pos.model.OwnerReportJob job = new com.saitech.pos.dao.OwnerReportDAO().getLatestJobForClosure(closureToSave.getId());
+                        if (job != null) {
+                            recipient = job.recipient();
+                            if ("SENT".equals(job.status())) {
+                                reportSent = true;
+                                logger.info("Owner Operations Report successfully emailed to {} for shift closure {}", recipient, closureToSave.getId());
+                            } else {
+                                reportError = job.lastError();
+                                logger.warn("Owner Operations Report status is {} after delivery attempt: {}", job.status(), reportError);
+                            }
+                        }
+                    } catch (Exception ex) {
+                        logger.error("Error delivering Owner Operations Report for shift closure {}", closureToSave.getId(), ex);
+                        reportError = ex.getMessage();
+                    }
+                }
+
+                return new ShiftCloseOutcome(true, reportSent, recipient, reportError);
             }
         };
         progressIndicator.visibleProperty().bind(saveTask.runningProperty());
         saveTask.setOnSucceeded(e -> {
-            boolean success = saveTask.getValue();
-            if (success) {
+            ShiftCloseOutcome outcome = saveTask.getValue();
+            if (outcome != null && outcome.success()) {
                 if (isClosingShift) {
-                    String emailNotice = com.saitech.pos.util.OwnerReportSettings.enabled()
-                        ? "\n\nOwner operations report is being emailed in the background."
-                        : "";
+                    String emailNotice;
+                    if (com.saitech.pos.util.OwnerReportSettings.enabled()) {
+                        if (outcome.reportSent()) {
+                            emailNotice = "\n\n✅ Owner Operations Report has been emailed to " + (outcome.recipient() != null ? outcome.recipient() : "owner") + ".";
+                        } else if (outcome.reportError() != null && !outcome.reportError().isBlank()) {
+                            emailNotice = "\n\n⚠️ Owner report email could not be sent (" + outcome.reportError() + "). It will automatically retry.";
+                        } else {
+                            emailNotice = "\n\nOwner operations report is queued for delivery.";
+                        }
+                    } else {
+                        emailNotice = "";
+                    }
                     AlertUtil.showInfo("Shift Management", "Shift closed successfully. All totals are recorded securely." + emailNotice);
                     String auditDesc = String.format("Shift Closed | Expected: %.2f | Actual: %.2f | Diff: %.2f | Notes: %s",
                         closureToSave.getSystemTotalExpected(),
@@ -476,12 +517,6 @@ public class DayClosureController implements Initializable {
                         closureToSave.getCashShortExcess(),
                         closureToSave.getNotes());
                     auditDAO.log("day_closure", closureToSave.getId(), "SHIFT_CLOSE", auditDesc);
-
-                    // Deliver Owner Operations Report immediately without waiting for backup
-                    AppExecutor.executeDbTask(() -> {
-                        logger.info("JOB OWNER_REPORT action=process status=started trigger=shift_closure");
-                        com.saitech.pos.service.OwnerReportWorker.processDue();
-                    });
 
                     // Background analytics refresh, backup & stock reconciliation
                     AppExecutor.execute(() -> {
@@ -599,4 +634,6 @@ public class DayClosureController implements Initializable {
             calculateDifference();
         });
     }
+
+    private record ShiftCloseOutcome(boolean success, boolean reportSent, String recipient, String reportError) {}
 }

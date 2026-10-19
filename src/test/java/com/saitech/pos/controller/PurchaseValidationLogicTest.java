@@ -76,4 +76,20 @@ class PurchaseValidationLogicTest {
         BigDecimal reconstructed = exGst.multiply(new BigDecimal("1.05")).setScale(2, java.math.RoundingMode.HALF_UP);
         assertEquals(new BigDecimal("225.00"), reconstructed);
     }
+
+    @Test
+    void verifiesPharmacyPackItemCalculation() {
+        // Dolo 650: MRP 32.28, 30% disc -> Net Rate 22.60, 5% GST -> Pur Rate 21.52
+        BigDecimal purchaseRate = PurchaseController.resolvePurchaseRate(
+                "22.60", new BigDecimal("32.28"), new BigDecimal("30.00"), new BigDecimal("5.00"));
+        assertEquals(new BigDecimal("21.52"), purchaseRate);
+
+        com.saitech.pos.service.TaxCalculationService taxService = new com.saitech.pos.service.TaxCalculationService();
+        com.saitech.pos.service.TaxCalculationService.TaxBreakdown breakdown = taxService.calculate(
+                purchaseRate, new BigDecimal("5.00"), false, false, BigDecimal.ZERO);
+
+        assertEquals(new BigDecimal("0.54"), breakdown.getCgst());
+        assertEquals(new BigDecimal("0.54"), breakdown.getSgst());
+        assertEquals(new BigDecimal("22.60"), breakdown.getNetAmount());
+    }
 }
