@@ -18,6 +18,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.List;
@@ -69,9 +70,11 @@ public class YearEndDAO {
             int advOrders = queryInt(conn,
                 "SELECT COUNT(*) FROM advance_order WHERE tenant_id=? AND status NOT IN ('CANCELLED','EXPIRED','CONVERTED')",
                 tenantId);
+            String fyLabel = buildFinancialYearLabel(fyEnd);
+            String cleanFy = fyLabel.replace("FY ", "").trim();
             int unfiledGst = queryInt(conn,
-                "SELECT COUNT(*) FROM gst_filing_period WHERE tenant_id=? AND financial_year=? AND gstr1_status='OPEN'",
-                tenantId, buildFinancialYearLabel(fyEnd));
+                "SELECT COUNT(*) FROM gst_filing_period WHERE tenant_id=? AND (financial_year=? OR financial_year=?) AND gstr1_status='OPEN'",
+                tenantId, fyLabel, cleanFy);
             int negStock = queryInt(conn,
                 "SELECT COUNT(*) FROM item_batch WHERE tenant_id=? AND quantity<0",
                 tenantId);
@@ -475,19 +478,22 @@ public class YearEndDAO {
      * to April (first month of next FY) during year-end closure.
      */
     private void carryForwardItcAtYearEnd(Connection conn, LocalDate fyEnd, int tenantId) throws SQLException {
-        // March of the closing FY (e.g., "032026" for FY 2025-26 ending 31-Mar-2026)
+        // March of the closing FY (support both portal "032026" and ISO "2026-03")
         String marchPeriod = String.format("%02d%04d", fyEnd.getMonthValue(), fyEnd.getYear());
+        String marchIso = YearMonth.from(fyEnd).toString();
         // April of the next FY (e.g., "042026")
         LocalDate nextFyStart = fyEnd.plusDays(1);
         String aprilPeriod = String.format("%02d%04d", nextFyStart.getMonthValue(), nextFyStart.getYear());
-        String nextFyLabel = buildFinancialYearLabel(nextFyStart);
+        int nextStartYear = nextFyStart.getMonthValue() >= 4 ? nextFyStart.getYear() : nextFyStart.getYear() - 1;
+        String nextFyYear = String.format("%d-%d", nextStartYear, nextStartYear + 1);
 
         // Read closing ITC balance from March
         BigDecimal closingItc = BigDecimal.ZERO;
-        String sqlRead = "SELECT closing_itc_balance FROM gst_filing_period WHERE tenant_id = ? AND tax_period = ?";
+        String sqlRead = "SELECT closing_itc_balance FROM gst_filing_period WHERE tenant_id = ? AND (tax_period = ? OR tax_period = ?)";
         try (PreparedStatement ps = conn.prepareStatement(sqlRead)) {
             ps.setInt(1, tenantId);
             ps.setString(2, marchPeriod);
+            ps.setString(3, marchIso);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next() && rs.getBigDecimal(1) != null) {
                     closingItc = rs.getBigDecimal(1);
@@ -517,7 +523,7 @@ public class YearEndDAO {
                 "ON CONFLICT (tenant_id, tax_period) DO UPDATE SET opening_itc_balance = EXCLUDED.opening_itc_balance, updated_at = CURRENT_TIMESTAMP";
         try (PreparedStatement ps = conn.prepareStatement(sqlUpsert)) {
             ps.setInt(1, tenantId);
-            ps.setString(2, nextFyLabel);
+            ps.setString(2, nextFyYear);
             ps.setString(3, aprilPeriod);
             ps.setBigDecimal(4, closingItc);
             ps.executeUpdate();
@@ -807,16 +813,18 @@ public class YearEndDAO {
     }
 
     private void lockGstPeriods(Connection conn, String financialYear, int tenantId) throws SQLException {
-        String sql = "UPDATE gst_filing_period SET snapshot_locked = TRUE WHERE tenant_id = ? AND financial_year = ?";
+        String cleanFy = financialYear != null ? financialYear.replace("FY ", "").trim() : "";
+        String sql = "UPDATE gst_filing_period SET snapshot_locked = TRUE WHERE tenant_id = ? AND (financial_year = ? OR financial_year = ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, tenantId);
             ps.setString(2, financialYear);
+            ps.setString(3, cleanFy);
             ps.executeUpdate();
         }
     }
 
     private void preSeedInvoiceCounters(Connection conn, LocalDate nextDate, int tenantId) throws SQLException {
-        String nextFy = buildFinancialYearLabel(nextDate);
+        String nextFy = formatCounterFinancialYear(nextDate);
         String sql = "INSERT INTO invoice_counter (counter_type, financial_year, last_number, prefix, tenant_id) " +
                 "SELECT counter_type, ?, 0, prefix, tenant_id FROM invoice_counter ic1 " +
                 "WHERE tenant_id = ? AND NOT EXISTS (SELECT 1 FROM invoice_counter ic2 WHERE ic2.counter_type = ic1.counter_type AND ic2.financial_year = ? AND ic2.tenant_id = ?)";
@@ -826,6 +834,16 @@ public class YearEndDAO {
             ps.setString(3, nextFy);
             ps.setInt(4, tenantId);
             ps.executeUpdate();
+        }
+    }
+
+    private String formatCounterFinancialYear(LocalDate date) {
+        int year = date.getYear();
+        int month = date.getMonthValue();
+        if (month < 4) {
+            return String.format("%02d%02d", (year - 1) % 100, year % 100);
+        } else {
+            return String.format("%02d%02d", year % 100, (year + 1) % 100);
         }
     }
 
@@ -890,10 +908,12 @@ public class YearEndDAO {
                 }
 
                 // 3. Unlock GST periods
-                String sqlGst = "UPDATE gst_filing_period SET snapshot_locked = FALSE WHERE tenant_id = ? AND financial_year = ?";
+                String cleanFy = fyLabel != null ? fyLabel.replace("FY ", "").trim() : "";
+                String sqlGst = "UPDATE gst_filing_period SET snapshot_locked = FALSE WHERE tenant_id = ? AND (financial_year = ? OR financial_year = ?)";
                 try (PreparedStatement ps = conn.prepareStatement(sqlGst)) {
                     ps.setInt(1, tenantId);
                     ps.setString(2, fyLabel);
+                    ps.setString(3, cleanFy);
                     ps.executeUpdate();
                 }
 
