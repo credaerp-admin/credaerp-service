@@ -15,20 +15,35 @@ public class GstValidationDAO {
     private static final Logger logger = LoggerFactory.getLogger(GstValidationDAO.class);
 
     public void saveIssue(Map<String, Object> issue) {
-        String sql = "INSERT INTO gst_validation_issue (issue_type, severity, invoice_type, invoice_id, reference_no, message, tax_period, tenant_id) " +
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-        
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, (String) issue.get("issue_type"));
-            ps.setString(2, (String) issue.get("severity"));
-            ps.setString(3, (String) issue.get("invoice_type"));
-            ps.setObject(4, issue.get("invoice_id"));
-            ps.setString(5, (String) issue.get("reference_no"));
-            ps.setString(6, (String) issue.get("message"));
-            ps.setString(7, (String) issue.get("tax_period"));
-            ps.setInt(8, TenantContext.getCurrentTenantId());
-            ps.executeUpdate();
+        String checkSql = "SELECT id, status FROM gst_validation_issue " +
+                          "WHERE tax_period = ? AND issue_type = ? AND COALESCE(reference_no, '') = COALESCE(?, '') AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            try (PreparedStatement psCheck = conn.prepareStatement(checkSql)) {
+                psCheck.setString(1, (String) issue.get("tax_period"));
+                psCheck.setString(2, (String) issue.get("issue_type"));
+                psCheck.setString(3, (String) issue.get("reference_no"));
+                psCheck.setInt(4, TenantContext.getCurrentTenantId());
+                try (ResultSet rs = psCheck.executeQuery()) {
+                    if (rs.next()) {
+                        // Already exists (whether OPEN, RESOLVED, or IGNORED) - do not duplicate
+                        return;
+                    }
+                }
+            }
+
+            String sql = "INSERT INTO gst_validation_issue (issue_type, severity, invoice_type, invoice_id, reference_no, message, tax_period, tenant_id) " +
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, (String) issue.get("issue_type"));
+                ps.setString(2, (String) issue.get("severity"));
+                ps.setString(3, (String) issue.get("invoice_type"));
+                ps.setObject(4, issue.get("invoice_id"));
+                ps.setString(5, (String) issue.get("reference_no"));
+                ps.setString(6, (String) issue.get("message"));
+                ps.setString(7, (String) issue.get("tax_period"));
+                ps.setInt(8, TenantContext.getCurrentTenantId());
+                ps.executeUpdate();
+            }
         } catch (SQLException e) {
             logger.error("Error saving GST validation issue", e);
         }
@@ -36,11 +51,23 @@ public class GstValidationDAO {
 
     public void clearOpenIssues(String taxPeriod) {
         String sql = "DELETE FROM gst_validation_issue WHERE tax_period = ? AND tenant_id = ? AND status = 'OPEN'";
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, taxPeriod);
-            ps.setInt(2, TenantContext.getCurrentTenantId());
-            ps.executeUpdate();
+        // Also cleanup any orphaned OPEN issue when a RESOLVED issue for the same reference exists
+        String cleanSql = "DELETE FROM gst_validation_issue a USING gst_validation_issue b " +
+                          "WHERE a.tax_period = ? AND a.tenant_id = ? " +
+                          "  AND a.tax_period = b.tax_period AND a.tenant_id = b.tenant_id " +
+                          "  AND a.issue_type = b.issue_type AND COALESCE(a.reference_no, '') = COALESCE(b.reference_no, '') " +
+                          "  AND a.status = 'OPEN' AND b.status = 'RESOLVED'";
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            try (PreparedStatement psClean = conn.prepareStatement(cleanSql)) {
+                psClean.setString(1, taxPeriod);
+                psClean.setInt(2, TenantContext.getCurrentTenantId());
+                psClean.executeUpdate();
+            }
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, taxPeriod);
+                ps.setInt(2, TenantContext.getCurrentTenantId());
+                ps.executeUpdate();
+            }
         } catch (SQLException e) {
             logger.error("Error clearing open issues", e);
         }

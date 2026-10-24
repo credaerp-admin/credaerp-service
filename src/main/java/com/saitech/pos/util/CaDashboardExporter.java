@@ -166,7 +166,7 @@ public final class CaDashboardExporter {
         return sb.toString();
     }
 
-    private static String generatePnlCsv(YearEndDAO.ProfitAndLossStatement pl) {
+    public static String generatePnlCsv(YearEndDAO.ProfitAndLossStatement pl) {
         StringBuilder csv = new StringBuilder();
         csv.append("\"PROFIT & LOSS STATEMENT\",\"").append(pl.financialYearLabel()).append("\"\n\n");
         csv.append("\"TRADING ACCOUNT\"\n");
@@ -198,7 +198,7 @@ public final class CaDashboardExporter {
         return csv.toString();
     }
 
-    private static String generateTrialBalanceCsv(List<GlAccountDAO.TrialBalanceLine> lines) {
+    public static String generateTrialBalanceCsv(List<GlAccountDAO.TrialBalanceLine> lines) {
         StringBuilder csv = new StringBuilder();
         csv.append("\"Type\",\"Code\",\"Account Name\",\"Opening Dr\",\"Opening Cr\",");
         csv.append("\"Period Debits\",\"Period Credits\",\"Closing Dr\",\"Closing Cr\"\n");

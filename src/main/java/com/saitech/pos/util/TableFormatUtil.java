@@ -241,7 +241,9 @@ public class TableFormatUtil {
                                         || header.contains("ITEM") || header.contains("NOTE") || header.contains("METRIC")
                                         || header.contains("ADDRESS") || header.contains("HINT") || header.contains("REMARK")
                                         || header.contains("GST") || header.contains("EMAIL") || header.contains("PHONE")
-                                        || header.contains("CONTACT") || header.contains("MFR") || header.contains("MANUFACTURER"));
+                                        || header.contains("CONTACT") || header.contains("MFR") || header.contains("MANUFACTURER")
+                                        || header.contains("MESSAGE") || header.contains("ISSUE") || header.contains("DETAIL")
+                                        || header.contains("COMMENT"));
 
                         if (!allowsWrap) {
                             textNode.wrappingWidthProperty().unbind();

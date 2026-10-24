@@ -37,17 +37,21 @@ public class GstValidationService {
     }
 
     public List<ValidationIssue> runFullFilingValidation(String taxPeriod) {
-        logger.info("Running full GST filing validation for period: {}", taxPeriod);
-        
         GstPeriodUtil.DateRange range = GstPeriodUtil.parseRange(taxPeriod);
-        LocalDate startDate = range.start();
-        LocalDate endDate = range.end();
+        return validatePeriod(taxPeriod, range.start(), range.end());
+    }
+
+    public List<ValidationIssue> validatePeriod(String taxPeriod, LocalDate startDate, LocalDate endDate) {
+        logger.info("Running GST filing validation for period: {} ({} to {})", taxPeriod, startDate, endDate);
+        GstPeriodUtil.DateRange range = (startDate == null || endDate == null) ? GstPeriodUtil.parseRange(taxPeriod) : null;
+        LocalDate start = (startDate != null) ? startDate : range.start();
+        LocalDate end = (endDate != null) ? endDate : range.end();
 
         // Clear existing open issues for this period to avoid duplicates
         validationDAO.clearOpenIssues(taxPeriod);
 
         // Run all validations
-        List<ValidationIssue> issues = runValidations(taxPeriod, startDate, endDate);
+        List<ValidationIssue> issues = runValidations(taxPeriod, start, end);
 
         // Persist issues to database for the Correction Center
         for (ValidationIssue issue : issues) {
@@ -67,6 +71,8 @@ public class GstValidationService {
 
     private String deriveIssueType(ValidationIssue issue) {
         String msg = issue.getMessage().toUpperCase();
+        String ctx = issue.getContext() != null ? issue.getContext().toUpperCase() : "";
+        if (ctx.contains("PMT06") || ctx.contains("PMT-06") || msg.contains("PMT-06") || msg.contains("PMT06")) return "QRMP_PMT06_TRACE";
         if (msg.contains("MISSING IN GSTR-2B")) return "MISSING_IN_2B";
         if (msg.contains("GSTIN FORMAT")) return "INVALID_GSTIN";
         if (msg.contains("GSTIN/POS MISMATCH")) return "GSTIN_POS_MISMATCH";

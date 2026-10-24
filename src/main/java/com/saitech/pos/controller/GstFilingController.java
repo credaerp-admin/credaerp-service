@@ -39,7 +39,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
-
+import javafx.beans.property.SimpleStringProperty;
+import com.saitech.pos.util.SessionManager;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import javafx.application.Platform;
@@ -164,6 +165,15 @@ public class GstFilingController implements Initializable {
     @FXML
     private TableView<Map<String, Object>> reconDetailTable;
 
+    // Correction Center
+    @FXML private TableView<Map<String, Object>> correctionTable;
+    @FXML private TableColumn<Map<String, Object>, String> corTypeCol;
+    @FXML private TableColumn<Map<String, Object>, String> corRefCol;
+    @FXML private TableColumn<Map<String, Object>, String> corIssueCol;
+    @FXML private TableColumn<Map<String, Object>, String> corSeverityCol;
+    @FXML private TableColumn<Map<String, Object>, String> corStatusCol;
+    @FXML private TableColumn<Map<String, Object>, Void> corActionCol;
+
     // Validation
     @FXML
     private Label validationCountLabel;
@@ -243,6 +253,7 @@ public class GstFilingController implements Initializable {
     public void initialize(URL location, ResourceBundle resources) {
         if (!AuthorizationService.requirePermission(Permission.GST_FILING, rootPane)) return;
         setupPeriodSelector();
+        setupCorrectionTable();
         setupValidationTable();
         setupUploadLogTable();
         setupGstr1TableSelector();
@@ -263,6 +274,7 @@ public class GstFilingController implements Initializable {
         VBox.setVgrow(gstr3bOutwardTable, Priority.ALWAYS);
         VBox.setVgrow(gstr3bItcTable, Priority.ALWAYS);
         VBox.setVgrow(validationTable, Priority.ALWAYS);
+        if (correctionTable != null) VBox.setVgrow(correctionTable, Priority.ALWAYS);
     }
 
     private void setupDrillDowns() {
@@ -1037,12 +1049,104 @@ public class GstFilingController implements Initializable {
         return GstPeriodUtil.nextPeriod(current);
     }
 
+    private void setupCorrectionTable() {
+        if (correctionTable == null) return;
+        TableFormatUtil.configureStandardTable(correctionTable);
+        ReportTableConfigurator.configureHybridWidth(corTypeCol, correctionTable, 0.12, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(corRefCol, correctionTable, 0.12, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(corIssueCol, correctionTable, 0.46, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(corSeverityCol, correctionTable, 0.10, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(corStatusCol, correctionTable, 0.10, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(corActionCol, correctionTable, 0.10, ColumnType.TEXT);
+
+        corTypeCol.setCellValueFactory(cd -> new SimpleStringProperty(String.valueOf(cd.getValue().getOrDefault("issue_type", ""))));
+        corRefCol.setCellValueFactory(cd -> new SimpleStringProperty(String.valueOf(cd.getValue().getOrDefault("reference_no", ""))));
+        corIssueCol.setCellValueFactory(cd -> new SimpleStringProperty(String.valueOf(cd.getValue().getOrDefault("message", ""))));
+        corSeverityCol.setCellValueFactory(cd -> new SimpleStringProperty(String.valueOf(cd.getValue().getOrDefault("severity", ""))));
+        corStatusCol.setCellValueFactory(cd -> new SimpleStringProperty(String.valueOf(cd.getValue().getOrDefault("status", "OPEN"))));
+
+        TableFormatUtil.setupRichCellFactory(corTypeCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(corRefCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(corIssueCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(corSeverityCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(corStatusCol, ColumnType.TEXT);
+
+        corActionCol.setCellFactory(col -> new TableCell<>() {
+            private final Button btn = new Button("Resolve");
+            {
+                btn.getStyleClass().add("btn-secondary");
+                btn.setStyle("-fx-font-size: 11px; -fx-padding: 3 8;");
+                btn.setOnAction(e -> {
+                    Map<String, Object> item = getTableView().getItems().get(getIndex());
+                    handleResolveIssue(item);
+                });
+            }
+            @Override
+            protected void updateItem(Void item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || getIndex() >= getTableView().getItems().size()) {
+                    setGraphic(null);
+                } else {
+                    Map<String, Object> row = getTableView().getItems().get(getIndex());
+                    String status = String.valueOf(row.getOrDefault("status", "OPEN"));
+                    if ("RESOLVED".equalsIgnoreCase(status) || "IGNORED".equalsIgnoreCase(status)) {
+                        setGraphic(new Label("✓ " + status));
+                    } else {
+                        setGraphic(btn);
+                    }
+                }
+            }
+        });
+    }
+
+    private void loadCorrectionIssues() {
+        if (correctionTable == null || periodSelector == null) return;
+        String taxPeriod = periodSelector.getValue();
+        if (taxPeriod == null) return;
+        AppExecutor.execute(() -> {
+            List<Map<String, Object>> issues = new com.saitech.pos.dao.GstValidationDAO().getIssues(taxPeriod);
+            Platform.runLater(() -> {
+                correctionTable.setItems(FXCollections.observableArrayList(issues));
+            });
+        });
+    }
+
+    private void handleResolveIssue(Map<String, Object> issue) {
+        if (issue == null) return;
+        int issueId = (int) issue.getOrDefault("id", 0);
+        String issueType = String.valueOf(issue.getOrDefault("issue_type", ""));
+        String msg = String.valueOf(issue.getOrDefault("message", "")).toUpperCase();
+        String ref = String.valueOf(issue.getOrDefault("reference_no", ""));
+        String taxPeriod = periodSelector.getValue();
+        int userId = SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1;
+
+        AppExecutor.execute(() -> {
+            // If it is a QRMP PMT-06 traceability warning, record the statutory NO_PAYMENT decision
+            if (issueType.contains("PMT06") || msg.contains("PMT-06") || msg.contains("PMT06")) {
+                try {
+                    CompanySettings settings = companySettingsDAO.getSettings();
+                    String gstin = (settings != null && settings.getGstin() != null) ? settings.getGstin() : "YOUR_GSTIN";
+                    qrmpActionDAO.upsertAction(gstin, taxPeriod, ref, "PMT06", "NO_PAYMENT", "SAM",
+                            BigDecimal.ZERO, null, BigDecimal.ZERO, "", LocalDate.now(),
+                            "Confirmed from Correction Center: No monthly tax payment required (calculated cash payable ₹0.00).");
+                } catch (Exception e) {
+                    logger.error("Failed to record QRMP action on resolve", e);
+                }
+            }
+
+            new com.saitech.pos.dao.GstValidationDAO().logCorrectionAction(issueId, "RESOLVED", "OPEN", "RESOLVED", userId);
+
+            // Re-run validations so that both Validation Warnings and Correction Center reflect the resolution immediately
+            Platform.runLater(this::handleRunValidations);
+        });
+    }
+
     private void setupValidationTable() {
         TableFormatUtil.configureStandardTable(validationTable);
-        valSeverityCol.prefWidthProperty().bind(validationTable.widthProperty().multiply(0.15));
-        valContextCol.prefWidthProperty().bind(validationTable.widthProperty().multiply(0.15));
-        valRefCol.prefWidthProperty().bind(validationTable.widthProperty().multiply(0.20));
-        valMessageCol.prefWidthProperty().bind(validationTable.widthProperty().multiply(0.50));
+        valSeverityCol.prefWidthProperty().bind(validationTable.widthProperty().multiply(0.12));
+        valContextCol.prefWidthProperty().bind(validationTable.widthProperty().multiply(0.18));
+        valRefCol.prefWidthProperty().bind(validationTable.widthProperty().multiply(0.12));
+        valMessageCol.prefWidthProperty().bind(validationTable.widthProperty().multiply(0.58));
 
         valSeverityCol.setCellValueFactory(new PropertyValueFactory<>("severity"));
         valContextCol.setCellValueFactory(new PropertyValueFactory<>("context"));
@@ -1071,6 +1175,7 @@ public class GstFilingController implements Initializable {
         loadGstr1Data();
         loadGstr3bData();
         handleRefreshRecon();
+        loadCorrectionIssues();
 
         // Clear previous validations
         validationTable.setItems(FXCollections.observableArrayList());
@@ -1609,10 +1714,11 @@ public class GstFilingController implements Initializable {
     @FXML
     private void handleRunValidations() {
         AppExecutor.execute(() -> {
-            List<ValidationIssue> issues = validationService.runValidations(periodSelector.getValue(), periodStart, periodEnd);
+            List<ValidationIssue> issues = validationService.validatePeriod(periodSelector.getValue(), periodStart, periodEnd);
             Platform.runLater(() -> {
                 validationTable.setItems(FXCollections.observableArrayList(issues));
                 validationCountLabel.setText(issues.size() + " Issues Found");
+                loadCorrectionIssues();
 
                 boolean hasErrors = issues.stream().anyMatch(i -> i.getSeverity() == ValidationIssue.Severity.ERROR);
 

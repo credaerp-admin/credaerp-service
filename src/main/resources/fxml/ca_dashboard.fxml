@@ -35,7 +35,13 @@
 
             <Separator orientation="VERTICAL" prefHeight="24"/>
 
-            <Button text="🔄 Refresh"        onAction="#handleRefresh"   styleClass="btn-primary"   prefWidth="90"/>
+            <!-- Refresh — high-contrast teal so it stands out clearly in the header -->
+            <Button text="🔄 Refresh"
+                    onAction="#handleRefresh"
+                    prefWidth="100"
+                    style="-fx-background-color: #0891b2; -fx-text-fill: white; -fx-font-weight: 700;
+                           -fx-font-size: 13px; -fx-background-radius: 6; -fx-cursor: hand;
+                           -fx-effect: dropshadow(gaussian,rgba(0,0,0,0.18),4,0,0,1);"/>
             <Button text="📦 Export CA Pack" onAction="#handleExport"    styleClass="btn-secondary" prefWidth="130"/>
             <Button fx:id="btnCloseReopenFy" text="🔒 Close FY"          onAction="#handleCloseReopen" styleClass="btn-warning" prefWidth="110"/>
         </HBox>
@@ -120,20 +126,20 @@
 
                             <!-- Summary + Alerts -->
                             <HBox spacing="20">
-                                <VBox HBox.hgrow="ALWAYS" styleClass="card" prefWidth="600">
+                                <VBox HBox.hgrow="ALWAYS" styleClass="card" minWidth="450">
                                     <Label styleClass="section-title" text="GST Rate-wise Summary"/>
-                                    <TableView fx:id="tblGstSummary" prefHeight="230">
+                                    <TableView fx:id="tblGstSummary" prefHeight="230" maxWidth="Infinity" VBox.vgrow="ALWAYS" styleClass="reports-table">
                                         <columns>
                                             <TableColumn fx:id="colRate"     text="Rate"      prefWidth="80"/>
-                                            <TableColumn fx:id="colTaxable"  text="Taxable"   prefWidth="120"/>
-                                            <TableColumn fx:id="colCgst"     text="CGST"      prefWidth="100"/>
-                                            <TableColumn fx:id="colSgst"     text="SGST"      prefWidth="100"/>
-                                            <TableColumn fx:id="colIgst"     text="IGST"      prefWidth="100"/>
-                                            <TableColumn fx:id="colTotalTax" text="Total Tax"  prefWidth="120"/>
+                                            <TableColumn fx:id="colTaxable"  text="Taxable"   prefWidth="130"/>
+                                            <TableColumn fx:id="colCgst"     text="CGST"      prefWidth="110"/>
+                                            <TableColumn fx:id="colSgst"     text="SGST"      prefWidth="110"/>
+                                            <TableColumn fx:id="colIgst"     text="IGST"      prefWidth="110"/>
+                                            <TableColumn fx:id="colTotalTax" text="Total Tax"  prefWidth="130"/>
                                         </columns>
                                     </TableView>
                                 </VBox>
-                                <VBox HBox.hgrow="ALWAYS" styleClass="card" prefWidth="380">
+                                <VBox HBox.hgrow="ALWAYS" styleClass="card" minWidth="300" maxWidth="450">
                                     <Label styleClass="section-title" text="Diagnostic Alerts"/>
                                     <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" prefHeight="230">
                                         <VBox fx:id="alertsContainer" spacing="8"/>
@@ -182,17 +188,17 @@
                             <Label fx:id="lblTbBalance" text="" style="-fx-font-weight: 700; -fx-font-size: 13px;"/>
                             <Button text="🖨️ Export" onAction="#handleExportTb" styleClass="btn-secondary"/>
                         </HBox>
-                        <TableView fx:id="tblTrialBalance" VBox.vgrow="ALWAYS" style="-fx-font-size: 13px;">
+                        <TableView fx:id="tblTrialBalance" VBox.vgrow="ALWAYS" maxWidth="Infinity" styleClass="reports-table">
                             <columns>
-                                <TableColumn fx:id="tbColType"     text="Type"           prefWidth="100"/>
-                                <TableColumn fx:id="tbColCode"     text="Code"           prefWidth="90"/>
-                                <TableColumn fx:id="tbColName"     text="Account Name"   prefWidth="240"/>
-                                <TableColumn fx:id="tbColObDr"     text="Opening Dr"     prefWidth="110"/>
-                                <TableColumn fx:id="tbColObCr"     text="Opening Cr"     prefWidth="110"/>
-                                <TableColumn fx:id="tbColPDr"      text="Period Debits"  prefWidth="120"/>
-                                <TableColumn fx:id="tbColPCr"      text="Period Credits" prefWidth="120"/>
-                                <TableColumn fx:id="tbColCloseDr"  text="Closing Dr"     prefWidth="110"/>
-                                <TableColumn fx:id="tbColCloseCr"  text="Closing Cr"     prefWidth="110"/>
+                                <TableColumn fx:id="tbColType"    text="Type"           prefWidth="100"/>
+                                <TableColumn fx:id="tbColCode"    text="Code"           prefWidth="80"/>
+                                <TableColumn fx:id="tbColName"    text="Account Name"   prefWidth="220"/>
+                                <TableColumn fx:id="tbColObDr"    text="Opening Dr"     prefWidth="110"/>
+                                <TableColumn fx:id="tbColObCr"    text="Opening Cr"     prefWidth="110"/>
+                                <TableColumn fx:id="tbColPDr"     text="Period Debits"  prefWidth="110"/>
+                                <TableColumn fx:id="tbColPCr"     text="Period Credits" prefWidth="110"/>
+                                <TableColumn fx:id="tbColCloseDr" text="Closing Dr"     prefWidth="110"/>
+                                <TableColumn fx:id="tbColCloseCr" text="Closing Cr"     prefWidth="110"/>
                             </columns>
                         </TableView>
                     </VBox>
@@ -206,15 +212,15 @@
                             <Region HBox.hgrow="ALWAYS"/>
                             <Label fx:id="lblTotalReceivable" text="Total: ₹ 0.00" style="-fx-font-weight: 700; -fx-font-size: 13px; -fx-text-fill: #198754;"/>
                         </HBox>
-                        <TableView fx:id="tblReceivables" VBox.vgrow="ALWAYS" style="-fx-font-size: 13px;">
+                        <TableView fx:id="tblReceivables" VBox.vgrow="ALWAYS" maxWidth="Infinity" styleClass="reports-table">
                             <columns>
-                                <TableColumn fx:id="rcColName"    text="Customer"       prefWidth="230"/>
-                                <TableColumn fx:id="rcCol0_30"   text="Current (0-30d)" prefWidth="130"/>
+                                <TableColumn fx:id="rcColName"    text="Customer"       prefWidth="250"/>
+                                <TableColumn fx:id="rcCol0_30"   text="Current (0-30d)" prefWidth="120"/>
                                 <TableColumn fx:id="rcCol31_60"  text="31-60 Days"      prefWidth="120"/>
                                 <TableColumn fx:id="rcCol61_90"  text="61-90 Days"      prefWidth="120"/>
                                 <TableColumn fx:id="rcCol90plus" text="90+ Days ⚠️"     prefWidth="120"/>
                                 <TableColumn fx:id="rcColTotal"  text="Total"           prefWidth="130"/>
-                                <TableColumn fx:id="rcColRisk"   text="Risk"            prefWidth="90"/>
+                                <TableColumn fx:id="rcColRisk"   text="Risk"            prefWidth="100"/>
                             </columns>
                         </TableView>
                     </VBox>
@@ -228,15 +234,15 @@
                             <Region HBox.hgrow="ALWAYS"/>
                             <Label fx:id="lblTotalPayable" text="Total: ₹ 0.00" style="-fx-font-weight: 700; -fx-font-size: 13px; -fx-text-fill: #dc3545;"/>
                         </HBox>
-                        <TableView fx:id="tblPayables" VBox.vgrow="ALWAYS" style="-fx-font-size: 13px;">
+                        <TableView fx:id="tblPayables" VBox.vgrow="ALWAYS" maxWidth="Infinity" styleClass="reports-table">
                             <columns>
-                                <TableColumn fx:id="pyColName"    text="Vendor"         prefWidth="230"/>
-                                <TableColumn fx:id="pyCol0_30"   text="Current (0-30d)" prefWidth="130"/>
+                                <TableColumn fx:id="pyColName"    text="Vendor"         prefWidth="250"/>
+                                <TableColumn fx:id="pyCol0_30"   text="Current (0-30d)" prefWidth="120"/>
                                 <TableColumn fx:id="pyCol31_60"  text="31-60 Days"      prefWidth="120"/>
                                 <TableColumn fx:id="pyCol61_90"  text="61-90 Days"      prefWidth="120"/>
                                 <TableColumn fx:id="pyCol90plus" text="90+ Days ⚠️"     prefWidth="120"/>
                                 <TableColumn fx:id="pyColTotal"  text="Total"           prefWidth="130"/>
-                                <TableColumn fx:id="pyColRisk"   text="Risk"            prefWidth="90"/>
+                                <TableColumn fx:id="pyColRisk"   text="Risk"            prefWidth="100"/>
                             </columns>
                         </TableView>
                     </VBox>
@@ -252,16 +258,16 @@
                             <Region HBox.hgrow="ALWAYS"/>
                             <Label fx:id="lblGlVoucherCount" text="0 vouchers" style="-fx-text-fill: #6c757d; -fx-font-size: 12px;"/>
                         </HBox>
-                        <TableView fx:id="tblGlVouchers" VBox.vgrow="ALWAYS" style="-fx-font-size: 12px;">
+                        <TableView fx:id="tblGlVouchers" VBox.vgrow="ALWAYS" maxWidth="Infinity" styleClass="reports-table">
                             <columns>
-                                <TableColumn fx:id="glColDate"     text="Date"         prefWidth="90"/>
-                                <TableColumn fx:id="glColType"     text="Type"         prefWidth="150"/>
-                                <TableColumn fx:id="glColRef"      text="Ref No"       prefWidth="110"/>
-                                <TableColumn fx:id="glColAccount"  text="Account"      prefWidth="110"/>
-                                <TableColumn fx:id="glColName"     text="Account Name" prefWidth="180"/>
-                                <TableColumn fx:id="glColDebit"    text="Debit"        prefWidth="110"/>
-                                <TableColumn fx:id="glColCredit"   text="Credit"       prefWidth="110"/>
-                                <TableColumn fx:id="glColNarration" text="Narration"    prefWidth="230"/>
+                                <TableColumn fx:id="glColDate"      text="Date"         prefWidth="110"/>
+                                <TableColumn fx:id="glColType"      text="Type"         prefWidth="140"/>
+                                <TableColumn fx:id="glColRef"       text="Ref No"       prefWidth="110"/>
+                                <TableColumn fx:id="glColAccount"   text="Account"      prefWidth="100"/>
+                                <TableColumn fx:id="glColName"      text="Account Name" prefWidth="180"/>
+                                <TableColumn fx:id="glColDebit"     text="Debit"        prefWidth="110"/>
+                                <TableColumn fx:id="glColCredit"    text="Credit"       prefWidth="110"/>
+                                <TableColumn fx:id="glColNarration" text="Narration"    prefWidth="220"/>
                             </columns>
                         </TableView>
                     </VBox>

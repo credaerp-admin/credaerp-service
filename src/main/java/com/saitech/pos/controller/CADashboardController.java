@@ -21,6 +21,8 @@ import javafx.scene.chart.PieChart;
 import javafx.scene.chart.XYChart;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
+import javafx.scene.Scene;
+import javafx.stage.Stage;
 import javafx.stage.FileChooser;
 
 import java.io.File;
@@ -213,13 +215,20 @@ public class CADashboardController implements Initializable {
 
     private void setupGstTable() {
         TableFormatUtil.configureStandardTable(tblGstSummary);
-        tblGstSummary.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        ReportTableConfigurator.configureHybridWidth(colRate, tblGstSummary, 0.12, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(colTaxable, tblGstSummary, 0.20, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(colCgst, tblGstSummary, 0.17, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(colSgst, tblGstSummary, 0.17, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(colIgst, tblGstSummary, 0.17, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(colTotalTax, tblGstSummary, 0.17, ColumnType.AMOUNT);
+
         colRate.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().get("rate") + "%"));
         colTaxable.setCellValueFactory(cd -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("taxable_value"), ColumnType.AMOUNT)));
         colCgst.setCellValueFactory(cd -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("cgst"), ColumnType.AMOUNT)));
         colSgst.setCellValueFactory(cd -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("sgst"), ColumnType.AMOUNT)));
         colIgst.setCellValueFactory(cd -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("igst"), ColumnType.AMOUNT)));
         colTotalTax.setCellValueFactory(cd -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("total_tax"), ColumnType.AMOUNT)));
+
         TableFormatUtil.setupRichCellFactory(colRate, ColumnType.TEXT);
         TableFormatUtil.setupRichCellFactory(colTaxable, ColumnType.AMOUNT);
         TableFormatUtil.setupRichCellFactory(colCgst, ColumnType.AMOUNT);
@@ -229,7 +238,17 @@ public class CADashboardController implements Initializable {
     }
 
     private void setupTrialBalanceTable() {
-        tblTrialBalance.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        TableFormatUtil.configureStandardTable(tblTrialBalance);
+        ReportTableConfigurator.configureHybridWidth(tbColType, tblTrialBalance, 0.10, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(tbColCode, tblTrialBalance, 0.08, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(tbColName, tblTrialBalance, 0.22, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(tbColObDr, tblTrialBalance, 0.10, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(tbColObCr, tblTrialBalance, 0.10, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(tbColPDr, tblTrialBalance, 0.10, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(tbColPCr, tblTrialBalance, 0.10, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(tbColCloseDr, tblTrialBalance, 0.10, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(tbColCloseCr, tblTrialBalance, 0.10, ColumnType.AMOUNT);
+
         tbColType.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().accountType()));
         tbColCode.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().accountCode()));
         tbColName.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().accountName()));
@@ -239,6 +258,17 @@ public class CADashboardController implements Initializable {
         tbColPCr.setCellValueFactory(cd    -> new SimpleStringProperty(fmt(cd.getValue().periodCredits())));
         tbColCloseDr.setCellValueFactory(cd-> new SimpleStringProperty(fmt(cd.getValue().closingDebit())));
         tbColCloseCr.setCellValueFactory(cd-> new SimpleStringProperty(fmt(cd.getValue().closingCredit())));
+
+        TableFormatUtil.setupRichCellFactory(tbColType, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(tbColCode, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(tbColName, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(tbColObDr, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(tbColObCr, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(tbColPDr, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(tbColPCr, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(tbColCloseDr, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(tbColCloseCr, ColumnType.AMOUNT);
+
         // Color rows by type
         tblTrialBalance.setRowFactory(tv -> new TableRow<>() {
             @Override protected void updateItem(GlAccountDAO.TrialBalanceLine item, boolean empty) {
@@ -258,7 +288,15 @@ public class CADashboardController implements Initializable {
 
     private void setupAgingTables() {
         // Receivables
-        tblReceivables.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        TableFormatUtil.configureStandardTable(tblReceivables);
+        ReportTableConfigurator.configureHybridWidth(rcColName, tblReceivables, 0.28, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(rcCol0_30, tblReceivables, 0.12, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(rcCol31_60, tblReceivables, 0.12, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(rcCol61_90, tblReceivables, 0.12, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(rcCol90plus, tblReceivables, 0.12, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(rcColTotal, tblReceivables, 0.14, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(rcColRisk, tblReceivables, 0.10, ColumnType.TEXT);
+
         rcColName.setCellValueFactory(cd    -> new SimpleStringProperty(cd.getValue().partyName()));
         rcCol0_30.setCellValueFactory(cd    -> new SimpleStringProperty(fmt(cd.getValue().current0to30())));
         rcCol31_60.setCellValueFactory(cd   -> new SimpleStringProperty(fmt(cd.getValue().overdue31to60())));
@@ -266,10 +304,26 @@ public class CADashboardController implements Initializable {
         rcCol90plus.setCellValueFactory(cd  -> new SimpleStringProperty(fmt(cd.getValue().overdue90plus())));
         rcColTotal.setCellValueFactory(cd   -> new SimpleStringProperty(fmt(cd.getValue().totalOutstanding())));
         rcColRisk.setCellValueFactory(cd    -> new SimpleStringProperty(cd.getValue().riskFlag()));
+
+        TableFormatUtil.setupRichCellFactory(rcColName, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(rcCol0_30, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(rcCol31_60, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(rcCol61_90, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(rcCol90plus, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(rcColTotal, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(rcColRisk, ColumnType.TEXT);
         colorAgingRows(tblReceivables);
 
         // Payables
-        tblPayables.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        TableFormatUtil.configureStandardTable(tblPayables);
+        ReportTableConfigurator.configureHybridWidth(pyColName, tblPayables, 0.28, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(pyCol0_30, tblPayables, 0.12, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(pyCol31_60, tblPayables, 0.12, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(pyCol61_90, tblPayables, 0.12, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(pyCol90plus, tblPayables, 0.12, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(pyColTotal, tblPayables, 0.14, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(pyColRisk, tblPayables, 0.10, ColumnType.TEXT);
+
         pyColName.setCellValueFactory(cd    -> new SimpleStringProperty(cd.getValue().partyName()));
         pyCol0_30.setCellValueFactory(cd    -> new SimpleStringProperty(fmt(cd.getValue().current0to30())));
         pyCol31_60.setCellValueFactory(cd   -> new SimpleStringProperty(fmt(cd.getValue().overdue31to60())));
@@ -277,6 +331,14 @@ public class CADashboardController implements Initializable {
         pyCol90plus.setCellValueFactory(cd  -> new SimpleStringProperty(fmt(cd.getValue().overdue90plus())));
         pyColTotal.setCellValueFactory(cd   -> new SimpleStringProperty(fmt(cd.getValue().totalOutstanding())));
         pyColRisk.setCellValueFactory(cd    -> new SimpleStringProperty(cd.getValue().riskFlag()));
+
+        TableFormatUtil.setupRichCellFactory(pyColName, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(pyCol0_30, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(pyCol31_60, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(pyCol61_90, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(pyCol90plus, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(pyColTotal, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(pyColRisk, ColumnType.TEXT);
         colorAgingRows(tblPayables);
     }
 
@@ -296,7 +358,16 @@ public class CADashboardController implements Initializable {
     }
 
     private void setupGlVouchersTable() {
-        tblGlVouchers.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        TableFormatUtil.configureStandardTable(tblGlVouchers);
+        ReportTableConfigurator.configureHybridWidth(glColDate, tblGlVouchers, 0.09, ColumnType.DATE);
+        ReportTableConfigurator.configureHybridWidth(glColType, tblGlVouchers, 0.09, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(glColRef, tblGlVouchers, 0.14, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(glColAccount, tblGlVouchers, 0.15, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(glColName, tblGlVouchers, 0.20, ColumnType.TEXT);
+        ReportTableConfigurator.configureHybridWidth(glColDebit, tblGlVouchers, 0.09, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(glColCredit, tblGlVouchers, 0.09, ColumnType.AMOUNT);
+        ReportTableConfigurator.configureHybridWidth(glColNarration, tblGlVouchers, 0.15, ColumnType.TEXT);
+
         glColDate.setCellValueFactory(cd     -> new SimpleStringProperty(String.valueOf(cd.getValue().get("voucher_date"))));
         glColType.setCellValueFactory(cd     -> new SimpleStringProperty(String.valueOf(cd.getValue().get("voucher_type"))));
         glColRef.setCellValueFactory(cd      -> new SimpleStringProperty(String.valueOf(cd.getValue().getOrDefault("reference_no", ""))));
@@ -305,6 +376,16 @@ public class CADashboardController implements Initializable {
         glColDebit.setCellValueFactory(cd    -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("debit"), ColumnType.AMOUNT)));
         glColCredit.setCellValueFactory(cd   -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("credit"), ColumnType.AMOUNT)));
         glColNarration.setCellValueFactory(cd-> new SimpleStringProperty(String.valueOf(cd.getValue().getOrDefault("narration", ""))));
+
+        TableFormatUtil.setupRichCellFactory(glColDate, ColumnType.DATE);
+        TableFormatUtil.setupRichCellFactory(glColType, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(glColRef, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(glColAccount, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(glColName, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(glColDebit, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(glColCredit, ColumnType.AMOUNT);
+        TableFormatUtil.setupRichCellFactory(glColNarration, ColumnType.TEXT);
+
         // Highlight year-end vouchers in blue
         tblGlVouchers.setRowFactory(tv -> new TableRow<>() {
             @Override protected void updateItem(Map<String, Object> item, boolean empty) {
@@ -687,15 +768,181 @@ public class CADashboardController implements Initializable {
     @FXML private void handleRefresh(ActionEvent e) { currentTrialBalance = null; loadData(); }
 
     @FXML private void handlePrintPnl(ActionEvent e) {
-        if (currentPnl == null) { AlertUtil.showWarning("P&L", "No P&L data loaded. Select a period first."); return; }
-        AlertUtil.showInfo("P&L Export", "P&L PDF export feature — add to Export CA Pack in Phase C.");
+        if (currentPnl == null) {
+            AlertUtil.showWarning("P&L", "No P&L data loaded. Select a period first.");
+            return;
+        }
+
+        String reportText = buildPnlStatementText(currentPnl);
+
+        Stage previewStage = new Stage();
+        previewStage.setTitle("Trading & Profit and Loss Account — " + currentPnl.financialYearLabel());
+        previewStage.initModality(javafx.stage.Modality.WINDOW_MODAL);
+        previewStage.initOwner(UiUtil.getActiveWindow());
+
+        TextArea textArea = new TextArea(reportText);
+        textArea.setEditable(false);
+        textArea.setStyle("-fx-font-family: 'Courier New', monospace; -fx-font-size: 13px; -fx-text-fill: #1a202c;");
+        VBox.setVgrow(textArea, Priority.ALWAYS);
+
+        Button btnPrint = new Button("🖨️ Print to Printer");
+        btnPrint.getStyleClass().add("btn-primary");
+        btnPrint.setOnAction(ev -> PrinterUtil.printMessage(reportText, ok -> {
+            if (ok) previewStage.close();
+        }));
+
+        Button btnSaveTxt = new Button("💾 Save Text (.txt)");
+        btnSaveTxt.getStyleClass().add("btn-secondary");
+        btnSaveTxt.setOnAction(ev -> {
+            FileChooser fc = new FileChooser();
+            fc.setTitle("Save P&L Statement");
+            fc.setInitialFileName("PnL_Statement_" + (currentPeriod != null ? currentPeriod : "export") + ".txt");
+            fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("Text Files", "*.txt"));
+            File f = fc.showSaveDialog(previewStage);
+            if (f != null) {
+                try (java.io.PrintWriter pw = new java.io.PrintWriter(f, java.nio.charset.StandardCharsets.UTF_8)) {
+                    pw.write(reportText);
+                    AlertUtil.showInfo("Saved", "P&L Statement saved to " + f.getName());
+                } catch (Exception ex) {
+                    AlertUtil.showError("Save Failed", ex.getMessage());
+                }
+            }
+        });
+
+        Button btnSaveCsv = new Button("📊 Export CSV");
+        btnSaveCsv.getStyleClass().add("btn-secondary");
+        btnSaveCsv.setOnAction(ev -> {
+            FileChooser fc = new FileChooser();
+            fc.setTitle("Export P&L CSV");
+            fc.setInitialFileName("PnL_Statement_" + (currentPeriod != null ? currentPeriod : "export") + ".csv");
+            fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV Files", "*.csv"));
+            File f = fc.showSaveDialog(previewStage);
+            if (f != null) {
+                try (java.io.PrintWriter pw = new java.io.PrintWriter(f, java.nio.charset.StandardCharsets.UTF_8)) {
+                    pw.write(CaDashboardExporter.generatePnlCsv(currentPnl));
+                    AlertUtil.showInfo("Exported", "P&L CSV saved to " + f.getName());
+                } catch (Exception ex) {
+                    AlertUtil.showError("Export Failed", ex.getMessage());
+                }
+            }
+        });
+
+        Button btnClose = new Button("Close");
+        btnClose.getStyleClass().add("btn-secondary");
+        btnClose.setOnAction(ev -> previewStage.close());
+
+        HBox buttonBar = new HBox(12, btnPrint, btnSaveTxt, btnSaveCsv, new Region(), btnClose);
+        HBox.setHgrow(buttonBar.getChildren().get(3), Priority.ALWAYS);
+        buttonBar.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        buttonBar.setStyle("-fx-padding: 10 15; -fx-background-color: #f8fafc; -fx-border-width: 1 0 0 0; -fx-border-color: #e2e8f0;");
+
+        VBox root = new VBox(10, textArea, buttonBar);
+        root.setPadding(new javafx.geometry.Insets(12));
+        root.setStyle("-fx-background-color: #f1f5f9;");
+
+        Scene scene = new Scene(root, 780, 620);
+        previewStage.setScene(scene);
+        previewStage.show();
+    }
+
+    private String buildPnlStatementText(YearEndDAO.ProfitAndLossStatement pl) {
+        StringBuilder sb = new StringBuilder();
+        String line1 = "═".repeat(68);
+        String line2 = "─".repeat(68);
+
+        sb.append(line1).append("\n");
+        sb.append(String.format("    TRADING & PROFIT AND LOSS ACCOUNT — %s%n", pl.financialYearLabel()));
+        sb.append(String.format("    For the period: %s  to  %s%n", pl.fyStart(), pl.fyEnd()));
+        sb.append(line1).append("\n\n");
+
+        // TRADING ACCOUNT
+        sb.append("  ── TRADING ACCOUNT ────────────────────────────────────────────────\n\n");
+        sb.append(String.format("  Opening Stock                             Rs. %14s%n", fmt(pl.openingStockValue())));
+        sb.append(String.format("  (+) Gross Purchases                       Rs. %14s%n", fmt(pl.totalPurchases())));
+        sb.append(String.format("  (-) Purchase Returns                      Rs. %14s%n", fmt(pl.purchaseReturns())));
+        sb.append(String.format("  (-) Closing Stock                         Rs. %14s%n", fmt(pl.closingStockValue())));
+        sb.append(line2).append("\n");
+        sb.append(String.format("  Cost of Goods Sold (COGS)                 Rs. %14s%n%n", fmt(pl.costOfGoodsSold())));
+        sb.append(String.format("  Sales Revenue                             Rs. %14s%n", fmt(pl.totalSales())));
+        sb.append(String.format("  (-) Sales Returns                         Rs. %14s%n", fmt(pl.salesReturns())));
+        sb.append(line2).append("\n");
+        sb.append(String.format("  Net Sales                                 Rs. %14s%n", fmt(pl.totalSales().subtract(pl.salesReturns()))));
+        sb.append(line1).append("\n");
+        String gpLabel = pl.grossProfit().compareTo(BigDecimal.ZERO) >= 0 ? "GROSS PROFIT" : "GROSS LOSS";
+        sb.append(String.format("  %-40s  Rs. %14s%n", gpLabel, fmt(pl.grossProfit().abs())));
+        sb.append(line1).append("\n\n");
+
+        // PROFIT & LOSS ACCOUNT
+        sb.append("  ── PROFIT & LOSS ACCOUNT ──────────────────────────────────────────\n\n");
+        sb.append(String.format("  %-40s  Rs. %14s%n", gpLabel + " b/d", fmt(pl.grossProfit().abs())));
+        sb.append("\n  Operating Expenses:\n");
+        if (pl.salariesAndWages().compareTo(BigDecimal.ZERO) > 0)
+            sb.append(String.format("    Salaries & Wages                        Rs. %14s%n", fmt(pl.salariesAndWages())));
+        if (pl.rentExpense().compareTo(BigDecimal.ZERO) > 0)
+            sb.append(String.format("    Rent Expense                            Rs. %14s%n", fmt(pl.rentExpense())));
+        if (pl.utilitiesExpense().compareTo(BigDecimal.ZERO) > 0)
+            sb.append(String.format("    Utilities                               Rs. %14s%n", fmt(pl.utilitiesExpense())));
+        if (pl.freightAndCarriage().compareTo(BigDecimal.ZERO) > 0)
+            sb.append(String.format("    Freight & Carriage                      Rs. %14s%n", fmt(pl.freightAndCarriage())));
+        if (pl.repairsAndMaintenance().compareTo(BigDecimal.ZERO) > 0)
+            sb.append(String.format("    Repairs & Maintenance                   Rs. %14s%n", fmt(pl.repairsAndMaintenance())));
+        if (pl.advertisingExpense().compareTo(BigDecimal.ZERO) > 0)
+            sb.append(String.format("    Advertising                             Rs. %14s%n", fmt(pl.advertisingExpense())));
+        if (pl.bankCharges().compareTo(BigDecimal.ZERO) > 0)
+            sb.append(String.format("    Bank Charges                            Rs. %14s%n", fmt(pl.bankCharges())));
+        if (pl.discountAllowed().compareTo(BigDecimal.ZERO) > 0)
+            sb.append(String.format("    Discount Allowed                        Rs. %14s%n", fmt(pl.discountAllowed())));
+        if (pl.roundOffExpense().compareTo(BigDecimal.ZERO) > 0)
+            sb.append(String.format("    Round-off                               Rs. %14s%n", fmt(pl.roundOffExpense())));
+        if (pl.pettyExpenses().compareTo(BigDecimal.ZERO) > 0)
+            sb.append(String.format("    Petty Expenses                          Rs. %14s%n", fmt(pl.pettyExpenses())));
+        if (pl.otherExpenses().compareTo(BigDecimal.ZERO) > 0)
+            sb.append(String.format("    Other Expenses                          Rs. %14s%n", fmt(pl.otherExpenses())));
+        sb.append(line2).append("\n");
+        sb.append(String.format("  Total Operating Expenses                  Rs. %14s%n%n", fmt(pl.totalOperatingExpenses())));
+
+        if (pl.totalOtherIncome().compareTo(BigDecimal.ZERO) > 0) {
+            sb.append("  Other Income:\n");
+            if (pl.interestIncome().compareTo(BigDecimal.ZERO) > 0)
+                sb.append(String.format("    Interest Income                         Rs. %14s%n", fmt(pl.interestIncome())));
+            if (pl.otherIncome().compareTo(BigDecimal.ZERO) > 0)
+                sb.append(String.format("    Miscellaneous Income                    Rs. %14s%n", fmt(pl.otherIncome())));
+            sb.append(line2).append("\n");
+            sb.append(String.format("  Total Other Income                        Rs. %14s%n%n", fmt(pl.totalOtherIncome())));
+        }
+
+        sb.append(line1).append("\n");
+        String npbtLabel = pl.netProfitBeforeTax().compareTo(BigDecimal.ZERO) >= 0
+                ? "NET PROFIT BEFORE TAX" : "NET LOSS BEFORE TAX";
+        sb.append(String.format("  %-40s  Rs. %14s%n", npbtLabel, fmt(pl.netProfitBeforeTax().abs())));
+        if (pl.incomeTaxProvision().compareTo(BigDecimal.ZERO) > 0) {
+            sb.append(String.format("  (-) Income Tax Provision                  Rs. %14s%n", fmt(pl.incomeTaxProvision())));
+            sb.append(line2).append("\n");
+            sb.append(String.format("  NET PROFIT AFTER TAX                      Rs. %14s%n", fmt(pl.netProfitAfterTax().abs())));
+        }
+        sb.append(line1).append("\n");
+        sb.append("\n  Note: Tax provision must be finalized by your CA before filing ITR.\n");
+        return sb.toString();
     }
 
     @FXML private void handleExportTb(ActionEvent e) {
         if (currentTrialBalance == null || currentTrialBalance.isEmpty()) {
-            AlertUtil.showWarning("Trial Balance", "No data. Click on the Trial Balance tab first."); return;
+            AlertUtil.showWarning("Trial Balance", "No data. Click on the Trial Balance tab first.");
+            return;
         }
-        AlertUtil.showInfo("Export", "Trial Balance CSV export — available in Export CA Pack (ZIP).");
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Export Trial Balance");
+        chooser.setInitialFileName("Trial_Balance_" + (currentPeriod != null ? currentPeriod : "export") + ".csv");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV Files", "*.csv"));
+        File f = chooser.showSaveDialog(UiUtil.getActiveWindow());
+        if (f == null) return;
+
+        try (java.io.PrintWriter pw = new java.io.PrintWriter(f, java.nio.charset.StandardCharsets.UTF_8)) {
+            pw.write(CaDashboardExporter.generateTrialBalanceCsv(currentTrialBalance));
+            AlertUtil.showInfo("Export Done", "Trial Balance saved to " + f.getName());
+        } catch (Exception ex) {
+            AlertUtil.showError("Export Failed", "Error writing file: " + ex.getMessage());
+        }
     }
 
     @FXML private void handleGlVoucherFilter(ActionEvent e) {

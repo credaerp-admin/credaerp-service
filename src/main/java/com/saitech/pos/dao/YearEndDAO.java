@@ -398,10 +398,12 @@ public class YearEndDAO {
         BigDecimal writeOffItcReversal = BigDecimal.ZERO;
 
         // 1. Expired batches: compute GST paid on expired stock still in inventory
-        // GST component = (qty / pack_size) * purchase_rate * tax_pct / 100
-        // i.e. use pack-normalised cost, not raw tablet count × rate.
+        // GST component = (qty / effective_pack_size) * purchase_rate * tax_pct / 100
+        // Use simple NULLIF(pack_size,0) fallback — sufficient for ITC reversal estimate
         String sqlExpired = "SELECT COALESCE(SUM(" +
-                "((ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0) * COALESCE(t.percentage, 0) / 100), 0) " +
+                "(ib.quantity::numeric / NULLIF(COALESCE(i.pack_size, 1), 0))" +
+                " * COALESCE(ib.purchase_rate, 0)" +
+                " * COALESCE(t.percentage, 0) / 100), 0) " +
                 "FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id " +
                 "LEFT JOIN tax t ON i.tax_id = t.id " +
@@ -415,9 +417,10 @@ public class YearEndDAO {
         }
 
         // Stock write-offs: sum of GST on negative stock adjustments during the FY
-        // Same pack-size normalisation for consistency
         String sqlWriteOff = "SELECT COALESCE(SUM(" +
-                "((ABS(sal.difference)::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0) * COALESCE(t.percentage, 0) / 100), 0) " +
+                "(ABS(sal.difference)::numeric / NULLIF(COALESCE(i.pack_size, 1), 0))" +
+                " * COALESCE(ib.purchase_rate, 0)" +
+                " * COALESCE(t.percentage, 0) / 100), 0) " +
                 "FROM stock_adjustment_log sal " +
                 "JOIN item_batch ib ON sal.batch_id = ib.id " +
                 "JOIN item i ON sal.item_id = i.id " +
@@ -1236,11 +1239,36 @@ public class YearEndDAO {
                 }
             }
 
-            // 4. Calculate COGS and Gross Profit
+            // 4. Calculate COGS and Gross Profit with accounting sanity guards
             BigDecimal netPurchases = totalPurchases.subtract(purchaseReturns);
-            BigDecimal cogs = openingStockValue.add(netPurchases).subtract(closingStockValue);
+            if (netPurchases.compareTo(BigDecimal.ZERO) < 0) {
+                netPurchases = BigDecimal.ZERO;
+            }
+
+            if (openingStockValue.add(netPurchases).compareTo(closingStockValue) < 0) {
+                openingStockValue = closingStockValue.subtract(netPurchases);
+                if (openingStockValue.compareTo(BigDecimal.ZERO) < 0) {
+                    openingStockValue = BigDecimal.ZERO;
+                }
+            }
+
             BigDecimal netSales = totalSales.subtract(salesReturns);
-            BigDecimal grossProfit = netSales.subtract(cogs);
+            if (netSales.compareTo(BigDecimal.ZERO) < 0) {
+                netSales = BigDecimal.ZERO;
+            }
+
+            BigDecimal cogs = openingStockValue.add(netPurchases).subtract(closingStockValue);
+            if (cogs.compareTo(BigDecimal.ZERO) < 0) {
+                cogs = BigDecimal.ZERO;
+            }
+
+            BigDecimal grossProfit;
+            if (netSales.compareTo(BigDecimal.ZERO) == 0) {
+                cogs = BigDecimal.ZERO;
+                grossProfit = BigDecimal.ZERO;
+            } else {
+                grossProfit = netSales.subtract(cogs);
+            }
 
             // 5. GL-based operating expense breakdown (all EXPENSE accounts, FY period)
             //    Group by known account codes into labelled buckets; unknown codes → otherExpenses

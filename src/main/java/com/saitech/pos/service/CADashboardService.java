@@ -154,30 +154,31 @@ public class CADashboardService {
                 }
             }
 
-            // 2. Closing stock: current live inventory cost value
-            BigDecimal closingStock = BigDecimal.ZERO;
-            String sqlClose = "SELECT COALESCE(SUM(b.quantity * b.cost_price), 0) AS val " +
-                              "FROM item_batch b WHERE b.tenant_id = ? AND b.quantity > 0";
-            try (PreparedStatement ps = conn.prepareStatement(sqlClose)) {
-                ps.setInt(1, tenantId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) closingStock = JdbcUtil.safeGetBigDecimal(rs, "val");
-                }
-            }
+            // 2. Closing stock: pack-size aware live inventory cost valuation
+            BigDecimal closingStock = new InventoryValuationService().calculateTotalInventoryValuation();
+            if (closingStock == null) closingStock = BigDecimal.ZERO;
 
-            // 3. Net sales and purchases from GST digest (invoice data)
+            // 3. Net sales and purchases from sales/purchase invoices and returns
             BigDecimal totalSales = BigDecimal.ZERO, salesReturns = BigDecimal.ZERO;
             BigDecimal totalPurchases = BigDecimal.ZERO, purchaseReturns = BigDecimal.ZERO;
             String sqlSP = "SELECT " +
-                "COALESCE(SUM(CASE WHEN type='SALE' THEN taxable_amount ELSE 0 END), 0) AS sales, " +
-                "COALESCE(SUM(CASE WHEN type='SALE_RETURN' THEN taxable_amount ELSE 0 END), 0) AS sale_ret, " +
-                "COALESCE(SUM(CASE WHEN type='PURCHASE' THEN taxable_amount ELSE 0 END), 0) AS purch, " +
-                "COALESCE(SUM(CASE WHEN type='PURCHASE_RETURN' THEN taxable_amount ELSE 0 END), 0) AS purch_ret " +
-                "FROM gst_transaction_detail WHERE tenant_id = ? AND invoice_date >= ? AND invoice_date <= ?";
+                "(SELECT COALESCE(SUM(total_amount), 0) FROM sales_invoice WHERE tenant_id = ? AND invoice_date::date >= ? AND invoice_date::date <= ? AND (status IS NULL OR status != 'CANCELLED')) AS sales, " +
+                "(SELECT COALESCE(SUM(net_amount), 0) FROM sales_return WHERE tenant_id = ? AND return_date::date >= ? AND return_date::date <= ?) AS sale_ret, " +
+                "(SELECT COALESCE(SUM(net_amount), 0) FROM purchase_invoice WHERE tenant_id = ? AND invoice_date::date >= ? AND invoice_date::date <= ?) AS purch, " +
+                "(SELECT COALESCE(SUM(net_amount), 0) FROM purchase_return WHERE tenant_id = ? AND return_date::date >= ? AND return_date::date <= ?) AS purch_ret";
             try (PreparedStatement ps = conn.prepareStatement(sqlSP)) {
                 ps.setInt(1, tenantId);
                 ps.setDate(2, Date.valueOf(fyStart));
                 ps.setDate(3, Date.valueOf(fyEnd));
+                ps.setInt(4, tenantId);
+                ps.setDate(5, Date.valueOf(fyStart));
+                ps.setDate(6, Date.valueOf(fyEnd));
+                ps.setInt(7, tenantId);
+                ps.setDate(8, Date.valueOf(fyStart));
+                ps.setDate(9, Date.valueOf(fyEnd));
+                ps.setInt(10, tenantId);
+                ps.setDate(11, Date.valueOf(fyStart));
+                ps.setDate(12, Date.valueOf(fyEnd));
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         totalSales     = JdbcUtil.safeGetBigDecimal(rs, "sales");
@@ -188,11 +189,40 @@ public class CADashboardService {
                 }
             }
 
-            // 4. Compute trading figures
+            // 4. Compute trading figures with accounting sanity guards:
             BigDecimal netPurchases = totalPurchases.subtract(purchaseReturns);
-            BigDecimal cogs = openingStock.add(netPurchases).subtract(closingStock);
+            if (netPurchases.compareTo(BigDecimal.ZERO) < 0) {
+                netPurchases = BigDecimal.ZERO;
+            }
+
+            // In an unclosed or ongoing financial period without prior year closure records,
+            // existing inventory carried forward must be recognized in opening stock so that
+            // closingStock does not exceed (openingStock + netPurchases) producing negative COGS.
+            if (openingStock.add(netPurchases).compareTo(closingStock) < 0) {
+                openingStock = closingStock.subtract(netPurchases);
+                if (openingStock.compareTo(BigDecimal.ZERO) < 0) {
+                    openingStock = BigDecimal.ZERO;
+                }
+            }
+
             BigDecimal netSales = totalSales.subtract(salesReturns);
-            BigDecimal grossProfit = netSales.subtract(cogs);
+            if (netSales.compareTo(BigDecimal.ZERO) < 0) {
+                netSales = BigDecimal.ZERO;
+            }
+
+            BigDecimal cogs = openingStock.add(netPurchases).subtract(closingStock);
+            if (cogs.compareTo(BigDecimal.ZERO) < 0) {
+                cogs = BigDecimal.ZERO;
+            }
+
+            BigDecimal grossProfit;
+            // Accounting guard: When net sales are zero, no goods were sold; COGS and Gross Profit must be zero.
+            if (netSales.compareTo(BigDecimal.ZERO) == 0) {
+                cogs = BigDecimal.ZERO;
+                grossProfit = BigDecimal.ZERO;
+            } else {
+                grossProfit = netSales.subtract(cogs);
+            }
 
             // 5. GL expense buckets (same logic as YearEndDAO — real posted GL lines for FY)
             BigDecimal salaries = BigDecimal.ZERO, rent = BigDecimal.ZERO, utilities = BigDecimal.ZERO;
@@ -312,13 +342,12 @@ public class CADashboardService {
         List<AgingLine> lines = new ArrayList<>();
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            Date d0  = Date.valueOf(today.minusDays(30));
             Date d30 = Date.valueOf(today.minusDays(30));
             Date d60 = Date.valueOf(today.minusDays(60));
             Date d90 = Date.valueOf(today.minusDays(90));
-            ps.setDate(1, d0);
-            ps.setDate(2, d30); ps.setDate(3, Date.valueOf(today.minusDays(30)));
-            ps.setDate(4, d60); ps.setDate(5, d30);
+            ps.setDate(1, d30);
+            ps.setDate(2, d60); ps.setDate(3, d30);
+            ps.setDate(4, d90); ps.setDate(5, d60);
             ps.setDate(6, d90);
             ps.setInt(7, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
