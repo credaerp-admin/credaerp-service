@@ -17,6 +17,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -356,14 +357,42 @@ public class DayClosureDAO {
                 }
             }
 
+            // Query Cash Movements (Withdrawals / Float Additions) for the shift period
+            BigDecimal cashWithdrawn = BigDecimal.ZERO;
+            BigDecimal cashIn = BigDecimal.ZERO;
+            String cashMovSql = "SELECT " +
+                    "COALESCE(SUM(CASE WHEN movement_type = 'CASH_OUT' THEN amount ELSE 0 END), 0) as total_out, " +
+                    "COALESCE(SUM(CASE WHEN movement_type = 'CASH_IN' THEN amount ELSE 0 END), 0) as total_in " +
+                    "FROM cash_movement " +
+                    "WHERE tenant_id = ? AND (" +
+                    "    (day_closure_id IS NOT NULL AND day_closure_id = ?) " +
+                    "    OR (day_closure_id IS NULL AND movement_date = ?)" +
+                    ")";
+            try (PreparedStatement ps = conn.prepareStatement(cashMovSql)) {
+                ps.setInt(1, TenantContext.getCurrentTenantId());
+                ps.setInt(2, closure.getId() > 0 ? closure.getId() : -1);
+                ps.setDate(3, Date.valueOf(effectiveDate));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        cashWithdrawn = JdbcUtil.safeGetBigDecimal(rs, "total_out");
+                        cashIn = JdbcUtil.safeGetBigDecimal(rs, "total_in");
+                    }
+                }
+            }
+
+            closure.setCashWithdrawn(cashWithdrawn);
+            closure.setCashIn(cashIn);
             closure.setSystemCash(systemCash);
             closure.setSystemUpi(systemUpi);
             closure.setSystemCard(systemCard);
             closure.setSystemBankTransfer(systemBankTransfer);
             closure.setSystemCredit(systemCredit);
             closure.setSystemOther(systemOther);
+            // System Total Expected = Opening + (Cash Sales - Withdrawn + Cash In) + Digital/Other Tenders
             closure.setSystemTotalExpected(closure.getOpeningBalance()
                     .add(systemCash)
+                    .subtract(cashWithdrawn)
+                    .add(cashIn)
                     .add(systemUpi)
                     .add(systemCard)
                     .add(systemBankTransfer)
@@ -476,6 +505,8 @@ public class DayClosureDAO {
         closure.setSystemTotalExpected(JdbcUtil.safeGetBigDecimal(rs, "system_total_expected"));
         closure.setActualCashCounted(JdbcUtil.safeGetBigDecimal(rs, "actual_cash_counted"));
         closure.setCashShortExcess(JdbcUtil.safeGetBigDecimal(rs, "cash_short_excess"));
+        closure.setCashWithdrawn(JdbcUtil.safeGetBigDecimal(rs, "cash_withdrawn"));
+        closure.setCashIn(JdbcUtil.safeGetBigDecimal(rs, "cash_in"));
         closure.setNotes(rs.getString("notes"));
         
         // Phase 2 fields
@@ -548,7 +579,8 @@ public class DayClosureDAO {
                   "closed_by = ?, closed_at = ?, status = ?, " +
                   "sales_count = ?, sales_value = ?, returns_count = ?, returns_value = ?, " +
                   "total_cgst = ?, total_sgst = ?, total_igst = ?, outstanding_receivables = ?, " +
-                  "outstanding_payables = ?, gross_profit = ?, terminal_id = ?, denomination_json = CAST(? AS jsonb) " +
+                  "outstanding_payables = ?, gross_profit = ?, terminal_id = ?, denomination_json = CAST(? AS jsonb), " +
+                  "cash_withdrawn = ?, cash_in = ? " +
                   "WHERE id = ? AND tenant_id = ?";
         } else {
             sql = "INSERT INTO day_closure (closure_date, closed_by, opening_balance, " +
@@ -556,7 +588,8 @@ public class DayClosureDAO {
                   "cash_short_excess, notes, tenant_id, status, opened_at, " +
                   "sales_count, sales_value, returns_count, returns_value, " +
                   "total_cgst, total_sgst, total_igst, outstanding_receivables, " +
-                  "outstanding_payables, gross_profit, terminal_id, denomination_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))";
+                  "outstanding_payables, gross_profit, terminal_id, denomination_json, cash_withdrawn, cash_in, closed_at) " +
+                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?)";
         }
 
         Connection conn = null;
@@ -623,8 +656,17 @@ public class DayClosureDAO {
                     ps.setBigDecimal(9, closure.getActualCashCounted());
                     ps.setBigDecimal(10, closure.getCashShortExcess());
                     ps.setString(11, closure.getNotes());
-                    ps.setInt(12, userId);
-                    ps.setTimestamp(13, Timestamp.valueOf(LocalDateTime.now()));
+                    boolean isClosing = "CLOSED".equalsIgnoreCase(closure.getStatus());
+                    if (isClosing && userId > 0) {
+                        ps.setInt(12, userId);
+                    } else {
+                        ps.setNull(12, Types.INTEGER);
+                    }
+                    if (isClosing) {
+                        ps.setTimestamp(13, closure.getClosedAt() != null ? Timestamp.valueOf(closure.getClosedAt()) : Timestamp.valueOf(LocalDateTime.now()));
+                    } else {
+                        ps.setNull(13, Types.TIMESTAMP);
+                    }
                     ps.setString(14, closure.getStatus());
                     ps.setInt(15, closure.getSalesCount());
                     ps.setBigDecimal(16, closure.getSalesValue());
@@ -638,11 +680,18 @@ public class DayClosureDAO {
                     ps.setBigDecimal(24, closure.getGrossProfit());
                     ps.setObject(25, closure.getTerminalId());
                     ps.setString(26, closure.getDenominationJson());
-                    ps.setInt(27, closure.getId());
-                    ps.setInt(28, TenantContext.getCurrentTenantId());
+                    ps.setBigDecimal(27, closure.getCashWithdrawn());
+                    ps.setBigDecimal(28, closure.getCashIn());
+                    ps.setInt(29, closure.getId());
+                    ps.setInt(30, TenantContext.getCurrentTenantId());
                 } else {
                     ps.setDate(1, Date.valueOf(closure.getClosureDate()));
-                    ps.setInt(2, userId);
+                    boolean isClosing = "CLOSED".equalsIgnoreCase(closure.getStatus());
+                    if (isClosing && userId > 0) {
+                        ps.setInt(2, userId);
+                    } else {
+                        ps.setNull(2, Types.INTEGER);
+                    }
                     ps.setBigDecimal(3, closure.getOpeningBalance());
                     ps.setBigDecimal(4, closure.getSystemCash());
                     ps.setBigDecimal(5, closure.getSystemUpi());
@@ -669,6 +718,13 @@ public class DayClosureDAO {
                     ps.setBigDecimal(26, closure.getGrossProfit());
                     ps.setObject(27, closure.getTerminalId());
                     ps.setString(28, closure.getDenominationJson());
+                    ps.setBigDecimal(29, closure.getCashWithdrawn());
+                    ps.setBigDecimal(30, closure.getCashIn());
+                    if (isClosing) {
+                        ps.setTimestamp(31, closure.getClosedAt() != null ? Timestamp.valueOf(closure.getClosedAt()) : Timestamp.valueOf(LocalDateTime.now()));
+                    } else {
+                        ps.setNull(31, Types.TIMESTAMP);
+                    }
                 }
 
                 if (ps.executeUpdate() > 0) {
@@ -677,6 +733,9 @@ public class DayClosureDAO {
                             if (rs.next()) closure.setId(rs.getInt(1));
                         }
                     }
+
+                    // Link shift cash movements to this closure record (runs for both shift start and close)
+                    new CashMovementDAO().linkMovementsToClosure(conn, closure.getId(), closure.getClosureDate());
 
                     // Phase 3: Capture Inventory Snapshot and Tax Digest (only on final closure)
                     // Closure evidence is core accounting data and must be
@@ -760,12 +819,23 @@ public class DayClosureDAO {
                                 invItems
                         );
                         DrCheckpointService.writeDayClosureCheckpoint(conn, closure.getId(), closure.getClosureDate(), fin);
+
+                        // Link shift cash movements to this closure record
+                        new CashMovementDAO().linkMovementsToClosure(conn, closure.getId(), closure.getClosureDate());
                     }
 
                     // Audit write inside the SAME transaction
+                    String closureAuditDesc = String.format("Shift %s for %s | Expected: Rs. %s | Counted: Rs. %s | Diff: Rs. %s | Withdrawn: Rs. %s | In: Rs. %s",
+                        closure.getStatus(), closure.getClosureDate(),
+                        closure.getSystemTotalExpected() != null ? closure.getSystemTotalExpected() : BigDecimal.ZERO,
+                        closure.getActualCashCounted() != null ? closure.getActualCashCounted() : BigDecimal.ZERO,
+                        closure.getCashShortExcess() != null ? closure.getCashShortExcess() : BigDecimal.ZERO,
+                        closure.getCashWithdrawn() != null ? closure.getCashWithdrawn() : BigDecimal.ZERO,
+                        closure.getCashIn() != null ? closure.getCashIn() : BigDecimal.ZERO);
                     new AuditDAO().log(conn, "day_closure", closure.getId(),
                         isUpdate ? "UPDATE" : "INSERT",
-                        "Shift " + closure.getStatus() + " for " + closure.getClosureDate());
+                        closureAuditDesc,
+                        closure.getClosedBy(), closure.getClosedByName());
 
                     // Transactional outbox: a final owner report can never be
                     // lost between closure commit and background processing.

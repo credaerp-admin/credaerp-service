@@ -101,8 +101,7 @@ public final class ReportPdfExporter {
                 settings != null ? settings.getWebsite() : null);
         if (!contact.isBlank()) y = wrap(cs, f.body, SMALL_SIZE, MUTED, MARGIN, y - 1f, spec.tableW(), contact);
 
-        String compliance = join(settings != null ? settings.getRegulatoryLine() : null,
-                settings != null ? settings.getEffectiveFssai() : null);
+        String compliance = settings != null ? nul(settings.getRegulatoryLine(), "") : "";
         if (!compliance.isBlank()) y = wrap(cs, f.body, SMALL_SIZE, MUTED, MARGIN, y - 1f, spec.tableW(), compliance);
 
         y -= 5f; hLine(cs, MARGIN, y, spec.tableW(), RULE); y -= 8f;

@@ -65,25 +65,35 @@ final class PrintDesignSupport {
         pharmacyName.setTextFill(Color.web(COLOR_TEXT));
         pharmacyName.setWrapText(true);
 
-        Label address = new Label(safe(settings != null ? settings.getFullAddress() : null, ""));
-        address.setFont(Font.font(FONT_FAMILY, 10));
-        address.setTextFill(Color.web(COLOR_MUTED));
-        address.setWrapText(true);
+        VBox brandBox = new VBox(3);
+        brandBox.getChildren().add(pharmacyName);
 
-        Label contact = new Label(buildContactLine(settings));
-        contact.setFont(Font.font(FONT_FAMILY, 10));
-        contact.setTextFill(Color.web(COLOR_MUTED));
-        contact.setWrapText(true);
+        String addrText = safe(settings != null ? settings.getFullAddress() : null, "");
+        if (!addrText.isBlank()) {
+            Label address = new Label(addrText);
+            address.setFont(Font.font(FONT_FAMILY, 10));
+            address.setTextFill(Color.web(COLOR_MUTED));
+            address.setWrapText(true);
+            brandBox.getChildren().add(address);
+        }
 
-        Label compliance = new Label(buildComplianceLine(settings));
-        compliance.setFont(Font.font(FONT_FAMILY, 9));
-        compliance.setTextFill(Color.web(COLOR_MUTED));
-        compliance.setWrapText(true);
+        String contactText = buildContactLine(settings);
+        if (!contactText.isBlank()) {
+            Label contact = new Label(contactText);
+            contact.setFont(Font.font(FONT_FAMILY, 10));
+            contact.setTextFill(Color.web(COLOR_MUTED));
+            contact.setWrapText(true);
+            brandBox.getChildren().add(contact);
+        }
 
-        HBox titleRow = new HBox(10);
-        titleRow.setAlignment(Pos.TOP_LEFT);
-
-        VBox brandBox = new VBox(4, pharmacyName, address, contact, compliance);
+        String complianceText = buildComplianceLine(settings);
+        if (!complianceText.isBlank()) {
+            Label compliance = new Label(complianceText);
+            compliance.setFont(Font.font(FONT_FAMILY, 9.5));
+            compliance.setTextFill(Color.web(COLOR_TEXT));
+            compliance.setWrapText(true);
+            brandBox.getChildren().add(compliance);
+        }
         HBox.setHgrow(brandBox, Priority.ALWAYS);
 
         Label documentChip = new Label(safe(documentTitle, "Document"));
@@ -101,6 +111,8 @@ final class PrintDesignSupport {
             trainingChip.setTextFill(Color.web("#b00020"));
             titleBox.getChildren().add(0, trainingChip);
         }
+        HBox titleRow = new HBox(10);
+        titleRow.setAlignment(Pos.TOP_LEFT);
         titleRow.getChildren().addAll(brandBox, titleBox);
 
         header.getChildren().addAll(titleRow, createDivider());
@@ -449,19 +461,7 @@ final class PrintDesignSupport {
         if (settings == null) {
             return "";
         }
-        StringBuilder line = new StringBuilder();
-        String regulatory = settings.getRegulatoryLine();
-        if (regulatory != null && !regulatory.isBlank()) {
-            line.append(regulatory);
-        }
-        String fssai = settings.getEffectiveFssai();
-        if (fssai != null && !fssai.isBlank()) {
-            if (line.length() > 0) {
-                line.append("  |  ");
-            }
-            line.append(fssai);
-        }
-        return line.toString();
+        return safe(settings.getRegulatoryLine(), "");
     }
 
     record InfoRow(String label, String value) {

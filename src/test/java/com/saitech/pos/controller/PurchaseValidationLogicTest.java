@@ -92,4 +92,39 @@ class PurchaseValidationLogicTest {
         assertEquals(new BigDecimal("0.54"), breakdown.getSgst());
         assertEquals(new BigDecimal("22.60"), breakdown.getNetAmount());
     }
+
+    @Test
+    void verifiesPtrAndTradeDiscountCalculation() {
+        // Branded/Ethical Pharma standard:
+        // PTR = 24.60, Trade Discount = 5%, GST = 5%
+        BigDecimal ptr = new BigDecimal("24.60");
+        BigDecimal tradeDisc = new BigDecimal("5.00");
+        BigDecimal taxPercent = new BigDecimal("5.00");
+
+        // Taxable rate ex-GST = 24.60 × (1 - 0.05) = 23.37
+        BigDecimal purchaseRate = PurchaseController.resolvePurchaseRate("", ptr, tradeDisc, new BigDecimal("32.28"), BigDecimal.ZERO, taxPercent);
+        assertEquals(new BigDecimal("23.37"), purchaseRate);
+
+        com.saitech.pos.service.TaxCalculationService taxService = new com.saitech.pos.service.TaxCalculationService();
+        com.saitech.pos.service.TaxCalculationService.TaxBreakdown breakdown = taxService.calculate(
+                purchaseRate, taxPercent, false, false, BigDecimal.ZERO);
+
+        assertEquals(new BigDecimal("0.58"), breakdown.getCgst());
+        assertEquals(new BigDecimal("0.58"), breakdown.getSgst());
+        assertEquals(new BigDecimal("24.53"), breakdown.getNetAmount());
+    }
+
+    @Test
+    void verifiesPurchaseItemPtrPersistenceMapping() {
+        com.saitech.pos.model.PurchaseItem pi = new com.saitech.pos.model.PurchaseItem();
+        pi.setPtr(new BigDecimal("24.60"));
+        pi.setDiscountPercent(new BigDecimal("5.00"));
+        pi.setPurchaseRate(new BigDecimal("23.37"));
+        pi.setQuantity(10);
+        pi.setFreeQuantity(1);
+
+        assertEquals(new BigDecimal("24.60"), pi.getPtr());
+        assertEquals(new BigDecimal("5.00"), pi.getDiscountPercent());
+        assertEquals(new BigDecimal("23.37"), pi.getPurchaseRate());
+    }
 }

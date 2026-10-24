@@ -74,6 +74,7 @@ public class AuditLogsController implements Initializable {
         setupComboBoxes();
         setupTable();
         loadUsersAsync();
+        loadActionsAsync();
         loadLogs();
     }
 
@@ -83,7 +84,8 @@ public class AuditLogsController implements Initializable {
         userCombo.setDisable(true);
 
         actionCombo.setItems(FXCollections.observableArrayList(
-                "All Actions", "LOGIN", "LOGIN_FAILED", "LOGOUT", "SALE", "PURCHASE", "RETURN", "STOCK_ADJUST", "EXPIRY_PROCESS"
+                "All Actions", "LOGIN", "LOGIN_FAILED", "LOGOUT", "SALE", "PURCHASE", "RETURN",
+                "STOCK_ADJUST", "EXPIRY_PROCESS", "CASH_WITHDRAWAL", "CASH_DEPOSIT", "SHIFT_CLOSE", "SHIFT_OPEN"
         ));
         actionCombo.setValue("All Actions");
     }
@@ -126,6 +128,42 @@ public class AuditLogsController implements Initializable {
         AppExecutor.runTask(usersTask);
     }
 
+    private void loadActionsAsync() {
+        javafx.concurrent.Task<List<String>> actionsTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<String> call() {
+                return auditDAO.getAuditActions();
+            }
+
+            @Override
+            protected void succeeded() {
+                List<String> actions = new ArrayList<>();
+                actions.add("All Actions");
+                List<String> dbActions = getValue();
+                if (dbActions != null && !dbActions.isEmpty()) {
+                    for (String a : dbActions) {
+                        if (a != null && !a.isBlank() && !actions.contains(a)) {
+                            actions.add(a);
+                        }
+                    }
+                } else {
+                    actions.addAll(List.of(
+                            "LOGIN", "LOGIN_FAILED", "LOGOUT", "SALE", "PURCHASE", "RETURN",
+                            "STOCK_ADJUST", "EXPIRY_PROCESS", "CASH_WITHDRAWAL", "CASH_DEPOSIT", "SHIFT_CLOSE", "SHIFT_OPEN"
+                    ));
+                }
+                actionCombo.setItems(FXCollections.observableArrayList(actions));
+                actionCombo.setValue("All Actions");
+            }
+
+            @Override
+            protected void failed() {
+                logger.error("Failed to load audit actions", getException());
+            }
+        };
+        AppExecutor.runTask(actionsTask);
+    }
+
     private void loadLogs() {
         LocalDate fromDate = fromDatePicker != null ? fromDatePicker.getValue() : null;
         LocalDate toDate = toDatePicker != null ? toDatePicker.getValue() : null;
@@ -143,6 +181,9 @@ public class AuditLogsController implements Initializable {
         javafx.concurrent.Task<List<LogEntry>> loadTask = new javafx.concurrent.Task<List<LogEntry>>() {
             @Override
             protected List<LogEntry> call() throws Exception {
+                // Ensure all recorded cash movements are backfilled/synced to audit_log
+                new com.saitech.pos.dao.CashMovementDAO().syncUnloggedMovementsToAudit();
+
                 List<Map<String, Object>> logs = auditDAO.getAuditLogs(
                         fromDate,
                         toDate,

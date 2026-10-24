@@ -46,6 +46,8 @@ class OwnerReportPdfExporterTest {
                 true,
                 new BigDecimal("100.00"),
                 BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
                 new BigDecimal("100.00"),
                 BigDecimal.ZERO,
                 "All cash verified",
@@ -61,7 +63,16 @@ class OwnerReportPdfExporterTest {
                 2,
                 1,
                 2,
-                0
+                0,
+                2, // poOrdersPlacedCount
+                5, // poItemsCount
+                120, // poTotalUnits
+                2, // poVendorsCount
+                4, // newShortagesLoggedCount
+                3, // pendingShortagesCount
+                1, // fulfilledShortagesCount
+                2, // advanceOrdersCount
+                1  // advanceOrdersAwaitingProcurement
         );
 
         CompanySettings settings = new CompanySettings();
@@ -91,6 +102,9 @@ class OwnerReportPdfExporterTest {
             assertTrue(text.contains("DOLO 650 TABLET"));
             assertTrue(text.contains("CASH DRAWER RECONCILIATION"));
             assertTrue(text.contains("Balanced"));
+            assertTrue(text.contains("PROCUREMENT, PO & SHORTAGE ORDERS"));
+            assertTrue(text.contains("Shortage Book:"));
+            assertTrue(text.contains("POs Placed:"));
 
             org.apache.pdfbox.rendering.PDFRenderer renderer = new org.apache.pdfbox.rendering.PDFRenderer(doc);
             java.awt.image.BufferedImage bim = renderer.renderImageWithDPI(0, 150);

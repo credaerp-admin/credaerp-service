@@ -1,19 +1,14 @@
 package com.saitech.pos.controller;
 
+import com.saitech.pos.dao.GlAccountDAO;
 import com.saitech.pos.dao.TaxReportDAO;
+import com.saitech.pos.dao.YearEndDAO;
 import com.saitech.pos.dto.DashboardSummary;
 import com.saitech.pos.service.CADashboardService;
 import com.saitech.pos.service.GstDiagnosticService;
-import com.saitech.pos.util.AlertUtil;
-import com.saitech.pos.util.AppExecutor;
-import com.saitech.pos.util.ExportStatusPopup;
-import com.saitech.pos.util.TableFormatUtil;
-import com.saitech.pos.util.GstPeriodUtil;
+import com.saitech.pos.util.*;
 import com.saitech.pos.model.ColumnType;
-import com.saitech.pos.util.UiUtil;
 import javafx.application.Platform;
-import javafx.stage.FileChooser;
-
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.concurrent.Task;
@@ -24,45 +19,48 @@ import javafx.scene.chart.BarChart;
 import javafx.scene.chart.LineChart;
 import javafx.scene.chart.PieChart;
 import javafx.scene.chart.XYChart;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.Label;
-import javafx.scene.control.Button;
-import javafx.scene.control.TableColumn;
-import javafx.scene.control.TableView;
-import javafx.scene.layout.VBox;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.stage.FileChooser;
 
 import java.io.File;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URL;
+import java.text.NumberFormat;
 import java.time.LocalDate;
-import java.time.Month;
 import java.time.YearMonth;
-import java.util.List;
-import java.util.Map;
-import java.util.ResourceBundle;
+import java.util.*;
 
 public class CADashboardController implements Initializable {
     private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(CADashboardController.class);
 
+    // ── State ──────────────────────────────────────────────────────────────────
     private DashboardSummary currentSummary;
     private List<Map<String, Object>> currentGstSummary;
     private String currentPeriod;
+    private LocalDate currentStart, currentEnd;
+    private int currentClosureId = -1;
+    private YearEndDAO.ProfitAndLossStatement currentPnl;
+    private List<GlAccountDAO.TrialBalanceLine> currentTrialBalance;
 
-
+    // ── FXML injections — Header ───────────────────────────────────────────────
     @FXML private ComboBox<String> periodSelector;
-    
+    @FXML private Label fyStatusBadge;
+    @FXML private Button btnCloseReopenFy;
+    @FXML private VBox insightsContainer;
+    @FXML private TabPane mainTabPane;
+
+    // ── Tab 1: GST Summary ─────────────────────────────────────────────────────
     @FXML private Label lblTotalSales;
     @FXML private Label lblTotalPurchase;
     @FXML private Label lblOutputTax;
     @FXML private Label lblItcAvailable;
     @FXML private Label lblItcReversed;
     @FXML private Label lblNetPayable;
-
     @FXML private LineChart<String, Number> trendChart;
     @FXML private PieChart taxPieChart;
     @FXML private BarChart<String, Number> itcBarChart;
-
     @FXML private TableView<Map<String, Object>> tblGstSummary;
     @FXML private TableColumn<Map<String, Object>, String> colRate;
     @FXML private TableColumn<Map<String, Object>, String> colTaxable;
@@ -70,46 +68,158 @@ public class CADashboardController implements Initializable {
     @FXML private TableColumn<Map<String, Object>, String> colSgst;
     @FXML private TableColumn<Map<String, Object>, String> colIgst;
     @FXML private TableColumn<Map<String, Object>, String> colTotalTax;
-
     @FXML private VBox alertsContainer;
-    @FXML private VBox insightsContainer;
 
+    // ── Tab 2: P&L ─────────────────────────────────────────────────────────────
+    @FXML private Label lblPnlPeriod;
+    @FXML private VBox pnlContent;
+
+    // ── Tab 3: Trial Balance ───────────────────────────────────────────────────
+    @FXML private Label lblTbStatus;
+    @FXML private Label lblTbBalance;
+    @FXML private TableView<GlAccountDAO.TrialBalanceLine> tblTrialBalance;
+    @FXML private TableColumn<GlAccountDAO.TrialBalanceLine, String> tbColType;
+    @FXML private TableColumn<GlAccountDAO.TrialBalanceLine, String> tbColCode;
+    @FXML private TableColumn<GlAccountDAO.TrialBalanceLine, String> tbColName;
+    @FXML private TableColumn<GlAccountDAO.TrialBalanceLine, String> tbColObDr;
+    @FXML private TableColumn<GlAccountDAO.TrialBalanceLine, String> tbColObCr;
+    @FXML private TableColumn<GlAccountDAO.TrialBalanceLine, String> tbColPDr;
+    @FXML private TableColumn<GlAccountDAO.TrialBalanceLine, String> tbColPCr;
+    @FXML private TableColumn<GlAccountDAO.TrialBalanceLine, String> tbColCloseDr;
+    @FXML private TableColumn<GlAccountDAO.TrialBalanceLine, String> tbColCloseCr;
+
+    // ── Tab 4: Receivables ─────────────────────────────────────────────────────
+    @FXML private Label lblTotalReceivable;
+    @FXML private TableView<CADashboardService.AgingLine> tblReceivables;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> rcColName;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> rcCol0_30;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> rcCol31_60;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> rcCol61_90;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> rcCol90plus;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> rcColTotal;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> rcColRisk;
+
+    // ── Tab 5: Payables ────────────────────────────────────────────────────────
+    @FXML private Label lblTotalPayable;
+    @FXML private TableView<CADashboardService.AgingLine> tblPayables;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> pyColName;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> pyCol0_30;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> pyCol31_60;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> pyCol61_90;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> pyCol90plus;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> pyColTotal;
+    @FXML private TableColumn<CADashboardService.AgingLine, String> pyColRisk;
+
+    // ── Tab 6: GL Vouchers ─────────────────────────────────────────────────────
+    @FXML private ComboBox<String> glVoucherTypeFilter;
+    @FXML private Label lblGlVoucherCount;
+    @FXML private TableView<Map<String, Object>> tblGlVouchers;
+    @FXML private TableColumn<Map<String, Object>, String> glColDate;
+    @FXML private TableColumn<Map<String, Object>, String> glColType;
+    @FXML private TableColumn<Map<String, Object>, String> glColRef;
+    @FXML private TableColumn<Map<String, Object>, String> glColAccount;
+    @FXML private TableColumn<Map<String, Object>, String> glColName;
+    @FXML private TableColumn<Map<String, Object>, String> glColDebit;
+    @FXML private TableColumn<Map<String, Object>, String> glColCredit;
+    @FXML private TableColumn<Map<String, Object>, String> glColNarration;
+
+    // ── Services ───────────────────────────────────────────────────────────────
     private CADashboardService dashboardService;
     private TaxReportDAO taxReportDAO;
     private GstDiagnosticService diagnosticService;
+    private YearEndDAO yearEndDAO;
+    private GlAccountDAO glAccountDAO;
 
     @FXML private javafx.scene.layout.VBox rootPane;
 
-    @Override
-    public void initialize(URL url, ResourceBundle resourceBundle) {
-        if (!com.saitech.pos.util.AuthorizationService.requirePermission(com.saitech.pos.util.Permission.CA_DASHBOARD, rootPane)) return;
-        dashboardService = new CADashboardService();
-        taxReportDAO = new TaxReportDAO();
-        diagnosticService = new GstDiagnosticService(taxReportDAO);
+    private static final NumberFormat INR = NumberFormat.getInstance(new Locale("en", "IN"));
+    static { INR.setMinimumFractionDigits(2); INR.setMaximumFractionDigits(2); }
 
-        setupTable();
-        setupSelectors();
+    // ── Initialization ─────────────────────────────────────────────────────────
+
+    @Override
+    public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(
+                com.saitech.pos.util.Permission.CA_DASHBOARD, rootPane)) return;
+
+        dashboardService = new CADashboardService();
+        taxReportDAO     = new TaxReportDAO();
+        diagnosticService = new GstDiagnosticService(taxReportDAO);
+        yearEndDAO       = new YearEndDAO();
+        glAccountDAO     = new GlAccountDAO();
+
+        setupGstTable();
+        setupTrialBalanceTable();
+        setupAgingTables();
+        setupGlVouchersTable();
+        setupGlVoucherTypeFilter();
+        setupPeriodSelector();
+
+        // Lazy load tabs: load extra data only when the user clicks a tab
+        mainTabPane.getSelectionModel().selectedItemProperty().addListener((obs, old, now) -> {
+            if (now != null) onTabSelected(now.getText());
+        });
+
         loadData();
     }
 
-    private void setupTable() {
+    private void onTabSelected(String tabText) {
+        if (tabText == null) return;
+        if (tabText.contains("Trial Balance") && currentTrialBalance == null && currentStart != null) {
+            loadTrialBalance();
+        } else if ((tabText.contains("Receivables") || tabText.contains("Payables")) && currentStart != null) {
+            loadAgingData();
+        } else if (tabText.contains("GL Vouchers") && currentStart != null) {
+            loadGlVouchers(null);
+        }
+    }
+
+    // ── Period Selector Setup ──────────────────────────────────────────────────
+
+    private void setupPeriodSelector() {
+        String scheme = "MONTHLY";
+        try {
+            com.saitech.pos.model.CompanySettings cs = new com.saitech.pos.dao.CompanySettingsDAO().getSettings();
+            if (cs != null && cs.getGstFilingScheme() != null) scheme = cs.getGstFilingScheme();
+        } catch (Exception ignored) {}
+
+        List<String> periods = com.saitech.pos.service.GstDueDateService.allowedPeriods(scheme);
+        periodSelector.getItems().setAll(periods);
+
+        periodSelector.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String p) {
+                if (p == null) return null;
+                if (p.endsWith("-Q1")) return p.substring(0, 4) + " Apr-Jun (Q1)";
+                if (p.endsWith("-Q2")) return p.substring(0, 4) + " Jul-Sep (Q2)";
+                if (p.endsWith("-Q3")) return p.substring(0, 4) + " Oct-Dec (Q3)";
+                if (p.endsWith("-Q4")) return p.substring(0, 4) + " Jan-Mar (Q4)";
+                if (p.endsWith("-FY"))  return "FY " + p.substring(0, 4) + "-" + (Integer.parseInt(p.substring(0, 4)) + 1);
+                try {
+                    YearMonth ym = YearMonth.parse(p);
+                    return ym.getMonth().getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH) + " " + ym.getYear();
+                } catch (Exception e) { return p; }
+            }
+            @Override public String fromString(String s) { return s; }
+        });
+
+        periodSelector.setValue(periods.get(0));
+        periodSelector.setOnAction(e -> {
+            currentTrialBalance = null; // invalidate cached trial balance on period change
+            loadData();
+        });
+    }
+
+    // ── Table Setup ────────────────────────────────────────────────────────────
+
+    private void setupGstTable() {
         TableFormatUtil.configureStandardTable(tblGstSummary);
         tblGstSummary.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-        
-        colRate.setMaxWidth(1f * Integer.MAX_VALUE * 10);
-        colTaxable.setMaxWidth(1f * Integer.MAX_VALUE * 20);
-        colCgst.setMaxWidth(1f * Integer.MAX_VALUE * 15);
-        colSgst.setMaxWidth(1f * Integer.MAX_VALUE * 15);
-        colIgst.setMaxWidth(1f * Integer.MAX_VALUE * 15);
-        colTotalTax.setMaxWidth(1f * Integer.MAX_VALUE * 25);
-
-        colRate.setCellValueFactory(cd -> new SimpleStringProperty(String.valueOf(cd.getValue().get("rate")) + "%"));
+        colRate.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().get("rate") + "%"));
         colTaxable.setCellValueFactory(cd -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("taxable_value"), ColumnType.AMOUNT)));
         colCgst.setCellValueFactory(cd -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("cgst"), ColumnType.AMOUNT)));
         colSgst.setCellValueFactory(cd -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("sgst"), ColumnType.AMOUNT)));
         colIgst.setCellValueFactory(cd -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("igst"), ColumnType.AMOUNT)));
         colTotalTax.setCellValueFactory(cd -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("total_tax"), ColumnType.AMOUNT)));
-
         TableFormatUtil.setupRichCellFactory(colRate, ColumnType.TEXT);
         TableFormatUtil.setupRichCellFactory(colTaxable, ColumnType.AMOUNT);
         TableFormatUtil.setupRichCellFactory(colCgst, ColumnType.AMOUNT);
@@ -118,129 +228,149 @@ public class CADashboardController implements Initializable {
         TableFormatUtil.setupRichCellFactory(colTotalTax, ColumnType.AMOUNT);
     }
 
-    private void setupSelectors() {
-        // Load filing scheme from company settings — same as GstFilingController
-        String scheme = "MONTHLY";
-        try {
-            com.saitech.pos.model.CompanySettings cs = new com.saitech.pos.dao.CompanySettingsDAO().getSettings();
-            if (cs != null && cs.getGstFilingScheme() != null) scheme = cs.getGstFilingScheme();
-        } catch (Exception ignored) {}
-
-        java.util.List<String> periods = com.saitech.pos.service.GstDueDateService.allowedPeriods(scheme);
-        periodSelector.getItems().setAll(periods);
-
-        periodSelector.setConverter(new javafx.util.StringConverter<String>() {
-            @Override
-            public String toString(String p) {
-                if (p == null) return null;
-                if (p.endsWith("-Q1")) return p.substring(0, 4) + " Apr-Jun (Q1)";
-                if (p.endsWith("-Q2")) return p.substring(0, 4) + " Jul-Sep (Q2)";
-                if (p.endsWith("-Q3")) return p.substring(0, 4) + " Oct-Dec (Q3)";
-                if (p.endsWith("-Q4")) return p.substring(0, 4) + " Jan-Mar (Q4)";
-                if (p.endsWith("-FY")) return "FY " + p.substring(0, 4) + "-" + (Integer.parseInt(p.substring(0, 4)) + 1);
-                // Monthly: 2026-08 → "Aug 2026"
-                try {
-                    YearMonth ym = YearMonth.parse(p);
-                    return ym.getMonth().getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) + " " + ym.getYear();
-                } catch (Exception e) { return p; }
+    private void setupTrialBalanceTable() {
+        tblTrialBalance.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        tbColType.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().accountType()));
+        tbColCode.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().accountCode()));
+        tbColName.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().accountName()));
+        tbColObDr.setCellValueFactory(cd   -> new SimpleStringProperty(fmt(cd.getValue().openingDebit())));
+        tbColObCr.setCellValueFactory(cd   -> new SimpleStringProperty(fmt(cd.getValue().openingCredit())));
+        tbColPDr.setCellValueFactory(cd    -> new SimpleStringProperty(fmt(cd.getValue().periodDebits())));
+        tbColPCr.setCellValueFactory(cd    -> new SimpleStringProperty(fmt(cd.getValue().periodCredits())));
+        tbColCloseDr.setCellValueFactory(cd-> new SimpleStringProperty(fmt(cd.getValue().closingDebit())));
+        tbColCloseCr.setCellValueFactory(cd-> new SimpleStringProperty(fmt(cd.getValue().closingCredit())));
+        // Color rows by type
+        tblTrialBalance.setRowFactory(tv -> new TableRow<>() {
+            @Override protected void updateItem(GlAccountDAO.TrialBalanceLine item, boolean empty) {
+                super.updateItem(item, empty);
+                if (item == null || empty) { setStyle(""); return; }
+                setStyle(switch (item.accountType()) {
+                    case "ASSET"     -> "-fx-background-color: #f0fff4;";
+                    case "LIABILITY" -> "-fx-background-color: #fff5f5;";
+                    case "EQUITY"    -> "-fx-background-color: #fffff0;";
+                    case "INCOME"    -> "-fx-background-color: #f0f8ff;";
+                    case "EXPENSE"   -> "-fx-background-color: #fff8f0;";
+                    default          -> "";
+                });
             }
-            @Override public String fromString(String s) { return s; }
         });
-
-        periodSelector.setValue(periods.get(0));
-        periodSelector.setOnAction(e -> loadData());
     }
 
-    @FXML
-    private void handleRefresh(ActionEvent event) {
-        loadData();
+    private void setupAgingTables() {
+        // Receivables
+        tblReceivables.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        rcColName.setCellValueFactory(cd    -> new SimpleStringProperty(cd.getValue().partyName()));
+        rcCol0_30.setCellValueFactory(cd    -> new SimpleStringProperty(fmt(cd.getValue().current0to30())));
+        rcCol31_60.setCellValueFactory(cd   -> new SimpleStringProperty(fmt(cd.getValue().overdue31to60())));
+        rcCol61_90.setCellValueFactory(cd   -> new SimpleStringProperty(fmt(cd.getValue().overdue61to90())));
+        rcCol90plus.setCellValueFactory(cd  -> new SimpleStringProperty(fmt(cd.getValue().overdue90plus())));
+        rcColTotal.setCellValueFactory(cd   -> new SimpleStringProperty(fmt(cd.getValue().totalOutstanding())));
+        rcColRisk.setCellValueFactory(cd    -> new SimpleStringProperty(cd.getValue().riskFlag()));
+        colorAgingRows(tblReceivables);
+
+        // Payables
+        tblPayables.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        pyColName.setCellValueFactory(cd    -> new SimpleStringProperty(cd.getValue().partyName()));
+        pyCol0_30.setCellValueFactory(cd    -> new SimpleStringProperty(fmt(cd.getValue().current0to30())));
+        pyCol31_60.setCellValueFactory(cd   -> new SimpleStringProperty(fmt(cd.getValue().overdue31to60())));
+        pyCol61_90.setCellValueFactory(cd   -> new SimpleStringProperty(fmt(cd.getValue().overdue61to90())));
+        pyCol90plus.setCellValueFactory(cd  -> new SimpleStringProperty(fmt(cd.getValue().overdue90plus())));
+        pyColTotal.setCellValueFactory(cd   -> new SimpleStringProperty(fmt(cd.getValue().totalOutstanding())));
+        pyColRisk.setCellValueFactory(cd    -> new SimpleStringProperty(cd.getValue().riskFlag()));
+        colorAgingRows(tblPayables);
     }
 
-    @FXML
-    private void handleExport(ActionEvent event) {
-        if (currentSummary == null || currentGstSummary == null) {
-            AlertUtil.showWarning("Export", "No data available to export. Please load data first.");
-            return;
-        }
+    private void colorAgingRows(TableView<CADashboardService.AgingLine> tv) {
+        tv.setRowFactory(t -> new TableRow<>() {
+            @Override protected void updateItem(CADashboardService.AgingLine item, boolean empty) {
+                super.updateItem(item, empty);
+                if (item == null || empty) { setStyle(""); return; }
+                setStyle(switch (item.riskFlag()) {
+                    case "CRITICAL" -> "-fx-background-color: #ffe5e5;";
+                    case "OVERDUE"  -> "-fx-background-color: #fff3cd;";
+                    case "WATCH"    -> "-fx-background-color: #fffbea;";
+                    default         -> "";
+                });
+            }
+        });
+    }
 
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Export CA Dashboard Report");
-        chooser.setInitialFileName("CA_Dashboard_" + currentPeriod + ".zip");
-        chooser.getExtensionFilters().addAll(
-                new FileChooser.ExtensionFilter("ZIP Files", "*.zip"),
-                new FileChooser.ExtensionFilter("All Files", "*.*")
+    private void setupGlVouchersTable() {
+        tblGlVouchers.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        glColDate.setCellValueFactory(cd     -> new SimpleStringProperty(String.valueOf(cd.getValue().get("voucher_date"))));
+        glColType.setCellValueFactory(cd     -> new SimpleStringProperty(String.valueOf(cd.getValue().get("voucher_type"))));
+        glColRef.setCellValueFactory(cd      -> new SimpleStringProperty(String.valueOf(cd.getValue().getOrDefault("reference_no", ""))));
+        glColAccount.setCellValueFactory(cd  -> new SimpleStringProperty(String.valueOf(cd.getValue().getOrDefault("account_code", ""))));
+        glColName.setCellValueFactory(cd     -> new SimpleStringProperty(String.valueOf(cd.getValue().getOrDefault("account_name", ""))));
+        glColDebit.setCellValueFactory(cd    -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("debit"), ColumnType.AMOUNT)));
+        glColCredit.setCellValueFactory(cd   -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("credit"), ColumnType.AMOUNT)));
+        glColNarration.setCellValueFactory(cd-> new SimpleStringProperty(String.valueOf(cd.getValue().getOrDefault("narration", ""))));
+        // Highlight year-end vouchers in blue
+        tblGlVouchers.setRowFactory(tv -> new TableRow<>() {
+            @Override protected void updateItem(Map<String, Object> item, boolean empty) {
+                super.updateItem(item, empty);
+                if (item == null || empty) { setStyle(""); return; }
+                String t = String.valueOf(item.getOrDefault("voucher_type", ""));
+                setStyle(switch (t) {
+                    case "YEAR_END_CLOSING" -> "-fx-background-color: #e8f4ff;";
+                    case "OPENING_BALANCE"  -> "-fx-background-color: #e8ffe8;";
+                    default -> "";
+                });
+            }
+        });
+    }
+
+    private void setupGlVoucherTypeFilter() {
+        glVoucherTypeFilter.getItems().setAll(
+            "All Types", "SALE", "PURCHASE", "PAYMENT", "RECEIPT",
+            "JOURNAL", "YEAR_END_CLOSING", "OPENING_BALANCE", "CONTRA", "DEBIT_NOTE", "CREDIT_NOTE"
         );
-        
-        File selectedFile = chooser.showSaveDialog(UiUtil.getActiveWindow());
-        if (selectedFile == null) {
-            return;
-        }
-
-        try {
-            ExportStatusPopup.Handle exportHandle = ExportStatusPopup.showProgress(
-                    "Exporting CA Dashboard",
-                    "Preparing your CA dashboard report..."
-            );
-
-            // Run export in background thread
-            AppExecutor.execute(() -> {
-                try {
-                    com.saitech.pos.util.CaDashboardExporter.exportToZip(
-                            selectedFile,
-                            currentPeriod,
-                            currentSummary,
-                            currentGstSummary
-                    );
-
-                    Platform.runLater(() -> {
-                        exportHandle.success(
-                                "Export Successful",
-                                "CA Dashboard exported to: " + selectedFile.getName()
-                        );
-                        logger.info("CA Dashboard exported to: " + selectedFile.getAbsolutePath());
-                    });
-                } catch (Exception e) {
-                    logger.error("Export failed: " + e.getMessage(), e);
-                    Platform.runLater(() -> {
-                        exportHandle.error(
-                                "Export Failed",
-                                "Error: " + e.getMessage()
-                        );
-                    });
-                }
-            });
-        } catch (Exception e) {
-            logger.error("Failed to start export: " + e.getMessage(), e);
-            AlertUtil.showError("Export Error", "Could not initiate export: " + e.getMessage());
-        }
+        glVoucherTypeFilter.setValue("All Types");
     }
+
+    // ── Main Data Load ─────────────────────────────────────────────────────────
 
     private void loadData() {
         String period = periodSelector.getValue();
         if (period == null) return;
 
         GstPeriodUtil.DateRange range = GstPeriodUtil.parseRange(period);
-        LocalDate start = range.start();
-        LocalDate end = range.end();
+        currentStart = range.start();
+        currentEnd   = range.end();
+        currentTrialBalance = null; // invalidate
 
         Task<Void> task = new Task<>() {
-            @Override
-            protected Void call() {
-                DashboardSummary summary = dashboardService.getSummary(start, end);
-                List<Map<String, Object>> gstSummary = taxReportDAO.getGSTSummaryReport(start, end);
-                List<Map<String, Object>> trendData = dashboardService.getTrendData(start, end);
-                GstDiagnosticService.DiagnosticResult diagnostics = diagnosticService.runHealthCheck(start, end);
-                
+            @Override protected Void call() {
+                DashboardSummary summary = dashboardService.getSummary(currentStart, currentEnd);
+                List<Map<String, Object>> gstSummary = taxReportDAO.getGSTSummaryReport(currentStart, currentEnd);
+                List<Map<String, Object>> trendData  = dashboardService.getTrendData(currentStart, currentEnd);
+                GstDiagnosticService.DiagnosticResult diagnostics = diagnosticService.runHealthCheck(currentStart, currentEnd);
+                int closureId = dashboardService.getClosureIdForPeriod(currentStart, currentEnd);
+                String fyStatus = closureId >= 0 ? "CLOSED" : dashboardService.getFyStatusLabel(currentStart, currentEnd);
+
+                // P&L: use closure if available, else estimate
+                YearEndDAO.ProfitAndLossStatement pnl = null;
+                if (closureId >= 0) {
+                    pnl = yearEndDAO.getProfitAndLossStatement(closureId);
+                } else {
+                    pnl = dashboardService.getEstimatedPnL(currentStart, currentEnd);
+                }
+                YearEndDAO.ProfitAndLossStatement finalPnl = pnl;
+
                 Platform.runLater(() -> {
-                    currentSummary = summary;
+                    currentSummary    = summary;
                     currentGstSummary = gstSummary;
-                    currentPeriod = periodSelector.getValue();
-                    
+                    currentPeriod     = period;
+                    currentClosureId  = closureId;
+                    currentPnl        = finalPnl;
+
                     updateKpis(summary);
                     updateCharts(summary, trendData);
                     tblGstSummary.setItems(FXCollections.observableArrayList(gstSummary));
                     updateAlerts(diagnostics);
-                    updateInsights(summary, diagnostics);
+                    updateInsights(summary, diagnostics, fyStatus);
+                    updateFyStatusBadge(fyStatus);
+                    updatePnlTab(finalPnl);
                 });
                 return null;
             }
@@ -248,58 +378,108 @@ public class CADashboardController implements Initializable {
         new Thread(task).start();
     }
 
-    private void updateKpis(DashboardSummary summary) {
-        lblTotalSales.setText(String.format("Rs. %,.2f", summary.getTotalSales()));
-        lblTotalPurchase.setText(String.format("Rs. %,.2f", summary.getTotalPurchase()));
-        lblOutputTax.setText(String.format("Rs. %,.2f", summary.getOutputTax()));
-        
-        if (summary.getOpeningItc().compareTo(BigDecimal.ZERO) > 0) {
-            lblItcAvailable.setText(String.format("Rs. %,.2f (inc. %,.2f c/f)", 
-                summary.getItcAvailable().add(summary.getOpeningItc()), summary.getOpeningItc()));
-        } else {
-            lblItcAvailable.setText(String.format("Rs. %,.2f", summary.getItcAvailable()));
-        }
-        
-        lblItcReversed.setText(String.format("Rs. %,.2f", summary.getItcReversed()));
-        lblNetPayable.setText(String.format("Rs. %,.2f", summary.getNetPayable()));
+    private void loadTrialBalance() {
+        if (currentStart == null) return;
+        int tenantId = com.saitech.pos.util.TenantContext.getCurrentTenantId();
+        Task<List<GlAccountDAO.TrialBalanceLine>> task = new Task<>() {
+            @Override protected List<GlAccountDAO.TrialBalanceLine> call() {
+                return glAccountDAO.getTrialBalance(currentStart, currentEnd, tenantId);
+            }
+        };
+        task.setOnSucceeded(e -> {
+            List<GlAccountDAO.TrialBalanceLine> tb = task.getValue();
+            currentTrialBalance = tb;
+            tblTrialBalance.setItems(FXCollections.observableArrayList(tb));
+            // Check if balanced
+            BigDecimal totalDr = tb.stream().map(GlAccountDAO.TrialBalanceLine::closingDebit).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal totalCr = tb.stream().map(GlAccountDAO.TrialBalanceLine::closingCredit).reduce(BigDecimal.ZERO, BigDecimal::add);
+            boolean balanced = totalDr.compareTo(totalCr) == 0;
+            String status = balanced
+                ? "✅ Balanced — Total Dr = Cr = ₹ " + fmt(totalDr)
+                : "⚠️ DIFFERENCE: Dr ₹ " + fmt(totalDr) + " | Cr ₹ " + fmt(totalCr) + " | Diff ₹ " + fmt(totalDr.subtract(totalCr).abs());
+            lblTbBalance.setText(status);
+            lblTbBalance.setStyle(balanced ? "-fx-text-fill: #198754; -fx-font-weight: 700;" : "-fx-text-fill: #dc3545; -fx-font-weight: 700;");
+            lblTbStatus.setText("Trial Balance for " + currentStart + " to " + currentEnd + " | " + tb.size() + " accounts");
+        });
+        task.setOnFailed(e -> lblTbStatus.setText("Could not load trial balance: " + task.getException().getMessage()));
+        new Thread(task).start();
     }
 
-    private void updateCharts(DashboardSummary summary, List<Map<String, Object>> trendData) {
-        // Trend Chart
+    private void loadAgingData() {
+        Task<Void> task = new Task<>() {
+            @Override protected Void call() {
+                List<CADashboardService.AgingLine> rec = dashboardService.getReceivablesAging();
+                List<CADashboardService.AgingLine> pay = dashboardService.getPayablesAging();
+                Platform.runLater(() -> {
+                    tblReceivables.setItems(FXCollections.observableArrayList(rec));
+                    tblPayables.setItems(FXCollections.observableArrayList(pay));
+                    BigDecimal totalRec = rec.stream().map(CADashboardService.AgingLine::totalOutstanding).reduce(BigDecimal.ZERO, BigDecimal::add);
+                    BigDecimal totalPay = pay.stream().map(CADashboardService.AgingLine::totalOutstanding).reduce(BigDecimal.ZERO, BigDecimal::add);
+                    lblTotalReceivable.setText("Total: ₹ " + fmt(totalRec));
+                    lblTotalPayable.setText("Total: ₹ " + fmt(totalPay));
+                });
+                return null;
+            }
+        };
+        new Thread(task).start();
+    }
+
+    private void loadGlVouchers(String typeFilter) {
+        if (currentStart == null) return;
+        Task<List<Map<String, Object>>> task = new Task<>() {
+            @Override protected List<Map<String, Object>> call() {
+                return taxReportDAO.getGlVoucherRegister(currentStart, currentEnd, typeFilter);
+            }
+        };
+        task.setOnSucceeded(e -> {
+            List<Map<String, Object>> rows = task.getValue();
+            tblGlVouchers.setItems(FXCollections.observableArrayList(rows));
+            lblGlVoucherCount.setText(rows.size() + " voucher line(s)");
+        });
+        task.setOnFailed(e -> lblGlVoucherCount.setText("Error loading vouchers"));
+        new Thread(task).start();
+    }
+
+    // ── KPI + Chart Updates ────────────────────────────────────────────────────
+
+    private void updateKpis(DashboardSummary s) {
+        lblTotalSales.setText("Rs. " + fmt(s.getTotalSales()));
+        lblTotalPurchase.setText("Rs. " + fmt(s.getTotalPurchase()));
+        lblOutputTax.setText("Rs. " + fmt(s.getOutputTax()));
+        if (s.getOpeningItc().compareTo(BigDecimal.ZERO) > 0) {
+            lblItcAvailable.setText("Rs. " + fmt(s.getItcAvailable().add(s.getOpeningItc())) + " (inc. " + fmt(s.getOpeningItc()) + " c/f)");
+        } else {
+            lblItcAvailable.setText("Rs. " + fmt(s.getItcAvailable()));
+        }
+        lblItcReversed.setText("Rs. " + fmt(s.getItcReversed()));
+        lblNetPayable.setText("Rs. " + fmt(s.getNetPayable()));
+    }
+
+    private void updateCharts(DashboardSummary s, List<Map<String, Object>> trendData) {
         trendChart.getData().clear();
-        XYChart.Series<String, Number> salesSeries = new XYChart.Series<>();
-        salesSeries.setName("Net Sales");
-        XYChart.Series<String, Number> purchaseSeries = new XYChart.Series<>();
-        purchaseSeries.setName("Net Purchase");
-
-        for (Map<String, Object> point : trendData) {
-            String day = ((LocalDate) point.get("date")).getDayOfMonth() + "";
-            salesSeries.getData().add(new XYChart.Data<>(day, (BigDecimal) point.get("sales")));
-            purchaseSeries.getData().add(new XYChart.Data<>(day, (BigDecimal) point.get("purchase")));
+        XYChart.Series<String, Number> salesSeries = new XYChart.Series<>(); salesSeries.setName("Net Sales");
+        XYChart.Series<String, Number> purchSeries = new XYChart.Series<>(); purchSeries.setName("Net Purchase");
+        for (Map<String, Object> pt : trendData) {
+            String day = ((LocalDate) pt.get("date")).getDayOfMonth() + "";
+            salesSeries.getData().add(new XYChart.Data<>(day, (BigDecimal) pt.get("sales")));
+            purchSeries.getData().add(new XYChart.Data<>(day, (BigDecimal) pt.get("purchase")));
         }
-        trendChart.getData().addAll(salesSeries, purchaseSeries);
+        trendChart.getData().addAll(salesSeries, purchSeries);
 
-        // Tax Pie Chart
         taxPieChart.getData().clear();
-        if (summary.getOutputTax().compareTo(BigDecimal.ZERO) > 0) {
-            taxPieChart.getData().add(new PieChart.Data("CGST", summary.getCgstTotal().doubleValue()));
-            taxPieChart.getData().add(new PieChart.Data("SGST", summary.getSgstTotal().doubleValue()));
-            taxPieChart.getData().add(new PieChart.Data("IGST", summary.getIgstTotal().doubleValue()));
+        if (s.getOutputTax().compareTo(BigDecimal.ZERO) > 0) {
+            taxPieChart.getData().add(new PieChart.Data("CGST", s.getCgstTotal().doubleValue()));
+            taxPieChart.getData().add(new PieChart.Data("SGST", s.getSgstTotal().doubleValue()));
+            taxPieChart.getData().add(new PieChart.Data("IGST", s.getIgstTotal().doubleValue()));
         }
 
-        // ITC Bar Chart
         itcBarChart.getData().clear();
-        XYChart.Series<String, Number> series = new XYChart.Series<>();
-        series.setName("GST Overview");
-        series.getData().add(new XYChart.Data<>("Output Tax", summary.getOutputTax().doubleValue()));
-        
-        BigDecimal totalItc = summary.getItcAvailable().add(summary.getOpeningItc());
-        series.getData().add(new XYChart.Data<>("ITC Avail", totalItc.doubleValue()));
-        
-        series.getData().add(new XYChart.Data<>("Net Payable", summary.getNetPayable().doubleValue()));
+        XYChart.Series<String, Number> series = new XYChart.Series<>(); series.setName("GST Overview");
+        series.getData().add(new XYChart.Data<>("Output Tax", s.getOutputTax().doubleValue()));
+        series.getData().add(new XYChart.Data<>("ITC Avail", s.getItcAvailable().add(s.getOpeningItc()).doubleValue()));
+        series.getData().add(new XYChart.Data<>("Net Payable", s.getNetPayable().doubleValue()));
         itcBarChart.getData().add(series);
 
-        // Install tooltips
         UiUtil.installChartTooltips(taxPieChart);
         UiUtil.installChartTooltips(itcBarChart);
         UiUtil.installChartTooltips(trendChart);
@@ -310,72 +490,289 @@ public class CADashboardController implements Initializable {
         if (diagnostics.hasErrors() || diagnostics.getWarningCount() > 0) {
             for (Map<String, Object> issue : diagnostics.getIssues()) {
                 Label lbl = new Label("• [" + issue.get("severity") + "] " + issue.get("message"));
+                lbl.setWrapText(true);
                 lbl.setStyle("-fx-text-fill: " + ("ERROR".equals(issue.get("severity")) ? "red" : "orange"));
                 alertsContainer.getChildren().add(lbl);
             }
         } else {
-            alertsContainer.getChildren().add(new Label("No issues detected. All clear!"));
+            alertsContainer.getChildren().add(new Label("✅ No issues detected. All clear!"));
         }
     }
 
-    private void updateInsights(DashboardSummary summary, GstDiagnosticService.DiagnosticResult diagnostics) {
+    // ── Smart Insights (enhanced) ──────────────────────────────────────────────
+
+    private void updateInsights(DashboardSummary s, GstDiagnosticService.DiagnosticResult diag, String fyStatus) {
         insightsContainer.getChildren().clear();
-        Label title = new Label("Smart Insights");
-        title.getStyleClass().add("section-title");
+        Label title = new Label("💡 Smart Insights");
+        title.setStyle("-fx-font-weight: 700; -fx-font-size: 13px;");
         insightsContainer.getChildren().add(title);
 
-        boolean insightAdded = false;
+        HBox badges = new HBox(10);
+        badges.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
 
-        if (summary.getArn() != null && !summary.getArn().trim().isEmpty()) {
-            Label lbl = new Label("✅ Period is FILED. Authentic ARN: " + summary.getArn());
-            lbl.setStyle("-fx-text-fill: #166534; -fx-font-weight: bold; -fx-background-color: #dcfce7; -fx-padding: 5; -fx-background-radius: 3;");
-            insightsContainer.getChildren().add(lbl);
-            insightAdded = true;
+        // 1. ARN filed
+        if (s.getArn() != null && !s.getArn().isBlank()) {
+            badges.getChildren().add(badge("✅ FILED — ARN: " + s.getArn(), "#166534", "#dcfce7"));
         }
 
-        if (summary.getItcAvailable().compareTo(BigDecimal.ZERO) > 0) {
-            BigDecimal reversalRatio = summary.getItcReversed().divide(summary.getItcAvailable(), 4, RoundingMode.HALF_UP);
-            if (reversalRatio.compareTo(new BigDecimal("0.20")) > 0) {
-                Label lbl = new Label("💡 High ITC reversal detected (" + reversalRatio.multiply(new BigDecimal("100")).setScale(1) + "% of Available).");
-                insightsContainer.getChildren().add(lbl);
-                insightAdded = true;
+        // 2. FY Status
+        if ("CLOSED".equals(fyStatus)) {
+            badges.getChildren().add(badge("🔒 FY Closed", "#1a56db", "#e8f4ff"));
+        } else {
+            badges.getChildren().add(badge("🔓 FY Open", "#b45309", "#fef3c7"));
+        }
+
+        // 3. High ITC reversal
+        if (s.getItcAvailable().compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal ratio = s.getItcReversed().divide(s.getItcAvailable(), 4, RoundingMode.HALF_UP);
+            if (ratio.compareTo(new BigDecimal("0.20")) > 0) {
+                badges.getChildren().add(badge("⚠️ High ITC Reversal: " + ratio.multiply(new BigDecimal("100")).setScale(1) + "%", "#92400e", "#fff3cd"));
             }
         }
 
-        if (summary.getOutputTax().compareTo(BigDecimal.ZERO) > 0) {
-            BigDecimal igstRatio = summary.getIgstTotal().divide(summary.getOutputTax(), 4, RoundingMode.HALF_UP);
+        // 4. ITC utilisation
+        if (s.getOutputTax().compareTo(BigDecimal.ZERO) > 0 && s.getItcAvailable().compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal util = s.getItcAvailable().divide(s.getOutputTax(), 4, RoundingMode.HALF_UP);
+            if (util.compareTo(new BigDecimal("0.90")) >= 0) {
+                badges.getChildren().add(badge("✅ ITC Optimised (" + util.multiply(new BigDecimal("100")).setScale(1) + "% used)", "#166534", "#dcfce7"));
+            }
+        }
+
+        // 5. High IGST ratio
+        if (s.getOutputTax().compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal igstRatio = s.getIgstTotal().divide(s.getOutputTax(), 4, RoundingMode.HALF_UP);
             if (igstRatio.compareTo(new BigDecimal("0.50")) > 0) {
-                Label lbl = new Label("💡 High inter-state business. IGST is " + igstRatio.multiply(new BigDecimal("100")).setScale(1) + "% of total tax.");
-                insightsContainer.getChildren().add(lbl);
-                insightAdded = true;
+                badges.getChildren().add(badge("ℹ️ High IGST: " + igstRatio.multiply(new BigDecimal("100")).setScale(1) + "% interstate", "#1a56db", "#e8f4ff"));
             }
         }
 
-        if (!insightAdded) {
-            insightsContainer.getChildren().add(new Label("Everything looks normal for this period."));
+        // 6. Books balanced hint (only if trial balance is loaded)
+        if (currentTrialBalance != null && !currentTrialBalance.isEmpty()) {
+            BigDecimal dr = currentTrialBalance.stream().map(GlAccountDAO.TrialBalanceLine::closingDebit).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal cr = currentTrialBalance.stream().map(GlAccountDAO.TrialBalanceLine::closingCredit).reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (dr.compareTo(cr) == 0) {
+                badges.getChildren().add(badge("✅ Books Balanced", "#166534", "#dcfce7"));
+            } else {
+                badges.getChildren().add(badge("❌ Books NOT Balanced — Diff ₹" + fmt(dr.subtract(cr).abs()), "#991b1b", "#fee2e2"));
+            }
+        }
+
+        if (badges.getChildren().isEmpty()) {
+            badges.getChildren().add(new Label("Everything looks normal for this period."));
+        }
+        insightsContainer.getChildren().add(badges);
+    }
+
+    private Label badge(String text, String textColor, String bgColor) {
+        Label l = new Label(text);
+        l.setStyle("-fx-padding: 3 10; -fx-background-color: " + bgColor + "; -fx-background-radius: 12; " +
+                   "-fx-text-fill: " + textColor + "; -fx-font-weight: 700; -fx-font-size: 11px;");
+        return l;
+    }
+
+    private void updateFyStatusBadge(String status) {
+        if ("CLOSED".equals(status)) {
+            fyStatusBadge.setText("FY: CLOSED 🔒");
+            fyStatusBadge.setStyle("-fx-background-color: #e8f4ff; -fx-text-fill: #1a56db; -fx-padding: 3 10; -fx-background-radius: 12; -fx-font-weight: 700; -fx-font-size: 11px;");
+            btnCloseReopenFy.setText("🔓 Reopen FY");
+            btnCloseReopenFy.getStyleClass().removeAll("btn-warning"); btnCloseReopenFy.getStyleClass().add("btn-secondary");
+        } else {
+            fyStatusBadge.setText("FY: OPEN 🔓");
+            fyStatusBadge.setStyle("-fx-background-color: #fef3c7; -fx-text-fill: #b45309; -fx-padding: 3 10; -fx-background-radius: 12; -fx-font-weight: 700; -fx-font-size: 11px;");
+            btnCloseReopenFy.setText("🔒 Close FY");
+            btnCloseReopenFy.getStyleClass().removeAll("btn-secondary"); btnCloseReopenFy.getStyleClass().add("btn-warning");
         }
     }
+
+    // ── P&L Tab ────────────────────────────────────────────────────────────────
+
+    private void updatePnlTab(YearEndDAO.ProfitAndLossStatement pl) {
+        pnlContent.getChildren().clear();
+        if (pl == null) {
+            pnlContent.getChildren().add(new Label("No P&L data available for the selected period."));
+            lblPnlPeriod.setText("No data.");
+            return;
+        }
+
+        lblPnlPeriod.setText(pl.financialYearLabel() + (pl.financialYearLabel().contains("Estimated") ? " — Live estimate (FY not closed)" : " — Audited figures"));
+
+        // Trading Account section
+        pnlContent.getChildren().add(sectionHeader("TRADING ACCOUNT — " + pl.financialYearLabel()));
+        GridPane trading = twoColGrid();
+        addRow(trading, 0, "Opening Stock",                pl.openingStockValue(),  "Net Sales",     pl.totalSales().subtract(pl.salesReturns()));
+        addRow(trading, 1, "+ Net Purchases",              pl.totalPurchases().subtract(pl.purchaseReturns()), "Sales Returns", pl.salesReturns());
+        addRow(trading, 2, "- Closing Stock",              pl.closingStockValue(),   "",               null);
+        addRow(trading, 3, "Cost of Goods Sold",           pl.costOfGoodsSold(),     "",               null);
+        addRowBold(trading, 4, "GROSS PROFIT",              pl.grossProfit(), "GROSS PROFIT",   pl.grossProfit());
+        pnlContent.getChildren().add(trading);
+
+        // P&L Section
+        pnlContent.getChildren().add(sectionHeader("PROFIT & LOSS ACCOUNT"));
+        GridPane pl2 = twoColGrid();
+        int r = 0;
+        addRow(pl2, r++, "Gross Profit b/d", pl.grossProfit(), "Other Income", null);
+        addRow(pl2, r++, "", null,            "  Interest Income", pl.interestIncome());
+        addRow(pl2, r++, "", null,            "  Other Income",    pl.otherIncome());
+        addRow(pl2, r++, "", null,            "Total Other Income", pl.totalOtherIncome());
+        addRow(pl2, r++, "OPERATING EXPENSES", null, "", null);
+        if (pl.salariesAndWages().compareTo(BigDecimal.ZERO) > 0)
+            addRow(pl2, r++, "  Salaries & Wages",     pl.salariesAndWages(),     "", null);
+        if (pl.rentExpense().compareTo(BigDecimal.ZERO) > 0)
+            addRow(pl2, r++, "  Rent",                  pl.rentExpense(),           "", null);
+        if (pl.utilitiesExpense().compareTo(BigDecimal.ZERO) > 0)
+            addRow(pl2, r++, "  Utilities",              pl.utilitiesExpense(),      "", null);
+        if (pl.freightAndCarriage().compareTo(BigDecimal.ZERO) > 0)
+            addRow(pl2, r++, "  Freight & Carriage",    pl.freightAndCarriage(),    "", null);
+        if (pl.repairsAndMaintenance().compareTo(BigDecimal.ZERO) > 0)
+            addRow(pl2, r++, "  Repairs & Maintenance", pl.repairsAndMaintenance(), "", null);
+        if (pl.advertisingExpense().compareTo(BigDecimal.ZERO) > 0)
+            addRow(pl2, r++, "  Advertising",           pl.advertisingExpense(),    "", null);
+        if (pl.bankCharges().compareTo(BigDecimal.ZERO) > 0)
+            addRow(pl2, r++, "  Bank Charges",          pl.bankCharges(),           "", null);
+        if (pl.discountAllowed().compareTo(BigDecimal.ZERO) > 0)
+            addRow(pl2, r++, "  Discount Allowed",      pl.discountAllowed(),       "", null);
+        if (pl.roundOffExpense().compareTo(BigDecimal.ZERO) > 0)
+            addRow(pl2, r++, "  Round-off",             pl.roundOffExpense(),       "", null);
+        if (pl.pettyExpenses().compareTo(BigDecimal.ZERO) > 0)
+            addRow(pl2, r++, "  Petty Expenses",        pl.pettyExpenses(),         "", null);
+        if (pl.otherExpenses().compareTo(BigDecimal.ZERO) > 0)
+            addRow(pl2, r++, "  Other Expenses",        pl.otherExpenses(),         "", null);
+        addRow(pl2, r++, "Total Op. Expenses",          pl.totalOperatingExpenses(), "", null);
+        addRowBold(pl2, r, "Net Profit Before Tax",       pl.netProfitBeforeTax(), "Net Profit Before Tax", pl.netProfitBeforeTax());
+        pnlContent.getChildren().add(pl2);
+
+        // Tax provision note
+        Label taxNote = new Label("* Income Tax Provision to be provided by the CA after tax computation. NPBT shown above excludes tax.");
+        taxNote.setStyle("-fx-text-fill: #6c757d; -fx-font-size: 11px; -fx-font-style: italic; -fx-padding: 8 0 0 0;");
+        pnlContent.getChildren().add(taxNote);
+    }
+
+    private Label sectionHeader(String text) {
+        Label l = new Label(text);
+        l.setStyle("-fx-font-weight: 900; -fx-font-size: 14px; -fx-padding: 16 0 4 0; -fx-text-fill: #212529; " +
+                   "-fx-border-width: 0 0 2 0; -fx-border-color: #dee2e6;");
+        l.setMaxWidth(Double.MAX_VALUE);
+        return l;
+    }
+
+    private GridPane twoColGrid() {
+        GridPane g = new GridPane();
+        g.setHgap(20); g.setVgap(4);
+        g.setPadding(new javafx.geometry.Insets(8, 0, 8, 0));
+        ColumnConstraints c1 = new ColumnConstraints(); c1.setPercentWidth(30);
+        ColumnConstraints c2 = new ColumnConstraints(); c2.setPercentWidth(20);
+        ColumnConstraints c3 = new ColumnConstraints(); c3.setPercentWidth(30);
+        ColumnConstraints c4 = new ColumnConstraints(); c4.setPercentWidth(20);
+        g.getColumnConstraints().addAll(c1, c2, c3, c4);
+        return g;
+    }
+
+    private void addRow(GridPane g, int row, String lLabel, BigDecimal lVal, String rLabel, BigDecimal rVal) {
+        if (!lLabel.isEmpty()) g.add(new Label(lLabel), 0, row);
+        if (lVal != null) { Label v = new Label("₹ " + fmt(lVal)); v.setStyle("-fx-alignment: CENTER_RIGHT;"); g.add(v, 1, row); }
+        if (!rLabel.isEmpty()) g.add(new Label(rLabel), 2, row);
+        if (rVal != null) { Label v = new Label("₹ " + fmt(rVal)); v.setStyle("-fx-alignment: CENTER_RIGHT;"); g.add(v, 3, row); }
+    }
+
+    private void addRowBold(GridPane g, int row, String lLabel, BigDecimal lVal, String rLabel, BigDecimal rVal) {
+        String bold = "-fx-font-weight: 900; -fx-text-fill: #212529; -fx-border-width: 1 0 0 0; -fx-border-color: #dee2e6; -fx-padding: 4 0 0 0;";
+        Label ll = new Label(lLabel); ll.setStyle(bold); g.add(ll, 0, row);
+        if (lVal != null) { Label v = new Label("₹ " + fmt(lVal)); v.setStyle(bold + " -fx-alignment: CENTER_RIGHT;"); g.add(v, 1, row); }
+        if (!rLabel.isEmpty()) { Label rl = new Label(rLabel); rl.setStyle(bold); g.add(rl, 2, row); }
+        if (rVal != null) { Label v = new Label("₹ " + fmt(rVal)); v.setStyle(bold + " -fx-alignment: CENTER_RIGHT;"); g.add(v, 3, row); }
+    }
+
+    // ── FXML Action Handlers ───────────────────────────────────────────────────
+
+    @FXML private void handleRefresh(ActionEvent e) { currentTrialBalance = null; loadData(); }
+
+    @FXML private void handlePrintPnl(ActionEvent e) {
+        if (currentPnl == null) { AlertUtil.showWarning("P&L", "No P&L data loaded. Select a period first."); return; }
+        AlertUtil.showInfo("P&L Export", "P&L PDF export feature — add to Export CA Pack in Phase C.");
+    }
+
+    @FXML private void handleExportTb(ActionEvent e) {
+        if (currentTrialBalance == null || currentTrialBalance.isEmpty()) {
+            AlertUtil.showWarning("Trial Balance", "No data. Click on the Trial Balance tab first."); return;
+        }
+        AlertUtil.showInfo("Export", "Trial Balance CSV export — available in Export CA Pack (ZIP).");
+    }
+
+    @FXML private void handleGlVoucherFilter(ActionEvent e) {
+        String sel = glVoucherTypeFilter.getValue();
+        loadGlVouchers("All Types".equals(sel) ? null : sel);
+    }
+
+    @FXML private void handleCloseReopen(ActionEvent e) {
+        if (currentStart == null) { AlertUtil.showWarning("FY", "Select a period first."); return; }
+        boolean isClosed = currentClosureId >= 0;
+        String action = isClosed ? "REOPEN" : "CLOSE";
+        String msg = isClosed
+            ? "This will REOPEN financial year " + currentStart + " to " + currentEnd + ".\n\nOpening balance GL vouchers and B/F entries will be deleted.\n\nProceed?"
+            : "This will CLOSE financial year " + currentStart + " to " + currentEnd + ".\n\nGL closing + opening balance vouchers will be posted.\n\nProceed?";
+
+        String confirmTitle = "Confirm FY " + action;
+        String confirmDetail = isClosed
+            ? "Closing FY: " + currentStart + " to " + currentEnd
+            : "Opening FY: " + currentStart + " to " + currentEnd;
+        if (!AlertUtil.showConfirm(confirmTitle, confirmDetail, msg)) return;
+
+        Task<String> task = new Task<>() {
+                @Override protected String call() throws Exception {
+                    if (isClosed) {
+                        yearEndDAO.reopenFinancialYear(currentClosureId, "Reopened from CA Dashboard");
+                        return "Financial year reopened successfully.";
+                    } else {
+                        YearEndDAO.YearEndResult result = yearEndDAO.closeFinancialYear(currentStart, currentEnd);
+                        return "Financial year closed. Summary: " + result.itemCount() + " items, ₹ " + fmt(result.totalCostValue()) + " stock value.";
+                    }
+                }
+            };
+            task.setOnSucceeded(ev -> { AlertUtil.showInfo("FY " + action, task.getValue()); currentTrialBalance = null; loadData(); });
+            task.setOnFailed(ev -> AlertUtil.showError("Error", "Could not " + action.toLowerCase() + " FY: " + task.getException().getMessage()));
+            new Thread(task).start();
+    }
+
+    @FXML private void handleExport(ActionEvent e) {
+        if (currentSummary == null) { AlertUtil.showWarning("Export", "No data. Load a period first."); return; }
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Export CA Pack");
+        chooser.setInitialFileName("CA_Pack_" + currentPeriod + ".zip");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("ZIP Files", "*.zip"));
+        File f = chooser.showSaveDialog(UiUtil.getActiveWindow());
+        if (f == null) return;
+
+        ExportStatusPopup.Handle handle = ExportStatusPopup.showProgress("Exporting CA Pack", "Building ZIP...");
+        AppExecutor.execute(() -> {
+            try {
+                CaDashboardExporter.exportToZip(f, currentPeriod, currentSummary, currentGstSummary,
+                        currentPnl, currentTrialBalance);
+                Platform.runLater(() -> handle.success("Export Done", "Saved to " + f.getName()));
+            } catch (Exception ex) {
+                Platform.runLater(() -> handle.error("Export Failed", ex.getMessage()));
+            }
+        });
+    }
+
+    @FXML private void openSalesRegister()   { navigateToModule("#reportsNavBtn"); }
+    @FXML private void openPurchaseRegister(){ navigateToModule("#reportsNavBtn"); }
+    @FXML private void runHealthCheck()      { loadData(); }
+    @FXML private void openGstr1()           { navigateToModule("#gstFilingNavBtn"); }
+    @FXML private void openGstr3b()          { navigateToModule("#gstFilingNavBtn"); }
+    @FXML private void run2bRecon()          { navigateToModule("#gstFilingNavBtn"); }
 
     private void navigateToModule(String buttonId) {
         try {
-            if (tblGstSummary != null && tblGstSummary.getScene() != null) {
-                javafx.scene.Node navBtn = tblGstSummary.getScene().lookup(buttonId);
-                if (navBtn instanceof Button) {
-                    ((Button) navBtn).fire();
-                    return;
-                }
-            }
-            AlertUtil.showError("Navigation Error", "Module is not accessible from here.");
-        } catch (Exception e) {
-            AlertUtil.showError("Navigation Error", "Could not navigate to the requested module.");
-        }
+            javafx.scene.Node btn = tblGstSummary.getScene().lookup(buttonId);
+            if (btn instanceof Button b) { b.fire(); return; }
+        } catch (Exception ignored) {}
+        AlertUtil.showError("Navigation Error", "Module not accessible from here.");
     }
 
-    @FXML private void openSalesRegister() { navigateToModule("#reportsNavBtn"); }
-    @FXML private void openPurchaseRegister() { navigateToModule("#reportsNavBtn"); }
-    @FXML private void runHealthCheck() { loadData(); }
-    @FXML private void openGstr1() { navigateToModule("#gstFilingNavBtn"); }
-    @FXML private void openGstr3b() { navigateToModule("#gstFilingNavBtn"); }
-    @FXML private void run2bRecon() { navigateToModule("#gstFilingNavBtn"); }
-    @FXML private void lockPeriod() { navigateToModule("#gstFilingNavBtn"); }
+    // ── Utilities ──────────────────────────────────────────────────────────────
+
+    private String fmt(BigDecimal v) {
+        if (v == null) return "0.00";
+        return INR.format(v);
+    }
 }

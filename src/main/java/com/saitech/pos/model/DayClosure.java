@@ -26,6 +26,8 @@ public class DayClosure {
     
     private BigDecimal actualCashCounted = BigDecimal.ZERO;
     private BigDecimal cashShortExcess = BigDecimal.ZERO;
+    private BigDecimal cashWithdrawn = BigDecimal.ZERO;
+    private BigDecimal cashIn = BigDecimal.ZERO;
     
     private String notes;
 
@@ -73,6 +75,10 @@ public class DayClosure {
     public void setActualCashCounted(BigDecimal actualCashCounted) { this.actualCashCounted = actualCashCounted; }
     public BigDecimal getCashShortExcess() { return cashShortExcess; }
     public void setCashShortExcess(BigDecimal cashShortExcess) { this.cashShortExcess = cashShortExcess; }
+    public BigDecimal getCashWithdrawn() { return cashWithdrawn != null ? cashWithdrawn : BigDecimal.ZERO; }
+    public void setCashWithdrawn(BigDecimal cashWithdrawn) { this.cashWithdrawn = cashWithdrawn != null ? cashWithdrawn : BigDecimal.ZERO; }
+    public BigDecimal getCashIn() { return cashIn != null ? cashIn : BigDecimal.ZERO; }
+    public void setCashIn(BigDecimal cashIn) { this.cashIn = cashIn != null ? cashIn : BigDecimal.ZERO; }
     public LocalDateTime getOpenedAt() { return openedAt; }
     public void setOpenedAt(LocalDateTime openedAt) { this.openedAt = openedAt; }
     public String getStatus() { return status; }

@@ -278,6 +278,7 @@ public class HeuristicParser {
             if (numbers.size() == 2) {
                 // Rate and MRP are same or we default MRP = Rate
                 BigDecimal val = numbers.get(1);
+                item.setPtr(val);
                 item.setPurchaseRate(val);
                 item.setMrp(val);
             } else if (numbers.size() == 3) {
@@ -285,9 +286,11 @@ public class HeuristicParser {
                 BigDecimal mrp = numbers.get(2);
                 // MRP is usually larger than purchase rate
                 if (rate.compareTo(mrp) > 0) {
+                    item.setPtr(mrp);
                     item.setPurchaseRate(mrp);
                     item.setMrp(rate);
                 } else {
+                    item.setPtr(rate);
                     item.setPurchaseRate(rate);
                     item.setMrp(mrp);
                 }
@@ -297,9 +300,11 @@ public class HeuristicParser {
                 BigDecimal tax = numbers.get(3);
 
                 if (rate.compareTo(mrp) > 0) {
+                    item.setPtr(mrp);
                     item.setPurchaseRate(mrp);
                     item.setMrp(rate);
                 } else {
+                    item.setPtr(rate);
                     item.setPurchaseRate(rate);
                     item.setMrp(mrp);
                 }

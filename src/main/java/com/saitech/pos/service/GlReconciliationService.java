@@ -137,6 +137,7 @@ public class GlReconciliationService {
         scanOrphansForModule(conn, orphans, "PURCHASE_RETURN", "purchase_return", "return_no", "net_amount", "return_date::date", date, tenantId);
         scanOrphansForModule(conn, orphans, "CUSTOMER_PAYMENT", "customer_payment", "receipt_no", "amount", "payment_date", date, tenantId);
         scanOrphansForModule(conn, orphans, "VENDOR_PAYMENT", "vendor_payment", "'VPAY-' || id", "amount", "payment_date", date, tenantId);
+        scanOrphansForModule(conn, orphans, "CASH_MOVEMENT", "cash_movement", "movement_no", "amount", "movement_date", date, tenantId);
 
         return orphans;
     }

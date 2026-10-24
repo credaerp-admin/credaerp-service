@@ -116,12 +116,36 @@ public class CompanySettings {
     }
 
     /**
-     * Get regulatory line for receipt
+     * Get combined regulatory line for documents and reports.
      */
     public String getRegulatoryLine() {
-        // This is now intentionally empty — all compliance IDs are rendered
-        // individually by createInvoiceHeader() so nothing is duplicated.
-        return "";
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        String gstinVal = getEffectiveGstin();
+        if (gstinVal != null && !gstinVal.isBlank()) {
+            parts.add("GSTIN: " + gstinVal);
+        }
+        String dl1 = getEffectiveDl();
+        String dl2 = getEffectiveDl2();
+        if (dl1 != null && !dl1.isBlank() && dl2 != null && !dl2.isBlank()) {
+            parts.add("DL No.: " + dl1 + ", " + dl2);
+        } else if (dl1 != null && !dl1.isBlank()) {
+            parts.add("DL No.: " + dl1);
+        } else if (dl2 != null && !dl2.isBlank()) {
+            parts.add("DL No.: " + dl2);
+        }
+        String fssaiVal = getEffectiveFssai();
+        if (fssaiVal != null && !fssaiVal.isBlank()) {
+            parts.add("FSSAI: " + fssaiVal);
+        }
+        String panVal = getEffectivePan();
+        if (panVal != null && !panVal.isBlank()) {
+            parts.add("PAN: " + panVal);
+        }
+        String cinVal = getEffectiveCin();
+        if (cinVal != null && !cinVal.isBlank()) {
+            parts.add("CIN: " + cinVal);
+        }
+        return String.join("  |  ", parts);
     }
 
     /** GSTIN — strips any accidental "GSTIN:" prefix from the stored value. */

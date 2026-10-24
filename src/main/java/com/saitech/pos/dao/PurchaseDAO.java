@@ -267,7 +267,8 @@ public class PurchaseDAO {
                     psItem.setInt(10, item.getLooseQuantity());
                     psItem.setInt(11, item.getFreeQuantity());
                     psItem.setBigDecimal(12, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
-                    psItem.setBigDecimal(13, zero(item.getPurchaseRate()));
+                    BigDecimal ptrValue = (item.getPtr() != null && item.getPtr().compareTo(BigDecimal.ZERO) > 0) ? item.getPtr() : item.getPurchaseRate();
+                    psItem.setBigDecimal(13, zero(ptrValue));
                     psItem.setBigDecimal(14, zero(item.getPurchaseRate()));
                     psItem.setBigDecimal(15, zero(item.getMrp()));
                     psItem.setBigDecimal(16, zero(item.getTaxPercent()));
@@ -692,8 +693,11 @@ public class PurchaseDAO {
                     String unitCode = JdbcUtil.safeGetString(rs, "unit_code");
                     item.setNetContent(com.saitech.pos.model.Item.formatPackingDisplay(netContent, unitCode));
                     
-                    // The 'purchase_item' table stores the transaction rate in 'rate'
-                    item.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "rate"));
+                    // Rate stores PTR; purchase_rate stores effective discounted ex-GST rate
+                    BigDecimal dbRate = JdbcUtil.safeGetBigDecimal(rs, "rate");
+                    BigDecimal dbPurRate = JdbcUtil.safeGetBigDecimal(rs, "purchase_rate");
+                    item.setPtr(dbRate != null ? dbRate : BigDecimal.ZERO);
+                    item.setPurchaseRate(dbPurRate != null && dbPurRate.compareTo(BigDecimal.ZERO) > 0 ? dbPurRate : (dbRate != null ? dbRate : BigDecimal.ZERO));
                     item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                     
                     // Safe mapping for newly tracking fields

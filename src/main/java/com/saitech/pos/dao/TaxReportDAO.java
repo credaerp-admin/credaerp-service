@@ -1612,4 +1612,58 @@ public class TaxReportDAO {
             }
         }
     }
+
+    // ── GL Voucher Register — used by CA Dashboard GL Vouchers tab ──────────
+
+    /**
+     * Returns GL voucher lines for the given period, optionally filtered by voucher type.
+     * Sorted by date descending then voucher_id for audit trail viewing.
+     *
+     * @param start      Period start (inclusive)
+     * @param end        Period end (inclusive)
+     * @param typeFilter Voucher type to filter by, or null / blank for all types
+     */
+    public List<Map<String, Object>> getGlVoucherRegister(LocalDate start, LocalDate end, String typeFilter) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        boolean hasFilter = typeFilter != null && !typeFilter.isBlank();
+
+        String sql = "SELECT v.voucher_date, v.voucher_type, v.reference_no, v.narration, " +
+            "  a.code AS account_code, a.name AS account_name, " +
+            "  l.debit, l.credit " +
+            "FROM gl_voucher v " +
+            "JOIN gl_voucher_line l ON l.voucher_id = v.id AND l.tenant_id = v.tenant_id " +
+            "JOIN gl_account a ON a.id = l.account_id AND a.tenant_id = v.tenant_id " +
+            "WHERE v.tenant_id = ? AND v.status = 'POSTED' " +
+            "  AND v.voucher_date >= ? AND v.voucher_date <= ? " +
+            (hasFilter ? "AND v.voucher_type = ? " : "") +
+            "ORDER BY v.voucher_date DESC, v.id, l.id " +
+            "LIMIT 2000";
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, Date.valueOf(start));
+            ps.setDate(3, Date.valueOf(end));
+            if (hasFilter) ps.setString(4, typeFilter);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("voucher_date",  rs.getDate("voucher_date").toLocalDate());
+                    row.put("voucher_type",  rs.getString("voucher_type"));
+                    row.put("reference_no",  rs.getString("reference_no"));
+                    row.put("account_code",  rs.getString("account_code"));
+                    row.put("account_name",  rs.getString("account_name"));
+                    row.put("debit",         JdbcUtil.safeGetBigDecimal(rs, "debit"));
+                    row.put("credit",        JdbcUtil.safeGetBigDecimal(rs, "credit"));
+                    row.put("narration",     rs.getString("narration"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("getGlVoucherRegister failed for tenant {} period {}-{}", tenantId, start, end, e);
+        }
+        return rows;
+    }
 }

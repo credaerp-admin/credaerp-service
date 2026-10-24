@@ -10,6 +10,7 @@
         <HBox alignment="CENTER_LEFT" spacing="15">
             <Label text="End of Day (Shift Management)" style="-fx-font-size: 24px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;"/>
             <Region HBox.hgrow="ALWAYS" />
+            <Button text="💸 Cash In / Out" onAction="#handleOpenCashMovement" styleClass="btn, btn-outline" style="-fx-font-weight: 700;"/>
             <ProgressIndicator fx:id="progressIndicator" visible="false" prefWidth="24" prefHeight="24" style="-fx-progress-color: -t-primary;"/>
             <Label fx:id="statusLabel" text="Pending" styleClass="badge, badge-warning" style="-fx-font-size: 14px;"/>
         </HBox>
@@ -36,16 +37,22 @@
                     </HBox>
                     
                     <Label text="System Cash (Sales):" GridPane.columnIndex="0" GridPane.rowIndex="2" style="-fx-font-weight: 600;"/>
-                    <Label fx:id="systemCashLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="2" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -t-primary;"/>
+                    <Label fx:id="systemCashLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="2" style="-fx-font-weight: 700; -fx-font-size: 15px; -fx-text-fill: -t-primary;"/>
                     
-                    <Label text="System UPI:" GridPane.columnIndex="0" GridPane.rowIndex="3" style="-fx-font-weight: 600;"/>
-                    <Label fx:id="systemUpiLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="3" style="-fx-font-size: 14px;"/>
+                    <Label text="Cash Withdrawals:" GridPane.columnIndex="0" GridPane.rowIndex="3" style="-fx-font-weight: 600;"/>
+                    <Label fx:id="cashWithdrawnLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="3" style="-fx-font-weight: 700; -fx-font-size: 14px; -fx-text-fill: -t-danger;"/>
+
+                    <Label text="Expected in Drawer:" GridPane.columnIndex="0" GridPane.rowIndex="4" style="-fx-font-weight: 800;"/>
+                    <Label fx:id="expectedDrawerCashLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="4" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -t-primary;"/>
+
+                    <Label text="System UPI:" GridPane.columnIndex="0" GridPane.rowIndex="5" style="-fx-font-weight: 600;"/>
+                    <Label fx:id="systemUpiLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="5" style="-fx-font-size: 14px;"/>
                     
-                    <Label text="System Card:" GridPane.columnIndex="0" GridPane.rowIndex="4" style="-fx-font-weight: 600;"/>
-                    <Label fx:id="systemCardLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="4" style="-fx-font-size: 14px;"/>
+                    <Label text="System Card:" GridPane.columnIndex="0" GridPane.rowIndex="6" style="-fx-font-weight: 600;"/>
+                    <Label fx:id="systemCardLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="6" style="-fx-font-size: 14px;"/>
                     
-                    <Label text="EXPECTED TOTAL:" GridPane.columnIndex="0" GridPane.rowIndex="5" style="-fx-font-weight: 800;"/>
-                    <Label fx:id="systemTotalLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="5" style="-fx-font-weight: 800; -fx-font-size: 18px; -fx-text-fill: -t-success;"/>
+                    <Label text="EXPECTED TOTAL:" GridPane.columnIndex="0" GridPane.rowIndex="7" style="-fx-font-weight: 800;"/>
+                    <Label fx:id="systemTotalLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="7" style="-fx-font-weight: 800; -fx-font-size: 18px; -fx-text-fill: -t-success;"/>
                 </GridPane>
             </VBox>
             
@@ -61,6 +68,7 @@
                     <HBox spacing="10">
                         <TextField fx:id="actualCashField" promptText="Enter exact cash amount..." styleClass="input-field" style="-fx-font-size: 16px; -fx-padding: 10;" HBox.hgrow="ALWAYS"/>
                         <Button text="🧮 Denominations" onAction="#handleDenominationPopup" styleClass="btn, btn-outline" prefHeight="42"/>
+                        <Button text="💸 Cash In / Out" onAction="#handleOpenCashMovement" styleClass="btn, btn-outline" prefHeight="42" style="-fx-font-weight: 700;"/>
                     </HBox>
                 </VBox>
                 
@@ -156,6 +164,34 @@
                 </VBox>
             </GridPane>
         </VBox>
+
+        <!-- Shift Cash Movements Section -->
+        <VBox spacing="15" styleClass="card">
+            <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
+            <HBox alignment="CENTER_LEFT" spacing="10">
+                <Label text="💸 Cash Drawer Movements &amp; Withdrawals" style="-fx-font-size: 18px; -fx-font-weight: 700; -fx-text-fill: -t-text-primary;"/>
+                <Region HBox.hgrow="ALWAYS" />
+                <Button text="+ Record Cash Movement" onAction="#handleOpenCashMovement" styleClass="btn, btn-primary" style="-fx-font-size: 12px; -fx-font-weight: 700;"/>
+                <Button text="🔄 Refresh Movements" onAction="#handleRefreshMovements" styleClass="btn, btn-outline" style="-fx-font-size: 11px;"/>
+            </HBox>
+            <Separator/>
+            <TableView fx:id="cashMovementTable" prefHeight="180" styleClass="table-view">
+                <columns>
+                    <TableColumn fx:id="colMovTime" text="Time" prefWidth="120" />
+                    <TableColumn fx:id="colMovNo" text="Ref #" prefWidth="140" />
+                    <TableColumn fx:id="colMovType" text="Type" prefWidth="110" />
+                    <TableColumn fx:id="colMovCategory" text="Category" prefWidth="140" />
+                    <TableColumn fx:id="colMovRecipient" text="Recipient" prefWidth="150" />
+                    <TableColumn fx:id="colMovReason" text="Reason / Narration" prefWidth="180" />
+                    <TableColumn fx:id="colMovUser" text="Cashier" prefWidth="110" />
+                    <TableColumn fx:id="colMovAmount" text="Amount" prefWidth="120" />
+                </columns>
+                <columnResizePolicy>
+                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY" />
+                </columnResizePolicy>
+            </TableView>
+        </VBox>
+
         <!-- History Section -->
         <VBox spacing="15" styleClass="card">
             <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>

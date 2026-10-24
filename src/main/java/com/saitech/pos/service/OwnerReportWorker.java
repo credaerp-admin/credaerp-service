@@ -102,7 +102,7 @@ public final class OwnerReportWorker {
             dao.markSending(job.id());
             String subject = (job.provisional() ? "PROVISIONAL" : "FINAL") + " Owner Operations Report — " + job.businessDate();
             String body = "Your daily operations report for " + job.businessDate() + " is attached as a PDF.\n\nStatus: " + g.status()
-                    + "\n\nIt includes purchases, sales, tender-wise collections, returns, expiry alerts, and low/out-of-stock items.";
+                    + "\n\nIt includes sales, purchase orders (PO), shortage tracking, inward bills, tender-wise collections, returns, expiry alerts, and low/out-of-stock items.";
             new SmtpEmailTransport().send("owner-report-" + job.tenantId() + "-" + job.businessDate() + "-" + job.provisional(),
                     job.recipient(), subject, body, List.of(g.pdf()));
             dao.recordAttempt(job.id(), attempt, "SENT", null, "SMTP accepted message");

@@ -67,6 +67,8 @@ public class GeminiVisionClient {
             "      \"batchNo\": \"string\",\n" +
             "      \"expiryDate\": \"string\",\n" +
             "      \"quantity\": number,\n" +
+            "      \"ptr\": number,\n" +
+            "      \"discountPercent\": number,\n" +
             "      \"purchaseRate\": number,\n" +
             "      \"mrp\": number,\n" +
             "      \"taxPercent\": number,\n" +
@@ -79,7 +81,9 @@ public class GeminiVisionClient {
             "}\n" +
             "Rules:\n" +
             "- This is a PHARMACY business. MRP (Maximum Retail Price) is always GST-INCLUSIVE in India by law.\n" +
-            "- purchaseRate: Extract the DEALER PRICE / PURCHASE RATE / D.Price / PTR (Price to Retailer) per pack from the invoice. This is typically the tax-exclusive cost at which the retailer buys the product. If only MRP is shown and no separate dealer price, then back-calculate: purchaseRate = MRP / (1 + GST%/100). If a 'Discount' percentage is shown, apply it to derive the actual purchase rate.\n" +
+            "- ptr: Extract the PTR (Price to Retailer / Gross Rate per pack before trade discount).\n" +
+            "- discountPercent: Extract the Trade Discount % (TD%) per line item if present on the invoice (e.g., 5 for 5%). Default to 0.\n" +
+            "- purchaseRate: Net taxable rate per pack after trade discount (ex-GST). If PTR and discountPercent are present, purchaseRate = PTR * (1 - discountPercent/100). If only PTR is shown, purchaseRate = PTR. If only MRP is shown, back-calculate: purchaseRate = MRP / (1 + GST%/100).\n" +
             "- mrp: Extract the MRP as printed on the invoice (this is GST-inclusive). Output it exactly as shown.\n" +
             "- Ensure quantities are integers. You MUST calculate and output the absolute NET QUANTITY (total individual pieces/tablets/capsules/ml).\n" +
             "  - If the invoice's QTY column represents Packs/Strips/Boxes (e.g., QTY is 2, Packing is 15 tablets), you MUST multiply QTY by the packing size to output Net Qty (output 30).\n" +

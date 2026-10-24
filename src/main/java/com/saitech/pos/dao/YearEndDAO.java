@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -21,6 +22,8 @@ import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 public class YearEndDAO {
     private static final Logger logger = LoggerFactory.getLogger(YearEndDAO.class);
@@ -138,6 +141,18 @@ public class YearEndDAO {
 
                 // 3b. ITC Carry-Forward at FY boundary (March closing → April opening)
                 carryForwardItcAtYearEnd(conn, fyEnd, tenantId);
+
+                // 3c. CA Phase 1: GL Year-End Closing Voucher (nominal account closure → retained earnings)
+                User closureUser = currentUserSupplier.get();
+                int closureUserId = closureUser != null ? closureUser.getId() : 0;
+                postGlYearEndClosingVoucher(conn, closureId, fyStart, fyEnd, tenantId, closureUserId);
+
+                // 3d. CA Phase 1: GL Opening Balance Voucher (balance sheet roll-forward into next FY)
+                LocalDate nextFyStart = fyEnd.plusDays(1);
+                postGlOpeningBalanceVoucher(conn, closureId, nextFyStart, tenantId, closureUserId);
+
+                // 3e. CA Phase 1: Party Ledger B/F entries (customer + vendor)
+                carryForwardPartyLedgers(conn, nextFyStart, tenantId, financialYearLabel);
 
                 // 4. Transaction Locking
                 lockTransactions(conn, fyStart, fyEnd, tenantId);
@@ -508,6 +523,272 @@ public class YearEndDAO {
         logger.info("ITC carry-forward: March {} closing={} → April {} opening={}", marchPeriod, closingItc, aprilPeriod, closingItc);
     }
 
+    // =============================== CA Phase 1 – GL Double-Entry Closure ================================
+
+    /**
+     * Posts a balanced GL closing journal voucher on the last day of the financial year.
+     *
+     * <p>For every INCOME account with a net credit balance: Debit the account (zero it out), credit RETAINED_EARNINGS.
+     * For every EXPENSE account with a net debit balance: Credit the account (zero it out), debit RETAINED_EARNINGS.
+     * Net effect: all nominal accounts are closed to zero; retained earnings reflects exact net profit/loss.
+     */
+    private void postGlYearEndClosingVoucher(Connection conn, int closureId, LocalDate fyStart,
+                                              LocalDate fyEnd, int tenantId, int createdBy) throws SQLException {
+        GlAccountDAO accountDAO = new GlAccountDAO();
+        accountDAO.ensureTenantAccounts(conn, tenantId);
+        Map<String, Integer> codeToId = accountDAO.loadCodeToId(conn, tenantId);
+
+        Integer retainedId = codeToId.get("RETAINED_EARNINGS");
+        if (retainedId == null) {
+            logger.warn("RETAINED_EARNINGS account not found for tenant {}; skipping GL closing voucher", tenantId);
+            return;
+        }
+
+        // Query net balance per nominal (INCOME / EXPENSE) account in the closed FY
+        String sql = "SELECT a.id, a.code, a.name, a.account_type, " +
+                "COALESCE(SUM(l.debit),0) AS total_debit, COALESCE(SUM(l.credit),0) AS total_credit " +
+                "FROM gl_account a " +
+                "JOIN gl_voucher_line l ON l.account_id = a.id AND l.tenant_id = a.tenant_id " +
+                "JOIN gl_voucher v ON v.id = l.voucher_id AND v.tenant_id = a.tenant_id " +
+                "WHERE a.tenant_id = ? AND a.account_type IN ('INCOME','EXPENSE') " +
+                "  AND v.status = 'POSTED' AND v.voucher_date >= ? AND v.voucher_date <= ? " +
+                "  AND v.voucher_type NOT IN ('YEAR_END_CLOSING','OPENING_BALANCE') " +
+                "GROUP BY a.id, a.code, a.name, a.account_type " +
+                "HAVING COALESCE(SUM(l.debit),0) <> 0 OR COALESCE(SUM(l.credit),0) <> 0";
+
+        List<GlVoucherDAO.GlLine> lines = new ArrayList<>();
+        BigDecimal retainedDr = BigDecimal.ZERO;
+        BigDecimal retainedCr = BigDecimal.ZERO;
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, Date.valueOf(fyStart));
+            ps.setDate(3, Date.valueOf(fyEnd));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int accountId = rs.getInt("id");
+                    String accType = rs.getString("account_type");
+                    BigDecimal dr = rs.getBigDecimal("total_debit");
+                    BigDecimal cr = rs.getBigDecimal("total_credit");
+
+                    if ("INCOME".equals(accType)) {
+                        // Net credit balance (income) → debit account, credit RETAINED_EARNINGS
+                        BigDecimal netCredit = cr.subtract(dr);
+                        if (netCredit.compareTo(BigDecimal.ZERO) > 0) {
+                            lines.add(new GlVoucherDAO.GlLine(accountId, netCredit, BigDecimal.ZERO,
+                                    "Year-end closing - " + rs.getString("name")));
+                            retainedCr = retainedCr.add(netCredit);
+                        } else if (netCredit.compareTo(BigDecimal.ZERO) < 0) {
+                            // Income account has net debit (abnormal) — credit RETAINED_EARNINGS as negative (i.e. debit)
+                            BigDecimal abs = netCredit.abs();
+                            lines.add(new GlVoucherDAO.GlLine(accountId, BigDecimal.ZERO, abs,
+                                    "Year-end closing (net-debit income) - " + rs.getString("name")));
+                            retainedDr = retainedDr.add(abs);
+                        }
+                    } else { // EXPENSE
+                        BigDecimal netDebit = dr.subtract(cr);
+                        if (netDebit.compareTo(BigDecimal.ZERO) > 0) {
+                            lines.add(new GlVoucherDAO.GlLine(accountId, BigDecimal.ZERO, netDebit,
+                                    "Year-end closing - " + rs.getString("name")));
+                            retainedDr = retainedDr.add(netDebit);
+                        } else if (netDebit.compareTo(BigDecimal.ZERO) < 0) {
+                            BigDecimal abs = netDebit.abs();
+                            lines.add(new GlVoucherDAO.GlLine(accountId, abs, BigDecimal.ZERO,
+                                    "Year-end closing (net-credit expense) - " + rs.getString("name")));
+                            retainedCr = retainedCr.add(abs);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (lines.isEmpty()) {
+            logger.info("No nominal account activity for tenant {} FY {} → {}; GL closing voucher skipped", tenantId, fyStart, fyEnd);
+            return;
+        }
+
+        // Net: if retainedCr > retainedDr → net profit → credit RETAINED_EARNINGS with the difference
+        BigDecimal retainedNet = retainedCr.subtract(retainedDr);
+        if (retainedNet.compareTo(BigDecimal.ZERO) > 0) {
+            // Net profit: credit RETAINED_EARNINGS
+            lines.add(new GlVoucherDAO.GlLine(retainedId, BigDecimal.ZERO, retainedNet,
+                    "Year-end P&L transfer — Net Profit"));
+        } else if (retainedNet.compareTo(BigDecimal.ZERO) < 0) {
+            // Net loss: debit RETAINED_EARNINGS
+            lines.add(new GlVoucherDAO.GlLine(retainedId, retainedNet.abs(), BigDecimal.ZERO,
+                    "Year-end P&L transfer — Net Loss"));
+        } else {
+            // Exactly balanced: no retained earnings entry needed (break-even)
+            logger.info("Tenant {} FY is break-even; no RETAINED_EARNINGS entry posted", tenantId);
+        }
+
+        GlVoucherDAO glDAO = new GlVoucherDAO();
+        Integer voucherId = glDAO.insertVoucherIfAbsent(conn, tenantId, fyEnd,
+                "YEAR_END_CLOSING",
+                "Statutory year-end closing journal — all nominal accounts closed to Retained Earnings",
+                "YEAR_END_CLOSING", closureId, "YEC-" + closureId, createdBy, lines);
+        logger.info("GL Year-End Closing Voucher posted: voucherId={} for closureId={} tenantId={} netP&L={}",
+                voucherId, closureId, tenantId, retainedNet.setScale(2, RoundingMode.HALF_UP));
+    }
+
+    /**
+     * Posts a balanced GL opening balance voucher on the first day of the next financial year.
+     *
+     * <p>All ASSET, LIABILITY, and EQUITY accounts with non-zero closing balances get a mirrored
+     * opening entry so the new FY starts with a correct, balanced trial balance.
+     */
+    private void postGlOpeningBalanceVoucher(Connection conn, int closureId, LocalDate nextFyStart,
+                                              int tenantId, int createdBy) throws SQLException {
+        LocalDate fyEnd = nextFyStart.minusDays(1);
+
+        GlAccountDAO accountDAO = new GlAccountDAO();
+        accountDAO.ensureTenantAccounts(conn, tenantId);
+
+        // Cumulative trial balance: net debit/credit per balance sheet account up to fyEnd
+        String sql = "SELECT a.id, a.code, a.name, a.account_type, " +
+                "COALESCE(SUM(l.debit),0) AS total_debit, COALESCE(SUM(l.credit),0) AS total_credit " +
+                "FROM gl_account a " +
+                "JOIN gl_voucher_line l ON l.account_id = a.id AND l.tenant_id = a.tenant_id " +
+                "JOIN gl_voucher v ON v.id = l.voucher_id AND v.tenant_id = a.tenant_id " +
+                "WHERE a.tenant_id = ? AND a.account_type IN ('ASSET','LIABILITY','EQUITY') " +
+                "  AND v.status = 'POSTED' AND v.voucher_date <= ? " +
+                "GROUP BY a.id, a.code, a.name, a.account_type " +
+                "HAVING COALESCE(SUM(l.debit),0) <> COALESCE(SUM(l.credit),0)";
+
+        List<GlVoucherDAO.GlLine> lines = new ArrayList<>();
+        BigDecimal totalDr = BigDecimal.ZERO;
+        BigDecimal totalCr = BigDecimal.ZERO;
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, Date.valueOf(fyEnd));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int accountId = rs.getInt("id");
+                    String accType = rs.getString("account_type");
+                    BigDecimal dr = rs.getBigDecimal("total_debit");
+                    BigDecimal cr = rs.getBigDecimal("total_credit");
+                    BigDecimal net = dr.subtract(cr); // debit-normal for ASSET; credit-normal for LIABILITY/EQUITY
+
+                    if ("ASSET".equals(accType)) {
+                        BigDecimal netDebit = dr.subtract(cr);
+                        if (netDebit.compareTo(BigDecimal.ZERO) > 0) {
+                            lines.add(new GlVoucherDAO.GlLine(accountId, netDebit, BigDecimal.ZERO,
+                                    "Opening balance B/F - " + rs.getString("name")));
+                            totalDr = totalDr.add(netDebit);
+                        } else if (netDebit.compareTo(BigDecimal.ZERO) < 0) {
+                            lines.add(new GlVoucherDAO.GlLine(accountId, BigDecimal.ZERO, netDebit.abs(),
+                                    "Opening balance B/F (credit-normal asset) - " + rs.getString("name")));
+                            totalCr = totalCr.add(netDebit.abs());
+                        }
+                    } else { // LIABILITY or EQUITY
+                        BigDecimal netCredit = cr.subtract(dr);
+                        if (netCredit.compareTo(BigDecimal.ZERO) > 0) {
+                            lines.add(new GlVoucherDAO.GlLine(accountId, BigDecimal.ZERO, netCredit,
+                                    "Opening balance B/F - " + rs.getString("name")));
+                            totalCr = totalCr.add(netCredit);
+                        } else if (netCredit.compareTo(BigDecimal.ZERO) < 0) {
+                            lines.add(new GlVoucherDAO.GlLine(accountId, netCredit.abs(), BigDecimal.ZERO,
+                                    "Opening balance B/F (debit-normal liab/equity) - " + rs.getString("name")));
+                            totalDr = totalDr.add(netCredit.abs());
+                        }
+                    }
+                }
+            }
+        }
+
+        if (lines.isEmpty()) {
+            logger.info("No balance-sheet balances found for tenant {} up to {}; Opening Balance voucher skipped", tenantId, fyEnd);
+            return;
+        }
+
+        // Verify balance — a difference indicates data integrity gap, log and continue (don't block)
+        BigDecimal diff = totalDr.subtract(totalCr).abs();
+        if (diff.compareTo(new BigDecimal("0.01")) > 0) {
+            logger.warn("Opening Balance Voucher for tenant {} is UNBALANCED by {}; check GL integrity", tenantId, diff);
+        }
+
+        GlVoucherDAO glDAO = new GlVoucherDAO();
+        Integer voucherId = glDAO.insertVoucherIfAbsent(conn, tenantId, nextFyStart,
+                "OPENING_BALANCE",
+                "Statutory opening balance roll-forward for " + buildFinancialYearLabel(nextFyStart),
+                "OPENING_BALANCE", closureId, "OBV-" + closureId, createdBy, lines);
+        logger.info("GL Opening Balance Voucher posted: voucherId={} closureId={} tenantId={} dr={} cr={}",
+                voucherId, closureId, tenantId, totalDr.setScale(2, RoundingMode.HALF_UP), totalCr.setScale(2, RoundingMode.HALF_UP));
+    }
+
+    /**
+     * Inserts OPENING_BALANCE (B/F) ledger entries for every customer and vendor with an outstanding
+     * balance as at year-end. These appear in party ledger statements as the first line of the new FY.
+     */
+    private void carryForwardPartyLedgers(Connection conn, LocalDate nextFyStart, int tenantId, String fyLabel) throws SQLException {
+        // Customer B/F entries: if current_balance > 0 (we owe → debit) or < 0 (credit/advance)
+        String sqlCustomer = "SELECT id, name, current_balance FROM customer " +
+                "WHERE tenant_id = ? AND is_active = true AND current_balance <> 0";
+        String insCustomer = "INSERT INTO customer_ledger " +
+                "(customer_id, transaction_date, transaction_type, reference_no, debit_amount, credit_amount, running_balance, notes, tenant_id) " +
+                "VALUES (?, ?, 'OPENING_BALANCE', ?, ?, ?, ?, ?, ?)";
+
+        try (PreparedStatement selPs = conn.prepareStatement(sqlCustomer);
+             PreparedStatement insPs = conn.prepareStatement(insCustomer)) {
+            selPs.setInt(1, tenantId);
+            try (ResultSet rs = selPs.executeQuery()) {
+                while (rs.next()) {
+                    int custId = rs.getInt("id");
+                    BigDecimal balance = rs.getBigDecimal("current_balance");
+                    String refNo = "B/F-" + fyLabel.replace(" ", "-");
+                    BigDecimal debit = balance.compareTo(BigDecimal.ZERO) > 0 ? balance : BigDecimal.ZERO;
+                    BigDecimal credit = balance.compareTo(BigDecimal.ZERO) < 0 ? balance.abs() : BigDecimal.ZERO;
+
+                    insPs.setInt(1, custId);
+                    insPs.setDate(2, Date.valueOf(nextFyStart));
+                    insPs.setString(3, refNo);
+                    insPs.setBigDecimal(4, debit);
+                    insPs.setBigDecimal(5, credit);
+                    insPs.setBigDecimal(6, balance);
+                    insPs.setString(7, "Opening Balance B/F from " + fyLabel);
+                    insPs.setInt(8, tenantId);
+                    insPs.addBatch();
+                }
+            }
+            insPs.executeBatch();
+        }
+
+        // Vendor B/F entries
+        String sqlVendor = "SELECT id, name, outstanding_balance FROM vendor " +
+                "WHERE tenant_id = ? AND is_active = true AND outstanding_balance <> 0";
+        String insVendor = "INSERT INTO vendor_ledger " +
+                "(vendor_id, transaction_date, transaction_type, reference_no, debit_amount, credit_amount, running_balance, notes, tenant_id) " +
+                "VALUES (?, ?, 'OPENING_BALANCE', ?, ?, ?, ?, ?, ?)";
+
+        try (PreparedStatement selPs = conn.prepareStatement(sqlVendor);
+             PreparedStatement insPs = conn.prepareStatement(insVendor)) {
+            selPs.setInt(1, tenantId);
+            try (ResultSet rs = selPs.executeQuery()) {
+                while (rs.next()) {
+                    int vendorId = rs.getInt("id");
+                    BigDecimal balance = rs.getBigDecimal("outstanding_balance");
+                    String refNo = "B/F-" + fyLabel.replace(" ", "-");
+                    // Vendor ledger: credit-normal (we owe vendor → credit balance)
+                    BigDecimal credit = balance.compareTo(BigDecimal.ZERO) > 0 ? balance : BigDecimal.ZERO;
+                    BigDecimal debit = balance.compareTo(BigDecimal.ZERO) < 0 ? balance.abs() : BigDecimal.ZERO;
+
+                    insPs.setInt(1, vendorId);
+                    insPs.setDate(2, Date.valueOf(nextFyStart));
+                    insPs.setString(3, refNo);
+                    insPs.setBigDecimal(4, debit);
+                    insPs.setBigDecimal(5, credit);
+                    insPs.setBigDecimal(6, balance);
+                    insPs.setString(7, "Opening Balance B/F from " + fyLabel);
+                    insPs.setInt(8, tenantId);
+                    insPs.addBatch();
+                }
+            }
+            insPs.executeBatch();
+        }
+        logger.info("Party Ledger B/F entries created for tenant {} nextFyStart={}", tenantId, nextFyStart);
+    }
+
     private void lockTransactions(Connection conn, LocalDate start, LocalDate end, int tenantId) throws SQLException {
         String[] tables = {"sales_invoice", "purchase_invoice", "sales_return", "purchase_return"};
         for (String table : tables) {
@@ -611,6 +892,46 @@ public class YearEndDAO {
                     ps.setInt(1, tenantId);
                     ps.setString(2, fyLabel);
                     ps.executeUpdate();
+                }
+
+                // 3a. Void GL Year-End Closing and Opening Balance vouchers created for this closure
+                // V93 migration updated fn_block_posted_gl_mutation() to allow deletion of these voucher types
+                String sqlDeleteGlLines = "DELETE FROM gl_voucher_line WHERE voucher_id IN (" +
+                        "SELECT id FROM gl_voucher WHERE source_module IN ('YEAR_END_CLOSING','OPENING_BALANCE') " +
+                        "AND source_id = ? AND tenant_id = ?)";
+                try (PreparedStatement ps = conn.prepareStatement(sqlDeleteGlLines)) {
+                    ps.setInt(1, closureId);
+                    ps.setInt(2, tenantId);
+                    int deleted = ps.executeUpdate();
+                    logger.info("Deleted {} GL voucher lines during reopen of closure {}", deleted, closureId);
+                }
+                String sqlDeleteGlVouchers = "DELETE FROM gl_voucher WHERE source_module IN ('YEAR_END_CLOSING','OPENING_BALANCE') " +
+                        "AND source_id = ? AND tenant_id = ?";
+                try (PreparedStatement ps = conn.prepareStatement(sqlDeleteGlVouchers)) {
+                    ps.setInt(1, closureId);
+                    ps.setInt(2, tenantId);
+                    int deleted = ps.executeUpdate();
+                    logger.info("Deleted {} GL year-end vouchers during reopen of closure {}", deleted, closureId);
+                }
+
+                // 3b. Remove party ledger B/F entries for the reopened FY
+                // V93 migration updated fn_block_customer/vendor_ledger_mutation() to allow deletion of B/F-* rows
+                String fyLabelPattern = "B/F-" + fyLabel.replace(" ", "-");
+                String sqlDeleteCustBf = "DELETE FROM customer_ledger WHERE tenant_id = ? " +
+                        "AND transaction_type = 'OPENING_BALANCE' AND reference_no = ?";
+                try (PreparedStatement ps = conn.prepareStatement(sqlDeleteCustBf)) {
+                    ps.setInt(1, tenantId);
+                    ps.setString(2, fyLabelPattern);
+                    int deleted = ps.executeUpdate();
+                    logger.info("Deleted {} customer ledger B/F entries during reopen of closure {}", deleted, closureId);
+                }
+                String sqlDeleteVendBf = "DELETE FROM vendor_ledger WHERE tenant_id = ? " +
+                        "AND transaction_type = 'OPENING_BALANCE' AND reference_no = ?";
+                try (PreparedStatement ps = conn.prepareStatement(sqlDeleteVendBf)) {
+                    ps.setInt(1, tenantId);
+                    ps.setString(2, fyLabelPattern);
+                    int deleted = ps.executeUpdate();
+                    logger.info("Deleted {} vendor ledger B/F entries during reopen of closure {}", deleted, closureId);
                 }
 
                 // 4. Update closure status
@@ -795,8 +1116,12 @@ public class YearEndDAO {
         return items;
     }
 
-    // ========== GAP 6: Trading Account / P&L ==========
+    // ========== GAP 6: Trading Account / Full P&L Statement ==========
 
+    /**
+     * Trading Account — matches the CA-standard Trading & P&L Account format.
+     * Includes Gross Profit calculation plus full Operating Expense breakdown for Net Profit Before Tax.
+     */
     public record TradingAccount(
             BigDecimal openingStockValue, BigDecimal closingStockValue,
             BigDecimal totalPurchases, BigDecimal purchaseReturns,
@@ -804,7 +1129,61 @@ public class YearEndDAO {
             BigDecimal costOfGoodsSold, BigDecimal grossProfit, String financialYearLabel) {
     }
 
+    /**
+     * Full CA-certified Profit & Loss Statement for the financial year.
+     */
+    public record ProfitAndLossStatement(
+            // Trading Account side (top)
+            BigDecimal openingStockValue,
+            BigDecimal closingStockValue,
+            BigDecimal totalPurchases,
+            BigDecimal purchaseReturns,
+            BigDecimal totalSales,
+            BigDecimal salesReturns,
+            BigDecimal costOfGoodsSold,
+            BigDecimal grossProfit,
+            // Operating Expenses
+            BigDecimal salariesAndWages,
+            BigDecimal rentExpense,
+            BigDecimal utilitiesExpense,
+            BigDecimal freightAndCarriage,
+            BigDecimal repairsAndMaintenance,
+            BigDecimal advertisingExpense,
+            BigDecimal bankCharges,
+            BigDecimal discountAllowed,
+            BigDecimal roundOffExpense,
+            BigDecimal pettyExpenses,
+            BigDecimal otherExpenses,
+            BigDecimal totalOperatingExpenses,
+            // Other income
+            BigDecimal interestIncome,
+            BigDecimal otherIncome,
+            BigDecimal totalOtherIncome,
+            // Net Profit
+            BigDecimal netProfitBeforeTax,
+            BigDecimal incomeTaxProvision,
+            BigDecimal netProfitAfterTax,
+            // Meta
+            String financialYearLabel,
+            LocalDate fyStart,
+            LocalDate fyEnd) {
+    }
+
     public TradingAccount getTradingAccount(int closureId) {
+        ProfitAndLossStatement pl = getProfitAndLossStatement(closureId);
+        if (pl == null) return null;
+        return new TradingAccount(pl.openingStockValue(), pl.closingStockValue(),
+                pl.totalPurchases(), pl.purchaseReturns(), pl.totalSales(), pl.salesReturns(),
+                pl.costOfGoodsSold(), pl.grossProfit(), pl.financialYearLabel());
+    }
+
+    /**
+     * Computes the full CA-certified Profit & Loss Statement for a given FY closure.
+     *
+     * <p>All GL expense / income lines from the FY are categorised by account code into
+     * operating expense buckets; remaining unclassified expense accounts fall into "Other Expenses".
+     */
+    public ProfitAndLossStatement getProfitAndLossStatement(int closureId) {
         int tenantId = tenantIdSupplier.getAsInt();
 
         try (Connection conn = connectionProvider.getConnection()) {
@@ -858,19 +1237,109 @@ public class YearEndDAO {
             }
 
             // 4. Calculate COGS and Gross Profit
-            // COGS = Opening Stock + Net Purchases - Closing Stock
             BigDecimal netPurchases = totalPurchases.subtract(purchaseReturns);
             BigDecimal cogs = openingStockValue.add(netPurchases).subtract(closingStockValue);
             BigDecimal netSales = totalSales.subtract(salesReturns);
             BigDecimal grossProfit = netSales.subtract(cogs);
 
-            return new TradingAccount(openingStockValue, closingStockValue, totalPurchases, purchaseReturns,
-                    totalSales, salesReturns, cogs, grossProfit, fyLabel);
+            // 5. GL-based operating expense breakdown (all EXPENSE accounts, FY period)
+            //    Group by known account codes into labelled buckets; unknown codes → otherExpenses
+            String sqlExpenses = "SELECT a.code, COALESCE(SUM(l.debit - l.credit), 0) AS net_debit " +
+                    "FROM gl_account a " +
+                    "JOIN gl_voucher_line l ON l.account_id = a.id AND l.tenant_id = a.tenant_id " +
+                    "JOIN gl_voucher v ON v.id = l.voucher_id AND v.tenant_id = a.tenant_id " +
+                    "WHERE a.tenant_id = ? AND a.account_type = 'EXPENSE' " +
+                    "  AND v.status = 'POSTED' AND v.voucher_date >= ? AND v.voucher_date <= ? " +
+                    "  AND v.voucher_type NOT IN ('YEAR_END_CLOSING','OPENING_BALANCE','PURCHASES') " +
+                    "GROUP BY a.code HAVING COALESCE(SUM(l.debit - l.credit), 0) > 0";
+
+            Map<String, BigDecimal> expByCode = new LinkedHashMap<>();
+            try (PreparedStatement ps = conn.prepareStatement(sqlExpenses)) {
+                ps.setInt(1, tenantId);
+                ps.setDate(2, Date.valueOf(fyStart));
+                ps.setDate(3, Date.valueOf(fyEnd));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        expByCode.put(rs.getString("code"), rs.getBigDecimal("net_debit"));
+                    }
+                }
+            }
+
+            // Known code → bucket mapping (aligned with gl_account_template seeds)
+            BigDecimal salaries    = safeAddAll(expByCode.remove("SALARIES"));
+            BigDecimal rent        = safeAddAll(expByCode.remove("RENT_EXPENSE"));
+            BigDecimal utilities   = safeAddAll(expByCode.remove("UTILITIES"));
+            BigDecimal freight     = safeAddAll(expByCode.remove("FREIGHT_IN"), expByCode.remove("FREIGHT_OUT"), expByCode.remove("CARRIAGE_INWARD"));
+            BigDecimal repairs     = safeAddAll(expByCode.remove("REPAIRS_MAINTENANCE"));
+            BigDecimal advertising = safeAddAll(expByCode.remove("ADVERTISING"));
+            BigDecimal bankCharges = safeAddAll(expByCode.remove("BANK_CHARGES"));
+            BigDecimal discountGiven = safeAddAll(expByCode.remove("DISCOUNT_GIVEN"));
+            BigDecimal roundOff    = safeAddAll(expByCode.remove("ROUND_OFF"));
+            BigDecimal petty       = safeAddAll(expByCode.remove("PETTY_EXPENSES"));
+            // Remainder goes to Other Expenses
+            BigDecimal other = expByCode.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+
+            BigDecimal totalOpEx = salaries.add(rent).add(utilities).add(freight).add(repairs)
+                    .add(advertising).add(bankCharges).add(discountGiven).add(roundOff).add(petty).add(other);
+
+            // 6. GL-based other income (non-primary INCOME accounts: interest, misc)
+            String sqlOtherIncome = "SELECT a.code, COALESCE(SUM(l.credit - l.debit), 0) AS net_credit " +
+                    "FROM gl_account a " +
+                    "JOIN gl_voucher_line l ON l.account_id = a.id AND l.tenant_id = a.tenant_id " +
+                    "JOIN gl_voucher v ON v.id = l.voucher_id AND v.tenant_id = a.tenant_id " +
+                    "WHERE a.tenant_id = ? AND a.account_type = 'INCOME' " +
+                    "  AND a.code NOT IN ('SALES_DOM','SALES_EXP','SALES_EXEMPT','SALES_NIL','SALES_RETURN') " +
+                    "  AND v.status = 'POSTED' AND v.voucher_date >= ? AND v.voucher_date <= ? " +
+                    "  AND v.voucher_type NOT IN ('YEAR_END_CLOSING','OPENING_BALANCE') " +
+                    "GROUP BY a.code HAVING COALESCE(SUM(l.credit - l.debit), 0) > 0";
+
+            BigDecimal interestIncome = BigDecimal.ZERO;
+            BigDecimal otherIncome = BigDecimal.ZERO;
+            try (PreparedStatement ps = conn.prepareStatement(sqlOtherIncome)) {
+                ps.setInt(1, tenantId);
+                ps.setDate(2, Date.valueOf(fyStart));
+                ps.setDate(3, Date.valueOf(fyEnd));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String code = rs.getString("code");
+                        BigDecimal amt = rs.getBigDecimal("net_credit");
+                        if ("INTEREST_INCOME".equals(code) || "BANK_INTEREST".equals(code)) {
+                            interestIncome = interestIncome.add(amt);
+                        } else {
+                            otherIncome = otherIncome.add(amt);
+                        }
+                    }
+                }
+            }
+            BigDecimal totalOtherIncome = interestIncome.add(otherIncome);
+
+            // 7. Net Profit Before Tax
+            BigDecimal npbt = grossProfit.subtract(totalOpEx).add(totalOtherIncome);
+            // Income tax provision — placeholder (actual tax computed externally by CA/system)
+            BigDecimal taxProvision = BigDecimal.ZERO;
+            BigDecimal npat = npbt.subtract(taxProvision);
+
+            return new ProfitAndLossStatement(
+                    openingStockValue, closingStockValue, totalPurchases, purchaseReturns,
+                    totalSales, salesReturns, cogs, grossProfit,
+                    salaries, rent, utilities, freight, repairs, advertising, bankCharges,
+                    discountGiven, roundOff, petty, other, totalOpEx,
+                    interestIncome, otherIncome, totalOtherIncome,
+                    npbt, taxProvision, npat,
+                    fyLabel, fyStart, fyEnd);
 
         } catch (SQLException e) {
-            logger.error("Failed to compute trading account for closure {}", closureId, e);
+            logger.error("Failed to compute P&L for closure {}", closureId, e);
             return null;
         }
+    }
+
+    private static BigDecimal safeAddAll(BigDecimal... vals) {
+        BigDecimal sum = BigDecimal.ZERO;
+        for (BigDecimal v : vals) {
+            if (v != null) sum = sum.add(v);
+        }
+        return sum;
     }
 
     // ========== GAP 3: GSTR-9 Annual Summary ==========

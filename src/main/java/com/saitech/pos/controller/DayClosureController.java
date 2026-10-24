@@ -1,12 +1,20 @@
 package com.saitech.pos.controller;
 
+import com.saitech.pos.dao.CashMovementDAO;
 import com.saitech.pos.dao.DayClosureDAO;
+import com.saitech.pos.model.CashMovement;
 import com.saitech.pos.model.DayClosure;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.AuthorizationService;
 import com.saitech.pos.util.Permission;
 import com.saitech.pos.util.SessionManager;
+import com.saitech.pos.util.UiUtil;
+import javafx.fxml.FXMLLoader;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.control.Button;
@@ -40,6 +48,8 @@ public class DayClosureController implements Initializable {
     @FXML private DatePicker closureDatePicker;
     
     @FXML private Label systemCashLabel;
+    @FXML private Label cashWithdrawnLabel;
+    @FXML private Label expectedDrawerCashLabel;
     @FXML private Label systemUpiLabel;
     @FXML private Label systemCardLabel;
     @FXML private Label systemTotalLabel;
@@ -80,7 +90,18 @@ public class DayClosureController implements Initializable {
     @FXML private TableColumn<DayClosure, String> colHistDiff;
     @FXML private TableColumn<DayClosure, String> colHistStatus;
 
+    @FXML private TableView<CashMovement> cashMovementTable;
+    @FXML private TableColumn<CashMovement, String> colMovTime;
+    @FXML private TableColumn<CashMovement, String> colMovNo;
+    @FXML private TableColumn<CashMovement, String> colMovType;
+    @FXML private TableColumn<CashMovement, String> colMovCategory;
+    @FXML private TableColumn<CashMovement, String> colMovRecipient;
+    @FXML private TableColumn<CashMovement, String> colMovReason;
+    @FXML private TableColumn<CashMovement, String> colMovUser;
+    @FXML private TableColumn<CashMovement, String> colMovAmount;
+
     private DayClosureDAO dao = new DayClosureDAO();
+    private CashMovementDAO cashMovementDAO = new CashMovementDAO();
     private com.saitech.pos.dao.AuditDAO auditDAO = new com.saitech.pos.dao.AuditDAO();
     private com.saitech.pos.dao.AnalyticsDAO analyticsDAO = new com.saitech.pos.dao.AnalyticsDAO();
     private com.saitech.pos.service.BackupService backupService = new com.saitech.pos.service.BackupService();
@@ -96,7 +117,10 @@ public class DayClosureController implements Initializable {
         // Setup History Table Columns
         colHistDate.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getClosureDate().toString()));
         colHistOpenedAt.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getOpenedAt() != null ? cellData.getValue().getOpenedAt().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")) : ""));
-        colHistClosedAt.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getClosedAt() != null ? cellData.getValue().getClosedAt().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")) : ""));
+        colHistClosedAt.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(
+                "CLOSED".equalsIgnoreCase(cellData.getValue().getStatus()) && cellData.getValue().getClosedAt() != null
+                        ? cellData.getValue().getClosedAt().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                        : "-"));
         colHistExpected.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty("₹" + cellData.getValue().getSystemTotalExpected().setScale(2, java.math.RoundingMode.HALF_UP).toString()));
         colHistCard.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty("₹" + cellData.getValue().getSystemCard().setScale(2, java.math.RoundingMode.HALF_UP).toString()));
         colHistUpi.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty("₹" + cellData.getValue().getSystemUpi().setScale(2, java.math.RoundingMode.HALF_UP).toString()));
@@ -104,6 +128,20 @@ public class DayClosureController implements Initializable {
         colHistDiff.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty("₹" + cellData.getValue().getCashShortExcess().setScale(2, java.math.RoundingMode.HALF_UP).toString()));
         colHistStatus.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getStatus()));
         
+        // Setup Cash Movement Table Columns
+        if (cashMovementTable != null) {
+            colMovTime.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(
+                    c.getValue().getCreatedAt() != null ? c.getValue().getCreatedAt().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) : ""));
+            colMovNo.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().getMovementNo() != null ? c.getValue().getMovementNo() : ""));
+            colMovType.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().isCashOut() ? "Cash Out" : "Cash In"));
+            colMovCategory.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().getCategoryDisplayName()));
+            colMovRecipient.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().getRecipientName() != null ? c.getValue().getRecipientName() : "-"));
+            colMovReason.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().getReason() != null ? c.getValue().getReason() : "-"));
+            colMovUser.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().getPerformedByName() != null ? c.getValue().getPerformedByName() : "User " + c.getValue().getPerformedBy()));
+            colMovAmount.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(
+                    (c.getValue().isCashOut() ? "-₹" : "+₹") + c.getValue().getAmount().setScale(2, java.math.RoundingMode.HALF_UP).toString()));
+        }
+
         handleLoadHistory();
         closureDatePicker.setValue(DayClosureDAO.getBusinessDate());
         
@@ -146,8 +184,8 @@ public class DayClosureController implements Initializable {
 
     @FXML
     private void handleRefresh() {
-        if (currentClosure != null && currentClosure.getId() > 0) {
-            return; // Already closed, cannot refresh
+        if (currentClosure != null && currentClosure.getId() > 0 && "CLOSED".equalsIgnoreCase(currentClosure.getStatus())) {
+            return; // Already closed/finalized shift cannot refresh
         }
         loadCurrentClosure();
     }
@@ -198,10 +236,22 @@ public class DayClosureController implements Initializable {
         
         openingBalanceField.setText(currentClosure.getOpeningBalance().toString());
         systemCashLabel.setText(String.format("Rs. %,.2f", currentClosure.getSystemCash()));
+        if (cashWithdrawnLabel != null) {
+            BigDecimal withdrawn = currentClosure.getCashWithdrawn();
+            cashWithdrawnLabel.setText(withdrawn.compareTo(BigDecimal.ZERO) > 0 ? String.format("- Rs. %,.2f", withdrawn) : "Rs. 0.00");
+        }
+        if (expectedDrawerCashLabel != null) {
+            BigDecimal expectedDrawerCash = currentClosure.getOpeningBalance()
+                    .add(currentClosure.getSystemCash())
+                    .subtract(currentClosure.getCashWithdrawn())
+                    .add(currentClosure.getCashIn());
+            expectedDrawerCashLabel.setText(String.format("Rs. %,.2f", expectedDrawerCash));
+        }
         systemUpiLabel.setText(String.format("Rs. %,.2f", currentClosure.getSystemUpi()));
         systemCardLabel.setText(String.format("Rs. %,.2f", currentClosure.getSystemCard()));
         
         calculateTotalExpected();
+        handleRefreshMovements();
         
         // Populate Financial Summary (Phase 2)
         salesCountLabel.setText(currentClosure.getSalesCount() + " Invoices");
@@ -289,6 +339,8 @@ public class DayClosureController implements Initializable {
         if (currentClosure == null) return;
         BigDecimal expected = currentClosure.getOpeningBalance()
                 .add(currentClosure.getSystemCash())
+                .subtract(currentClosure.getCashWithdrawn())
+                .add(currentClosure.getCashIn())
                 .add(currentClosure.getSystemUpi())
                 .add(currentClosure.getSystemCard())
                 .add(currentClosure.getSystemBankTransfer())
@@ -296,6 +348,14 @@ public class DayClosureController implements Initializable {
                 .add(currentClosure.getSystemOther());
         currentClosure.setSystemTotalExpected(expected);
         systemTotalLabel.setText(String.format("Rs. %,.2f", expected));
+
+        if (expectedDrawerCashLabel != null) {
+            BigDecimal expectedDrawerCash = currentClosure.getOpeningBalance()
+                    .add(currentClosure.getSystemCash())
+                    .subtract(currentClosure.getCashWithdrawn())
+                    .add(currentClosure.getCashIn());
+            expectedDrawerCashLabel.setText(String.format("Rs. %,.2f", expectedDrawerCash));
+        }
     }
 
     private void calculateDifference() {
@@ -313,8 +373,14 @@ public class DayClosureController implements Initializable {
         
         currentClosure.setActualCashCounted(actualCash);
         
-        // Difference = Actual Cash - (Opening + System Cash Expected)
-        BigDecimal diff = actualCash.subtract(currentClosure.getOpeningBalance()).subtract(currentClosure.getSystemCash());
+        // Expected Cash in Drawer = Opening + Cash Sales - Cash Withdrawn + Cash In
+        BigDecimal expectedDrawerCash = currentClosure.getOpeningBalance()
+                .add(currentClosure.getSystemCash())
+                .subtract(currentClosure.getCashWithdrawn())
+                .add(currentClosure.getCashIn());
+        
+        // Difference = Actual Cash Counted - Expected Drawer Cash
+        BigDecimal diff = actualCash.subtract(expectedDrawerCash);
         currentClosure.setCashShortExcess(diff);
         
         cashDiffLabel.setText(String.format("Rs. %,.2f", diff));
@@ -386,7 +452,11 @@ public class DayClosureController implements Initializable {
             }
 
             // Require a note if there is a discrepancy
-            BigDecimal diff = actualCash.subtract(currentClosure.getOpeningBalance()).subtract(currentClosure.getSystemCash());
+            BigDecimal expectedDrawerCash = currentClosure.getOpeningBalance()
+                    .add(currentClosure.getSystemCash())
+                    .subtract(currentClosure.getCashWithdrawn())
+                    .add(currentClosure.getCashIn());
+            BigDecimal diff = actualCash.subtract(expectedDrawerCash);
             if (diff.compareTo(BigDecimal.ZERO) != 0 && (notesArea.getText() == null || notesArea.getText().trim().isEmpty())) {
                 AlertUtil.showWarning("Discrepancy Detected", "There is a cash short/excess. Please enter a reason in the notes field before submitting.");
                 return;
@@ -511,11 +581,13 @@ public class DayClosureController implements Initializable {
                         emailNotice = "";
                     }
                     AlertUtil.showInfo("Shift Management", "Shift closed successfully. All totals are recorded securely." + emailNotice);
-                    String auditDesc = String.format("Shift Closed | Expected: %.2f | Actual: %.2f | Diff: %.2f | Notes: %s",
-                        closureToSave.getSystemTotalExpected(),
-                        closureToSave.getActualCashCounted(),
-                        closureToSave.getCashShortExcess(),
-                        closureToSave.getNotes());
+                    String auditDesc = String.format("Shift Closed | Expected: %.2f | Actual: %.2f | Diff: %.2f | Withdrawn: %.2f | In: %.2f | Notes: %s",
+                        closureToSave.getSystemTotalExpected() != null ? closureToSave.getSystemTotalExpected() : BigDecimal.ZERO,
+                        closureToSave.getActualCashCounted() != null ? closureToSave.getActualCashCounted() : BigDecimal.ZERO,
+                        closureToSave.getCashShortExcess() != null ? closureToSave.getCashShortExcess() : BigDecimal.ZERO,
+                        closureToSave.getCashWithdrawn() != null ? closureToSave.getCashWithdrawn() : BigDecimal.ZERO,
+                        closureToSave.getCashIn() != null ? closureToSave.getCashIn() : BigDecimal.ZERO,
+                        closureToSave.getNotes() != null ? closureToSave.getNotes() : "");
                     auditDAO.log("day_closure", closureToSave.getId(), "SHIFT_CLOSE", auditDesc);
 
                     // Background analytics refresh, backup & stock reconciliation
@@ -633,6 +705,61 @@ public class DayClosureController implements Initializable {
             actualCashField.setText(total.toString());
             calculateDifference();
         });
+    }
+
+    @FXML
+    private void handleOpenCashMovement() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/cash_movement_dialog.fxml"));
+            Parent page = loader.load();
+            CashMovementDialogController dialogCtrl = loader.getController();
+
+            BigDecimal estimatedCash = currentClosure != null
+                    ? currentClosure.getOpeningBalance()
+                            .add(currentClosure.getSystemCash())
+                            .subtract(currentClosure.getCashWithdrawn())
+                            .add(currentClosure.getCashIn())
+                    : BigDecimal.ZERO;
+            dialogCtrl.setDrawerEstimate(estimatedCash);
+            if (currentClosure != null && currentClosure.getId() > 0) {
+                dialogCtrl.setDayClosureId(currentClosure.getId());
+            }
+
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Cash Movement / Withdrawal");
+            dialogStage.initModality(Modality.WINDOW_MODAL);
+            if (rootPane != null && rootPane.getScene() != null && rootPane.getScene().getWindow() != null) {
+                dialogStage.initOwner(rootPane.getScene().getWindow());
+            }
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+
+            if (dialogCtrl.isSaved()) {
+                loadCurrentClosure();
+                handleRefreshMovements();
+            }
+        } catch (Exception e) {
+            logger.error("Error opening Cash Movement Dialog", e);
+            AlertUtil.showError("Error", "Could not open Cash Movement dialog: " + e.getMessage());
+        }
+    }
+
+    @FXML
+    private void handleRefreshMovements() {
+        if (cashMovementTable == null) return;
+        LocalDate targetDate = closureDatePicker != null && closureDatePicker.getValue() != null
+                ? closureDatePicker.getValue()
+                : DayClosureDAO.getBusinessDate();
+        int closureId = currentClosure != null ? currentClosure.getId() : 0;
+        javafx.concurrent.Task<java.util.List<CashMovement>> task = new javafx.concurrent.Task<>() {
+            @Override
+            protected java.util.List<CashMovement> call() {
+                return cashMovementDAO.getCashMovementsForClosure(closureId, targetDate);
+            }
+        };
+        task.setOnSucceeded(e -> cashMovementTable.setItems(javafx.collections.FXCollections.observableArrayList(task.getValue())));
+        AppExecutor.runTask(task);
     }
 
     private record ShiftCloseOutcome(boolean success, boolean reportSent, String recipient, String reportError) {}

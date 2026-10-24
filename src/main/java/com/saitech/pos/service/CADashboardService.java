@@ -1,5 +1,7 @@
 package com.saitech.pos.service;
 
+import com.saitech.pos.dao.TaxReportDAO;
+import com.saitech.pos.dao.YearEndDAO;
 import com.saitech.pos.dto.DashboardSummary;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
@@ -8,15 +10,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.LocalDate;
-import com.saitech.pos.dao.TaxReportDAO;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
-
 import java.time.format.DateTimeFormatter;
 import com.saitech.pos.dao.GstFilingPeriodDAO;
 
@@ -26,9 +30,11 @@ public class CADashboardService {
     private TaxReportDAO taxReportDAO = new TaxReportDAO();
     private GstFilingPeriodDAO gstFilingPeriodDAO = new GstFilingPeriodDAO();
 
+    // ── GST Summary ────────────────────────────────────────────────────────
+
     public DashboardSummary getSummary(LocalDate start, LocalDate end) {
         DashboardSummary summary = new DashboardSummary();
-        
+
         Map<String, BigDecimal> gstSummary = taxReportDAO.getGSTOverallSummary(start, end);
         summary.setTotalSales(gstSummary.getOrDefault("total_sales", BigDecimal.ZERO));
         summary.setOutputTax(gstSummary.getOrDefault("total_tax", BigDecimal.ZERO));
@@ -42,42 +48,31 @@ public class CADashboardService {
         summary.setItcReversed(itcSummary.getOrDefault("itc_reversed", BigDecimal.ZERO));
 
         String taxPeriod = start.format(DateTimeFormatter.ofPattern("yyyy-MM"));
-        // Try to handle QRMP quarters if the date range covers a full 3 months
-        if (start.getDayOfMonth() == 1 && end.getDayOfMonth() == end.lengthOfMonth() 
+        if (start.getDayOfMonth() == 1 && end.getDayOfMonth() == end.lengthOfMonth()
             && (end.getMonthValue() - start.getMonthValue() == 2 || end.getMonthValue() - start.getMonthValue() == -10)) {
-            
-            if (start.getMonthValue() == 4) {
-                taxPeriod = start.getYear() + "-Q1";
-            } else if (start.getMonthValue() == 7) {
-                taxPeriod = start.getYear() + "-Q2";
-            } else if (start.getMonthValue() == 10) {
-                taxPeriod = start.getYear() + "-Q3";
-            } else if (start.getMonthValue() == 1) {
-                taxPeriod = (start.getYear() - 1) + "-Q4";
-            }
+            if (start.getMonthValue() == 4)      taxPeriod = start.getYear() + "-Q1";
+            else if (start.getMonthValue() == 7)  taxPeriod = start.getYear() + "-Q2";
+            else if (start.getMonthValue() == 10) taxPeriod = start.getYear() + "-Q3";
+            else if (start.getMonthValue() == 1)  taxPeriod = (start.getYear() - 1) + "-Q4";
         }
-        
+
         Map<String, Object> periodInfo = gstFilingPeriodDAO.getPeriod(taxPeriod);
         BigDecimal openingItc = BigDecimal.ZERO;
         String arn = null;
         if (periodInfo != null) {
             BigDecimal itc = (BigDecimal) periodInfo.get("opening_itc_balance");
-            if (itc != null) {
-                openingItc = itc;
-            }
+            if (itc != null) openingItc = itc;
             arn = (String) periodInfo.get("arn");
         }
         summary.setOpeningItc(openingItc);
         summary.setArn(arn);
 
         BigDecimal totalItc = summary.getItcAvailable().add(openingItc);
-
         BigDecimal netPayable = summary.getOutputTax()
                 .subtract(totalItc)
                 .add(summary.getItcReversed())
                 .max(BigDecimal.ZERO);
         summary.setNetPayable(netPayable);
-
         return summary;
     }
 
@@ -87,5 +82,314 @@ public class CADashboardService {
 
     public java.util.List<Map<String, Object>> getDiagnostics(LocalDate start, LocalDate end) {
         return taxReportDAO.getGstDiagnosticIssues(start, end);
+    }
+
+    // ── FY Closure Lookup ──────────────────────────────────────────────────
+
+    /**
+     * Returns the closure ID for a financial year that covers the given date range,
+     * or -1 if no closed FY exists for that range.
+     */
+    public int getClosureIdForPeriod(LocalDate start, LocalDate end) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String sql = "SELECT id FROM financial_year_closure " +
+                     "WHERE tenant_id = ? AND fy_start_date = ? AND fy_end_date = ? AND status = 'CLOSED' " +
+                     "LIMIT 1";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, Date.valueOf(start));
+            ps.setDate(3, Date.valueOf(end));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt("id");
+            }
+        } catch (SQLException e) {
+            logger.error("Failed to look up closure id for period {}-{}", start, end, e);
+        }
+        return -1;
+    }
+
+    /**
+     * Returns the FY label of the most recent open (not yet closed) financial year
+     * whose start date falls on or before the given date, or null if not found.
+     */
+    public String getFyStatusLabel(LocalDate start, LocalDate end) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String sql = "SELECT status FROM financial_year_closure " +
+                     "WHERE tenant_id = ? AND fy_start_date = ? AND fy_end_date = ? LIMIT 1";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, Date.valueOf(start));
+            ps.setDate(3, Date.valueOf(end));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getString("status");
+            }
+        } catch (SQLException e) {
+            logger.warn("getFyStatusLabel failed", e);
+        }
+        return "OPEN"; // default assumption if no record
+    }
+
+    // ── Estimated P&L (for open FY) ────────────────────────────────────────
+
+    /**
+     * Returns an estimated P&L for an open FY using live invoice data.
+     * Stock values use the current snapshot; closing stock = current inventory cost.
+     * This gives the accountant a working estimate even before year-end close.
+     */
+    public YearEndDAO.ProfitAndLossStatement getEstimatedPnL(LocalDate fyStart, LocalDate fyEnd) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            // 1. Opening stock: previous FY closure stock value
+            BigDecimal openingStock = BigDecimal.ZERO;
+            String sqlPrev = "SELECT total_cost_value FROM financial_year_closure " +
+                             "WHERE tenant_id = ? AND fy_end_date < ? AND status = 'CLOSED' " +
+                             "ORDER BY fy_end_date DESC LIMIT 1";
+            try (PreparedStatement ps = conn.prepareStatement(sqlPrev)) {
+                ps.setInt(1, tenantId);
+                ps.setDate(2, Date.valueOf(fyStart));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) openingStock = JdbcUtil.safeGetBigDecimal(rs, "total_cost_value");
+                }
+            }
+
+            // 2. Closing stock: current live inventory cost value
+            BigDecimal closingStock = BigDecimal.ZERO;
+            String sqlClose = "SELECT COALESCE(SUM(b.quantity * b.cost_price), 0) AS val " +
+                              "FROM item_batch b WHERE b.tenant_id = ? AND b.quantity > 0";
+            try (PreparedStatement ps = conn.prepareStatement(sqlClose)) {
+                ps.setInt(1, tenantId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) closingStock = JdbcUtil.safeGetBigDecimal(rs, "val");
+                }
+            }
+
+            // 3. Net sales and purchases from GST digest (invoice data)
+            BigDecimal totalSales = BigDecimal.ZERO, salesReturns = BigDecimal.ZERO;
+            BigDecimal totalPurchases = BigDecimal.ZERO, purchaseReturns = BigDecimal.ZERO;
+            String sqlSP = "SELECT " +
+                "COALESCE(SUM(CASE WHEN type='SALE' THEN taxable_amount ELSE 0 END), 0) AS sales, " +
+                "COALESCE(SUM(CASE WHEN type='SALE_RETURN' THEN taxable_amount ELSE 0 END), 0) AS sale_ret, " +
+                "COALESCE(SUM(CASE WHEN type='PURCHASE' THEN taxable_amount ELSE 0 END), 0) AS purch, " +
+                "COALESCE(SUM(CASE WHEN type='PURCHASE_RETURN' THEN taxable_amount ELSE 0 END), 0) AS purch_ret " +
+                "FROM gst_transaction_detail WHERE tenant_id = ? AND invoice_date >= ? AND invoice_date <= ?";
+            try (PreparedStatement ps = conn.prepareStatement(sqlSP)) {
+                ps.setInt(1, tenantId);
+                ps.setDate(2, Date.valueOf(fyStart));
+                ps.setDate(3, Date.valueOf(fyEnd));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        totalSales     = JdbcUtil.safeGetBigDecimal(rs, "sales");
+                        salesReturns   = JdbcUtil.safeGetBigDecimal(rs, "sale_ret");
+                        totalPurchases = JdbcUtil.safeGetBigDecimal(rs, "purch");
+                        purchaseReturns= JdbcUtil.safeGetBigDecimal(rs, "purch_ret");
+                    }
+                }
+            }
+
+            // 4. Compute trading figures
+            BigDecimal netPurchases = totalPurchases.subtract(purchaseReturns);
+            BigDecimal cogs = openingStock.add(netPurchases).subtract(closingStock);
+            BigDecimal netSales = totalSales.subtract(salesReturns);
+            BigDecimal grossProfit = netSales.subtract(cogs);
+
+            // 5. GL expense buckets (same logic as YearEndDAO — real posted GL lines for FY)
+            BigDecimal salaries = BigDecimal.ZERO, rent = BigDecimal.ZERO, utilities = BigDecimal.ZERO;
+            BigDecimal freight = BigDecimal.ZERO, repairs = BigDecimal.ZERO, advertising = BigDecimal.ZERO;
+            BigDecimal bankCharges = BigDecimal.ZERO, discount = BigDecimal.ZERO;
+            BigDecimal roundOff = BigDecimal.ZERO, petty = BigDecimal.ZERO, other = BigDecimal.ZERO;
+            BigDecimal interestIncome = BigDecimal.ZERO, otherIncome = BigDecimal.ZERO;
+
+            String sqlExp = "SELECT a.code, COALESCE(SUM(l.debit - l.credit), 0) AS net_debit " +
+                "FROM gl_account a " +
+                "JOIN gl_voucher_line l ON l.account_id = a.id AND l.tenant_id = a.tenant_id " +
+                "JOIN gl_voucher v ON v.id = l.voucher_id AND v.tenant_id = a.tenant_id " +
+                "WHERE a.tenant_id = ? AND a.account_type IN ('EXPENSE','INCOME') " +
+                "  AND v.status = 'POSTED' AND v.voucher_date >= ? AND v.voucher_date <= ? " +
+                "  AND v.voucher_type NOT IN ('YEAR_END_CLOSING','OPENING_BALANCE','PURCHASES') " +
+                "GROUP BY a.code, a.account_type HAVING COALESCE(SUM(l.debit - l.credit), 0) <> 0";
+
+            Map<String, BigDecimal> expByCode = new LinkedHashMap<>();
+            try (PreparedStatement ps = conn.prepareStatement(sqlExp)) {
+                ps.setInt(1, tenantId);
+                ps.setDate(2, Date.valueOf(fyStart));
+                ps.setDate(3, Date.valueOf(fyEnd));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) expByCode.put(rs.getString("code"), rs.getBigDecimal("net_debit"));
+                }
+            }
+
+            for (Map.Entry<String, BigDecimal> e : expByCode.entrySet()) {
+                String code = e.getKey(); BigDecimal v = e.getValue();
+                switch (code) {
+                    case "SALARIES","WAGES","SALARY_EXPENSE","WAGES_EXPENSE" -> salaries = salaries.add(safe(v));
+                    case "RENT_EXPENSE","RENT" -> rent = rent.add(safe(v));
+                    case "UTILITIES","ELECTRICITY","UTILITY_EXPENSE" -> utilities = utilities.add(safe(v));
+                    case "FREIGHT_IN","FREIGHT_OUT","CARRIAGE_INWARD","FREIGHT_AND_CARRIAGE" -> freight = freight.add(safe(v));
+                    case "REPAIRS_MAINTENANCE","REPAIRS" -> repairs = repairs.add(safe(v));
+                    case "ADVERTISING","MARKETING" -> advertising = advertising.add(safe(v));
+                    case "BANK_CHARGES","BANK_FEES" -> bankCharges = bankCharges.add(safe(v));
+                    case "DISCOUNT_GIVEN","DISCOUNT_ALLOWED" -> discount = discount.add(safe(v));
+                    case "ROUND_OFF","ROUNDING" -> roundOff = roundOff.add(safe(v));
+                    case "PETTY_EXPENSES","PETTY_CASH_EXPENSE" -> petty = petty.add(safe(v));
+                    case "INTEREST_INCOME" -> interestIncome = interestIncome.add(safe(v).negate()); // income = credit-normal
+                    case "OTHER_INCOME","MISCELLANEOUS_INCOME" -> otherIncome = otherIncome.add(safe(v).negate());
+                    default -> { if (safe(v).compareTo(BigDecimal.ZERO) > 0) other = other.add(v); }
+                }
+            }
+
+            BigDecimal totalOpEx = salaries.add(rent).add(utilities).add(freight)
+                    .add(repairs).add(advertising).add(bankCharges).add(discount)
+                    .add(roundOff).add(petty).add(other);
+            BigDecimal totalOtherIncome = interestIncome.add(otherIncome);
+            BigDecimal npbt = grossProfit.subtract(totalOpEx).add(totalOtherIncome);
+
+            String label = buildFyLabel(fyEnd);
+            return new YearEndDAO.ProfitAndLossStatement(
+                openingStock, closingStock, totalPurchases, purchaseReturns,
+                totalSales, salesReturns, cogs, grossProfit,
+                salaries, rent, utilities, freight, repairs, advertising,
+                bankCharges, discount, roundOff, petty, other, totalOpEx,
+                interestIncome, otherIncome, totalOtherIncome,
+                npbt, BigDecimal.ZERO, npbt,
+                label + " (Estimated)", fyStart, fyEnd);
+        } catch (SQLException e) {
+            logger.error("getEstimatedPnL failed for {}-{}", fyStart, fyEnd, e);
+            return null;
+        }
+    }
+
+    private BigDecimal safe(BigDecimal v) { return v == null ? BigDecimal.ZERO : v; }
+
+    private String buildFyLabel(LocalDate fyEnd) {
+        int yr = fyEnd.getMonthValue() >= 4 ? fyEnd.getYear() : fyEnd.getYear() - 1;
+        return "FY " + yr + "-" + (yr + 1);
+    }
+
+    // ── Receivables Aging (industry standard: 0-30, 31-60, 61-90, 90+ days) ──
+
+    /**
+     * Represents one row in a Receivables or Payables Aging report.
+     * All amounts in INR. Only parties with outstanding > 0 are included.
+     */
+    public record AgingLine(
+            int partyId,
+            String partyName,
+            BigDecimal current0to30,    // 0-30 days (not yet overdue)
+            BigDecimal overdue31to60,   // 31-60 days overdue
+            BigDecimal overdue61to90,   // 61-90 days overdue
+            BigDecimal overdue90plus,   // 90+ days overdue (high risk)
+            BigDecimal totalOutstanding,
+            String riskFlag             // "OK", "WATCH", "OVERDUE", "CRITICAL"
+    ) {}
+
+    /**
+     * Customer receivables aging as of today.
+     * Only customers with current_balance > 0 are included (industry standard).
+     */
+    public List<AgingLine> getReceivablesAging() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        LocalDate today = LocalDate.now();
+        // Bucket by oldest unpaid invoice date in customer_ledger
+        // current_balance > 0 means we have receivable from this customer
+        String sql =
+            "SELECT c.id, c.name, c.current_balance, " +
+            "  COALESCE(SUM(CASE WHEN cl.transaction_type IN ('INVOICE','DEBIT_NOTE') " +
+            "       AND cl.transaction_date >= ? THEN cl.debit_amount - cl.credit_amount ELSE 0 END), 0) AS d0_30, " +
+            "  COALESCE(SUM(CASE WHEN cl.transaction_type IN ('INVOICE','DEBIT_NOTE') " +
+            "       AND cl.transaction_date >= ? AND cl.transaction_date < ? THEN cl.debit_amount - cl.credit_amount ELSE 0 END), 0) AS d31_60, " +
+            "  COALESCE(SUM(CASE WHEN cl.transaction_type IN ('INVOICE','DEBIT_NOTE') " +
+            "       AND cl.transaction_date >= ? AND cl.transaction_date < ? THEN cl.debit_amount - cl.credit_amount ELSE 0 END), 0) AS d61_90, " +
+            "  COALESCE(SUM(CASE WHEN cl.transaction_type IN ('INVOICE','DEBIT_NOTE') " +
+            "       AND cl.transaction_date < ? THEN cl.debit_amount - cl.credit_amount ELSE 0 END), 0) AS d90plus " +
+            "FROM customer c " +
+            "LEFT JOIN customer_ledger cl ON cl.customer_id = c.id AND cl.tenant_id = c.tenant_id " +
+            "WHERE c.tenant_id = ? AND c.is_active = TRUE AND c.current_balance > 0 " +
+            "GROUP BY c.id, c.name, c.current_balance " +
+            "ORDER BY c.current_balance DESC";
+
+        List<AgingLine> lines = new ArrayList<>();
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            Date d0  = Date.valueOf(today.minusDays(30));
+            Date d30 = Date.valueOf(today.minusDays(30));
+            Date d60 = Date.valueOf(today.minusDays(60));
+            Date d90 = Date.valueOf(today.minusDays(90));
+            ps.setDate(1, d0);
+            ps.setDate(2, d30); ps.setDate(3, Date.valueOf(today.minusDays(30)));
+            ps.setDate(4, d60); ps.setDate(5, d30);
+            ps.setDate(6, d90);
+            ps.setInt(7, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal total = JdbcUtil.safeGetBigDecimal(rs, "current_balance");
+                    BigDecimal b0    = safe(rs.getBigDecimal("d0_30"));
+                    BigDecimal b31   = safe(rs.getBigDecimal("d31_60"));
+                    BigDecimal b61   = safe(rs.getBigDecimal("d61_90"));
+                    BigDecimal b90   = safe(rs.getBigDecimal("d90plus"));
+                    String risk = b90.compareTo(BigDecimal.ZERO) > 0 ? "CRITICAL"
+                               : b61.compareTo(BigDecimal.ZERO) > 0 ? "OVERDUE"
+                               : b31.compareTo(BigDecimal.ZERO) > 0 ? "WATCH" : "OK";
+                    lines.add(new AgingLine(rs.getInt("id"), rs.getString("name"), b0, b31, b61, b90, total, risk));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("getReceivablesAging failed", e);
+        }
+        return lines;
+    }
+
+    /**
+     * Vendor payables aging as of today.
+     * Only vendors with outstanding_balance > 0 are included (industry standard).
+     */
+    public List<AgingLine> getPayablesAging() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        LocalDate today = LocalDate.now();
+        String sql =
+            "SELECT v.id, v.name, v.outstanding_balance, " +
+            "  COALESCE(SUM(CASE WHEN vl.transaction_type IN ('PURCHASE_INVOICE','DEBIT_NOTE') " +
+            "       AND vl.transaction_date >= ? THEN vl.credit_amount - vl.debit_amount ELSE 0 END), 0) AS d0_30, " +
+            "  COALESCE(SUM(CASE WHEN vl.transaction_type IN ('PURCHASE_INVOICE','DEBIT_NOTE') " +
+            "       AND vl.transaction_date >= ? AND vl.transaction_date < ? THEN vl.credit_amount - vl.debit_amount ELSE 0 END), 0) AS d31_60, " +
+            "  COALESCE(SUM(CASE WHEN vl.transaction_type IN ('PURCHASE_INVOICE','DEBIT_NOTE') " +
+            "       AND vl.transaction_date >= ? AND vl.transaction_date < ? THEN vl.credit_amount - vl.debit_amount ELSE 0 END), 0) AS d61_90, " +
+            "  COALESCE(SUM(CASE WHEN vl.transaction_type IN ('PURCHASE_INVOICE','DEBIT_NOTE') " +
+            "       AND vl.transaction_date < ? THEN vl.credit_amount - vl.debit_amount ELSE 0 END), 0) AS d90plus " +
+            "FROM vendor v " +
+            "LEFT JOIN vendor_ledger vl ON vl.vendor_id = v.id AND vl.tenant_id = v.tenant_id " +
+            "WHERE v.tenant_id = ? AND v.is_active = TRUE AND v.outstanding_balance > 0 " +
+            "GROUP BY v.id, v.name, v.outstanding_balance " +
+            "ORDER BY v.outstanding_balance DESC";
+
+        List<AgingLine> lines = new ArrayList<>();
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            Date d30 = Date.valueOf(today.minusDays(30));
+            Date d60 = Date.valueOf(today.minusDays(60));
+            Date d90 = Date.valueOf(today.minusDays(90));
+            ps.setDate(1, d30);
+            ps.setDate(2, d60); ps.setDate(3, d30);
+            ps.setDate(4, d90); ps.setDate(5, d60);
+            ps.setDate(6, d90);
+            ps.setInt(7, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal total = JdbcUtil.safeGetBigDecimal(rs, "outstanding_balance");
+                    BigDecimal b0    = safe(rs.getBigDecimal("d0_30"));
+                    BigDecimal b31   = safe(rs.getBigDecimal("d31_60"));
+                    BigDecimal b61   = safe(rs.getBigDecimal("d61_90"));
+                    BigDecimal b90   = safe(rs.getBigDecimal("d90plus"));
+                    String risk = b90.compareTo(BigDecimal.ZERO) > 0 ? "CRITICAL"
+                               : b61.compareTo(BigDecimal.ZERO) > 0 ? "OVERDUE"
+                               : b31.compareTo(BigDecimal.ZERO) > 0 ? "WATCH" : "OK";
+                    lines.add(new AgingLine(rs.getInt("id"), rs.getString("name"), b0, b31, b61, b90, total, risk));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("getPayablesAging failed", e);
+        }
+        return lines;
     }
 }

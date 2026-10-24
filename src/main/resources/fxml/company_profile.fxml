@@ -168,11 +168,11 @@
             <TitledPane text="Customer Credit Settings" expanded="true">
                 <GridPane hgap="10" vgap="10" style="-fx-padding: 10;">
                     <columnConstraints>
-                        <ColumnConstraints prefWidth="220" />
+                        <ColumnConstraints minWidth="280" prefWidth="300" hgrow="NEVER" />
                         <ColumnConstraints hgrow="ALWAYS" />
                     </columnConstraints>
-                    <Label text="Show overdue alert after (days)" GridPane.rowIndex="0" GridPane.columnIndex="0" />
-                    <TextField fx:id="creditOverdueDaysField" promptText="5" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+                    <Label text="Show overdue alert after (days)" wrapText="true" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                    <TextField fx:id="creditOverdueDaysField" promptText="5" maxWidth="140" GridPane.rowIndex="0" GridPane.columnIndex="1" />
                     <Label text="Dashboard will flag unpaid customer invoices older than this threshold." style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" GridPane.rowIndex="1" GridPane.columnIndex="1" wrapText="true" />
                 </GridPane>
             </TitledPane>
@@ -180,11 +180,11 @@
             <TitledPane text="Advance Order Settings" expanded="true">
                 <GridPane hgap="10" vgap="10" style="-fx-padding: 10;">
                     <columnConstraints>
-                        <ColumnConstraints prefWidth="220" />
+                        <ColumnConstraints minWidth="280" prefWidth="300" hgrow="NEVER" />
                         <ColumnConstraints hgrow="ALWAYS" />
                     </columnConstraints>
-                    <Label text="Auto-cancel unpaid orders after (days)" GridPane.rowIndex="0" GridPane.columnIndex="0" />
-                    <TextField fx:id="advanceOrderAutoCancelDaysField" promptText="5" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+                    <Label text="Auto-cancel unpaid orders after (days)" wrapText="true" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                    <TextField fx:id="advanceOrderAutoCancelDaysField" promptText="5" maxWidth="140" GridPane.rowIndex="0" GridPane.columnIndex="1" />
                     <Label text="Unpaid advance orders older than this threshold are automatically cancelled and reservations are released. Default: 5 days." style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" GridPane.rowIndex="1" GridPane.columnIndex="1" wrapText="true" />
                 </GridPane>
             </TitledPane>

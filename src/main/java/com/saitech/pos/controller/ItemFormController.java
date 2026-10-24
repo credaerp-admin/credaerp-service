@@ -199,6 +199,9 @@ public class ItemFormController {
             });
         }
         applyFeatureGuards();
+        if (rxRequiredCheckBox != null) {
+            rxRequiredCheckBox.setSelected(false);
+        }
         if (genderComboBox != null) {
             genderComboBox.setItems(FXCollections.observableArrayList("UNISEX", "MALE", "FEMALE", "KIDS"));
         }
@@ -493,16 +496,15 @@ public class ItemFormController {
         }
 
         // Auto-toggle Rx Required when drug schedule is manually changed.
-        // Indian drug law: H, H1, X → prescription mandatory; G, C, OTC → not mandatory.
+        // For new items, keep unchecked by default per user requirement.
         if (scheduleComboBox != null && rxRequiredCheckBox != null) {
             scheduleComboBox.valueProperty().addListener((obs, oldSch, newSch) -> {
                 if (newSch != null) {
                     String schName = newSch.getName().toUpperCase(java.util.Locale.ENGLISH).trim();
-                    // H and H1 both contain "H"; X is explicit
-                    rxRequiredCheckBox.setSelected(schName.contains("H") || schName.contains("X"));
-                } else {
-                    // Schedule cleared — clear Rx requirement
-                    rxRequiredCheckBox.setSelected(false);
+                    // Only auto-enable for explicit Schedule X (narcotics); Schedule H/H1 stays unchecked by default
+                    if (schName.equals("X") || schName.contains("SCHEDULE X")) {
+                        rxRequiredCheckBox.setSelected(true);
+                    }
                 }
             });
         }
@@ -815,9 +817,12 @@ public class ItemFormController {
                     }
                 }
             }
-            // Automatically check RX Required for Schedule H/X
-            rxRequiredCheckBox.setSelected(mm.getDrugSchedule().toUpperCase().contains("H") || 
-                                           mm.getDrugSchedule().toUpperCase().contains("X"));
+            // Keep Rx Required unchecked by default for new medicine unless explicitly Schedule X (narcotics)
+            if (mm.getDrugSchedule() != null && (mm.getDrugSchedule().equalsIgnoreCase("X") || mm.getDrugSchedule().toUpperCase().contains("SCHEDULE X"))) {
+                rxRequiredCheckBox.setSelected(true);
+            } else {
+                rxRequiredCheckBox.setSelected(false);
+            }
         }
         
         // Match manufacturer
@@ -1171,6 +1176,9 @@ public class ItemFormController {
             itemVariants.clear();
             pendingAutoFillUnitId = null;
             lastAutoSuggestedHsn = "";
+            if (rxRequiredCheckBox != null) {
+                rxRequiredCheckBox.setSelected(false);
+            }
         }
         applyFeatureGuards();
 
@@ -1249,7 +1257,7 @@ public class ItemFormController {
         if (!looseSaleCheckBox.isSelected() && template.isLooseSale()) {
             looseSaleCheckBox.setSelected(true);
         }
-        if (rxRequiredCheckBox != null && !rxRequiredCheckBox.isSelected() && template.isPrescriptionRequired()) {
+        if (currentItem != null && currentItem.getId() > 0 && rxRequiredCheckBox != null && !rxRequiredCheckBox.isSelected() && template.isPrescriptionRequired()) {
             rxRequiredCheckBox.setSelected(true);
         }
         if (markupField != null && (markupField.getText() == null || markupField.getText().trim().isEmpty()) 

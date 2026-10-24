@@ -15,7 +15,8 @@ public class InvoiceLineItem {
     private String expiryDate; // e.g., "12/28", "2028-12-31"
     private int quantity = 0;
     private int freeQuantity = 0;
-    private BigDecimal purchaseRate = BigDecimal.ZERO;
+    private BigDecimal ptr = BigDecimal.ZERO; // Price to Retailer (gross ex-GST rate before discount)
+    private BigDecimal purchaseRate = BigDecimal.ZERO; // Taxable purchase rate after trade discount
     private BigDecimal mrp = BigDecimal.ZERO;
     private BigDecimal discountPercent = BigDecimal.ZERO;
     private BigDecimal taxPercent = BigDecimal.ZERO; // CGST + SGST or IGST

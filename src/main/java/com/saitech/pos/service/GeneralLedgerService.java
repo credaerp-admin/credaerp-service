@@ -2,6 +2,7 @@ package com.saitech.pos.service;
 
 import com.saitech.pos.dao.GlAccountDAO;
 import com.saitech.pos.dao.GlVoucherDAO;
+import com.saitech.pos.model.CashMovement;
 import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseReturn;
 import com.saitech.pos.model.SaleInvoice;
@@ -991,6 +992,98 @@ public final class GeneralLedgerService {
             }
             handleGlPostingFailure(conn, "VENDOR_PAYMENT", paymentId, "VPAY-" + paymentId, amount, e);
             logger.warn("GL vendor payment queued for retry: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Posts a double-entry GL voucher for cash movements (withdrawals or float additions).
+     * For CASH_OUT (withdrawals):
+     *   Debit: Expense / Asset / Equity account (e.g. PETTY_EXPENSES, BANK, OWNER_DRAWINGS, SAFE_CASH)
+     *   Credit: CASH (Cash in Hand)
+     * For CASH_IN (float additions):
+     *   Debit: CASH (Cash in Hand)
+     *   Credit: Contra account (e.g. BANK, OWNER_DRAWINGS)
+     */
+    public static void tryPostCashMovementVoucher(Connection conn, CashMovement movement) {
+        if (movement == null || movement.getAmount() == null || movement.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        int tenantId = movement.getTenantId() > 0 ? movement.getTenantId() : TenantContext.getCurrentTenantId();
+        Savepoint sp = null;
+        try {
+            sp = conn.setSavepoint("gl_cash_mov");
+            GlAccountDAO glAccountDAO = new GlAccountDAO();
+            glAccountDAO.ensureTenantAccounts(conn, tenantId);
+            Map<String, Integer> acc = glAccountDAO.loadCodeToId(conn, tenantId);
+
+            int cashAcc = aid(acc, "CASH");
+            if (cashAcc <= 0) {
+                strictSkip("Missing mandatory GL account CASH for cash movement posting");
+                conn.releaseSavepoint(sp);
+                return;
+            }
+
+            String cat = movement.getCategory() != null ? movement.getCategory().toUpperCase() : "";
+            String contraCode = switch (cat) {
+                case "BANK_DEPOSIT" -> "BANK";
+                case "OWNER_DRAWING" -> "OWNER_DRAWINGS";
+                case "PETTY_EXPENSE" -> "PETTY_EXPENSES";
+                case "SAFE_DROP" -> "SAFE_CASH";
+                default -> "PETTY_EXPENSES";
+            };
+
+            int contraAcc = aid(acc, contraCode);
+            if (contraAcc <= 0) {
+                contraAcc = aid(acc, "OTHER_PURCHASE_CHARGES");
+                if (contraAcc <= 0) {
+                    contraAcc = aid(acc, "BANK");
+                }
+            }
+            if (contraAcc <= 0) {
+                strictSkip("Missing contra GL account " + contraCode + " for cash movement posting");
+                conn.releaseSavepoint(sp);
+                return;
+            }
+
+            BigDecimal amount = movement.getAmount();
+            String narration = (movement.isCashOut() ? "Cash withdrawal: " : "Cash addition: ") +
+                    movement.getCategoryDisplayName() +
+                    (movement.getRecipientName() != null && !movement.getRecipientName().isBlank() ? " (" + movement.getRecipientName() + ")" : "") +
+                    (movement.getReason() != null && !movement.getReason().isBlank() ? " - " + movement.getReason() : "");
+
+            List<GlVoucherDAO.GlLine> lines;
+            String voucherType;
+            if (movement.isCashOut()) {
+                voucherType = "PAYMENT";
+                // Cash leaves till: Debit Contra, Credit CASH
+                lines = List.of(
+                        new GlVoucherDAO.GlLine(contraAcc, amount, BigDecimal.ZERO, narration),
+                        new GlVoucherDAO.GlLine(cashAcc, BigDecimal.ZERO, amount, "Cash withdrawn from till")
+                );
+            } else {
+                voucherType = "RECEIPT";
+                // Cash enters till: Debit CASH, Credit Contra
+                lines = List.of(
+                        new GlVoucherDAO.GlLine(cashAcc, amount, BigDecimal.ZERO, "Cash added into till"),
+                        new GlVoucherDAO.GlLine(contraAcc, BigDecimal.ZERO, amount, narration)
+                );
+            }
+
+            LocalDate voucherDate = movement.getMovementDate() != null ? movement.getMovementDate() : LocalDate.now();
+            int userId = movement.getPerformedBy() != null ? movement.getPerformedBy() : currentUserId();
+
+            new GlVoucherDAO().insertVoucherIfAbsent(conn, tenantId, voucherDate, voucherType,
+                    narration, "CASH_MOVEMENT", (int) movement.getId(), movement.getMovementNo(), userId, lines);
+            conn.releaseSavepoint(sp);
+        } catch (SQLException e) {
+            try {
+                if (sp != null) conn.rollback(sp);
+            } catch (SQLException ex) {
+                logger.error("GL rollback", ex);
+                throw new RuntimeException("GL savepoint rollback failed; original error: " + e.getMessage(), ex);
+            }
+            handleGlPostingFailure(conn, "CASH_MOVEMENT", (int) movement.getId(), movement.getMovementNo(), movement.getAmount(), e);
+            logger.warn("GL cash movement queued for retry: {}", e.getMessage());
         }
     }
 

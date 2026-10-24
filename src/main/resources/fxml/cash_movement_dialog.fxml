@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="16" prefWidth="480" styleClass="card" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.CashMovementDialogController" style="-fx-background-color: -t-card; -fx-padding: 24;">
+    
+    <!-- Header -->
+    <HBox alignment="CENTER_LEFT" spacing="12">
+        <Label text="💸" style="-fx-font-size: 24px;"/>
+        <VBox spacing="2">
+            <Label text="Record Cash Movement" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;"/>
+            <Label text="Track cash drawer withdrawals and float additions with full ledger integrity." style="-fx-text-fill: -t-text-muted; -fx-font-size: 12px;"/>
+        </VBox>
+    </HBox>
+    
+    <Separator/>
+    
+    <!-- Drawer Estimate Banner -->
+    <HBox alignment="CENTER_LEFT" style="-fx-background-color: -t-primary-light; -fx-padding: 10 14; -fx-background-radius: 6;">
+        <Label fx:id="lblDrawerEstimate" text="Estimated Cash in Till: Rs. 0.00" style="-fx-font-weight: 700; -fx-text-fill: -t-primary; -fx-font-size: 13px;"/>
+    </HBox>
+    
+    <!-- Movement Type Toggle -->
+    <VBox spacing="6">
+        <Label text="Movement Type:" style="-fx-font-weight: 600; -fx-text-fill: -t-text-primary;"/>
+        <HBox spacing="20">
+            <fx:define>
+                <ToggleGroup fx:id="movementTypeGroup"/>
+            </fx:define>
+            <RadioButton fx:id="radioCashOut" text="Withdrawal (Cash Out)" toggleGroup="$movementTypeGroup" selected="true" style="-fx-font-weight: 600;"/>
+            <RadioButton fx:id="radioCashIn" text="Addition (Cash In)" toggleGroup="$movementTypeGroup" style="-fx-font-weight: 600;"/>
+        </HBox>
+    </VBox>
+    
+    <!-- Category & Amount -->
+    <GridPane vgap="12" hgap="12">
+        <columnConstraints>
+            <ColumnConstraints minWidth="120" prefWidth="130"/>
+            <ColumnConstraints hgrow="ALWAYS"/>
+        </columnConstraints>
+        
+        <Label text="Category / Purpose:" GridPane.rowIndex="0" GridPane.columnIndex="0" style="-fx-font-weight: 600;"/>
+        <ComboBox fx:id="categoryCombo" maxWidth="Infinity" GridPane.rowIndex="0" GridPane.columnIndex="1" styleClass="input-field"/>
+        
+        <Label text="Amount (Rs):" GridPane.rowIndex="1" GridPane.columnIndex="0" style="-fx-font-weight: 600;"/>
+        <VBox spacing="6" GridPane.rowIndex="1" GridPane.columnIndex="1">
+            <TextField fx:id="amountField" promptText="0.00" styleClass="input-field" style="-fx-font-size: 16px; -fx-font-weight: 800;"/>
+            <!-- Quick Chips -->
+            <HBox spacing="8">
+                <Button text="+ ₹500" onAction="#handleQuick500" styleClass="btn, btn-outline" style="-fx-font-size: 11px; -fx-padding: 3 8;"/>
+                <Button text="+ ₹1,000" onAction="#handleQuick1000" styleClass="btn, btn-outline" style="-fx-font-size: 11px; -fx-padding: 3 8;"/>
+                <Button text="+ ₹2,000" onAction="#handleQuick2000" styleClass="btn, btn-outline" style="-fx-font-size: 11px; -fx-padding: 3 8;"/>
+                <Button text="+ ₹5,000" onAction="#handleQuick5000" styleClass="btn, btn-outline" style="-fx-font-size: 11px; -fx-padding: 3 8;"/>
+            </HBox>
+        </VBox>
+        
+        <Label text="Paid To / Recipient:" GridPane.rowIndex="2" GridPane.columnIndex="0" style="-fx-font-weight: 600;"/>
+        <TextField fx:id="recipientField" promptText="e.g. Bank CDM, Owner Name, Tea Vendor, Swiggy" GridPane.rowIndex="2" GridPane.columnIndex="1" styleClass="input-field"/>
+        
+        <Label text="Reason / Remarks:" GridPane.rowIndex="3" GridPane.columnIndex="0" style="-fx-font-weight: 600;"/>
+        <TextArea fx:id="reasonArea" promptText="Optional narration or voucher reference" prefRowCount="2" GridPane.rowIndex="3" GridPane.columnIndex="1" styleClass="input-field"/>
+    </GridPane>
+    
+    <Separator/>
+    
+    <!-- Action Buttons -->
+    <HBox alignment="CENTER_RIGHT" spacing="12">
+        <Button text="Cancel" onAction="#handleCancel" styleClass="btn, btn-outline"/>
+        <Button fx:id="btnSubmit" text="Confirm &amp; Record" onAction="#handleSubmit" styleClass="btn, btn-primary" style="-fx-font-weight: 800;"/>
+    </HBox>
+</VBox>

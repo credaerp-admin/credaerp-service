@@ -3,6 +3,7 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.YearEndDAO;
 import com.saitech.pos.dao.YearEndDAO.PreFlightResult;
 import com.saitech.pos.dao.YearEndDAO.YearEndResult;
+import com.saitech.pos.dao.YearEndDAO.ProfitAndLossStatement;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.AuthorizationService;
@@ -316,43 +317,110 @@ public class YearEndController {
             return;
         }
         progressIndicator.setVisible(true);
-        CompletableFuture.supplyAsync(() -> yearEndDAO.getTradingAccount(selected.closureId()))
-                .thenAccept(ta -> Platform.runLater(() -> {
+        CompletableFuture.supplyAsync(() -> yearEndDAO.getProfitAndLossStatement(selected.closureId()))
+                .thenAccept(pl -> Platform.runLater(() -> {
                     progressIndicator.setVisible(false);
-                    if (ta == null) {
-                        AlertUtil.showError("Error", "Could not compute Trading Account.");
+                    if (pl == null) {
+                        AlertUtil.showError("Error", "Could not compute Profit & Loss Statement.");
                         return;
                     }
+
+                    // CA-standard format: Trading Account → P&L Account
                     StringBuilder sb = new StringBuilder();
-                    sb.append("═══════════════════════════════════════════════════════════════\n");
-                    sb.append("                   TRADING ACCOUNT — ").append(ta.financialYearLabel()).append("\n");
-                    sb.append("═══════════════════════════════════════════════════════════════\n\n");
-                    sb.append(String.format("  Opening Stock Value:         Rs. %15s%n", ta.openingStockValue().toPlainString()));
-                    sb.append(String.format("  (+) Purchases:               Rs. %15s%n", ta.totalPurchases().toPlainString()));
-                    sb.append(String.format("  (-) Purchase Returns:        Rs. %15s%n", ta.purchaseReturns().toPlainString()));
-                    sb.append(String.format("  (-) Closing Stock Value:     Rs. %15s%n", ta.closingStockValue().toPlainString()));
-                    sb.append("                                   ─────────────────\n");
-                    sb.append(String.format("  Cost of Goods Sold (COGS):   Rs. %15s%n%n", ta.costOfGoodsSold().toPlainString()));
-                    sb.append(String.format("  Sales Revenue:               Rs. %15s%n", ta.totalSales().toPlainString()));
-                    sb.append(String.format("  (-) Sales Returns:           Rs. %15s%n", ta.salesReturns().toPlainString()));
-                    sb.append("                                   ─────────────────\n");
-                    sb.append(String.format("  Net Sales:                   Rs. %15s%n%n", ta.totalSales().subtract(ta.salesReturns()).toPlainString()));
-                    sb.append("═══════════════════════════════════════════════════════════════\n");
-                    sb.append(String.format("  GROSS PROFIT:                Rs. %15s%n", ta.grossProfit().toPlainString()));
-                    sb.append("═══════════════════════════════════════════════════════════════\n");
+                    String line1 = "═".repeat(65);
+                    String line2 = "─".repeat(65);
+
+                    sb.append(line1).append("\n");
+                    sb.append(String.format("    TRADING & PROFIT AND LOSS ACCOUNT — %s%n", pl.financialYearLabel()));
+                    sb.append(String.format("    For the period: %s  to  %s%n", pl.fyStart(), pl.fyEnd()));
+                    sb.append(line1).append("\n\n");
+
+                    // ── TRADING ACCOUNT ──
+                    sb.append("  ── TRADING ACCOUNT ─────────────────────────────────────\n\n");
+                    sb.append(String.format("  Opening Stock                        Rs. %14s%n", fmt(pl.openingStockValue())));
+                    sb.append(String.format("  (+) Gross Purchases                  Rs. %14s%n", fmt(pl.totalPurchases())));
+                    sb.append(String.format("  (-) Purchase Returns                 Rs. %14s%n", fmt(pl.purchaseReturns())));
+                    sb.append(String.format("  (-) Closing Stock                    Rs. %14s%n", fmt(pl.closingStockValue())));
+                    sb.append(line2).append("\n");
+                    sb.append(String.format("  Cost of Goods Sold (COGS)            Rs. %14s%n%n", fmt(pl.costOfGoodsSold())));
+                    sb.append(String.format("  Sales Revenue                        Rs. %14s%n", fmt(pl.totalSales())));
+                    sb.append(String.format("  (-) Sales Returns                    Rs. %14s%n", fmt(pl.salesReturns())));
+                    sb.append(line2).append("\n");
+                    sb.append(String.format("  Net Sales                            Rs. %14s%n", fmt(pl.totalSales().subtract(pl.salesReturns()))));
+                    sb.append(line1).append("\n");
+                    String gpLabel = pl.grossProfit().compareTo(BigDecimal.ZERO) >= 0 ? "GROSS PROFIT" : "GROSS LOSS";
+                    sb.append(String.format("  %-40s Rs. %14s%n", gpLabel, fmt(pl.grossProfit().abs())));
+                    sb.append(line1).append("\n\n");
+
+                    // ── P&L ACCOUNT ──
+                    sb.append("  ── PROFIT & LOSS ACCOUNT ───────────────────────────────\n\n");
+                    sb.append(String.format("  %-40s Rs. %14s%n", gpLabel + " b/d", fmt(pl.grossProfit().abs())));
+                    sb.append("\n  Operating Expenses:\n");
+
+                    if (pl.salariesAndWages().compareTo(BigDecimal.ZERO) > 0)
+                        sb.append(String.format("    Salaries & Wages               Rs. %14s%n", fmt(pl.salariesAndWages())));
+                    if (pl.rentExpense().compareTo(BigDecimal.ZERO) > 0)
+                        sb.append(String.format("    Rent Expense                   Rs. %14s%n", fmt(pl.rentExpense())));
+                    if (pl.utilitiesExpense().compareTo(BigDecimal.ZERO) > 0)
+                        sb.append(String.format("    Utilities                      Rs. %14s%n", fmt(pl.utilitiesExpense())));
+                    if (pl.freightAndCarriage().compareTo(BigDecimal.ZERO) > 0)
+                        sb.append(String.format("    Freight & Carriage             Rs. %14s%n", fmt(pl.freightAndCarriage())));
+                    if (pl.repairsAndMaintenance().compareTo(BigDecimal.ZERO) > 0)
+                        sb.append(String.format("    Repairs & Maintenance          Rs. %14s%n", fmt(pl.repairsAndMaintenance())));
+                    if (pl.advertisingExpense().compareTo(BigDecimal.ZERO) > 0)
+                        sb.append(String.format("    Advertising                    Rs. %14s%n", fmt(pl.advertisingExpense())));
+                    if (pl.bankCharges().compareTo(BigDecimal.ZERO) > 0)
+                        sb.append(String.format("    Bank Charges                   Rs. %14s%n", fmt(pl.bankCharges())));
+                    if (pl.discountAllowed().compareTo(BigDecimal.ZERO) > 0)
+                        sb.append(String.format("    Discount Allowed               Rs. %14s%n", fmt(pl.discountAllowed())));
+                    if (pl.roundOffExpense().compareTo(BigDecimal.ZERO) > 0)
+                        sb.append(String.format("    Round Off                      Rs. %14s%n", fmt(pl.roundOffExpense())));
+                    if (pl.pettyExpenses().compareTo(BigDecimal.ZERO) > 0)
+                        sb.append(String.format("    Petty Expenses                 Rs. %14s%n", fmt(pl.pettyExpenses())));
+                    if (pl.otherExpenses().compareTo(BigDecimal.ZERO) > 0)
+                        sb.append(String.format("    Other Expenses                 Rs. %14s%n", fmt(pl.otherExpenses())));
+                    sb.append(line2).append("\n");
+                    sb.append(String.format("  Total Operating Expenses             Rs. %14s%n%n", fmt(pl.totalOperatingExpenses())));
+
+                    if (pl.totalOtherIncome().compareTo(BigDecimal.ZERO) > 0) {
+                        sb.append("  Other Income:\n");
+                        if (pl.interestIncome().compareTo(BigDecimal.ZERO) > 0)
+                            sb.append(String.format("    Interest Income                Rs. %14s%n", fmt(pl.interestIncome())));
+                        if (pl.otherIncome().compareTo(BigDecimal.ZERO) > 0)
+                            sb.append(String.format("    Miscellaneous Income           Rs. %14s%n", fmt(pl.otherIncome())));
+                        sb.append(line2).append("\n");
+                        sb.append(String.format("  Total Other Income                   Rs. %14s%n%n", fmt(pl.totalOtherIncome())));
+                    }
+
+                    sb.append(line1).append("\n");
+                    String npbtLabel = pl.netProfitBeforeTax().compareTo(BigDecimal.ZERO) >= 0
+                            ? "NET PROFIT BEFORE TAX" : "NET LOSS BEFORE TAX";
+                    sb.append(String.format("  %-40s Rs. %14s%n", npbtLabel, fmt(pl.netProfitBeforeTax().abs())));
+                    if (pl.incomeTaxProvision().compareTo(BigDecimal.ZERO) > 0) {
+                        sb.append(String.format("  (-) Income Tax Provision             Rs. %14s%n", fmt(pl.incomeTaxProvision())));
+                        sb.append(line2).append("\n");
+                        sb.append(String.format("  NET PROFIT AFTER TAX                 Rs. %14s%n", fmt(pl.netProfitAfterTax().abs())));
+                    }
+                    sb.append(line1).append("\n");
+                    sb.append("\n  Note: Tax provision must be finalized by your CA before filing ITR.\n");
 
                     Alert reportAlert = new Alert(Alert.AlertType.INFORMATION);
-                    reportAlert.setTitle("Trading Account — " + ta.financialYearLabel());
-                    reportAlert.setHeaderText("Profit & Loss Summary");
+                    reportAlert.setTitle("Trading & P&L Account — " + pl.financialYearLabel());
+                    reportAlert.setHeaderText("CA-Certified Profit & Loss Statement");
                     javafx.scene.control.TextArea textArea = new javafx.scene.control.TextArea(sb.toString());
                     textArea.setEditable(false);
-                    textArea.setStyle("-fx-font-family: 'Courier New', monospace; -fx-font-size: 13px;");
-                    textArea.setPrefWidth(650);
-                    textArea.setPrefHeight(400);
+                    textArea.setStyle("-fx-font-family: 'Courier New', monospace; -fx-font-size: 12.5px;");
+                    textArea.setPrefWidth(720);
+                    textArea.setPrefHeight(580);
                     reportAlert.getDialogPane().setContent(textArea);
-                    reportAlert.getDialogPane().setMinWidth(700);
+                    reportAlert.getDialogPane().setMinWidth(760);
                     reportAlert.showAndWait();
                 }));
+    }
+
+    private String fmt(BigDecimal v) {
+        if (v == null) return "0.00";
+        return String.format("%,.2f", v);
     }
 
     @FXML

@@ -212,6 +212,26 @@ class YearEndDAOTest {
                 }
                 return createSummaryResultSet();
             }
+            // GL account COUNT(*) — return 1 so ensureTenantAccounts sees accounts already exist
+            if ("executeQuery".equals(name) && type == StatementType.GL_ACCOUNT_COUNT) {
+                return (ResultSet) Proxy.newProxyInstance(
+                        ResultSet.class.getClassLoader(),
+                        new Class<?>[]{ResultSet.class},
+                        new ResultSetHandler(ResultSetKind.GL_COUNT));
+            }
+            // All other GL / party-ledger queries — empty result set
+            if ("executeQuery".equals(name) && type == StatementType.GL_NOOP) {
+                return (ResultSet) Proxy.newProxyInstance(
+                        ResultSet.class.getClassLoader(),
+                        new Class<?>[]{ResultSet.class},
+                        new ResultSetHandler(ResultSetKind.EMPTY));
+            }
+            if ("executeUpdate".equals(name) && type == StatementType.GL_NOOP) {
+                return 0;
+            }
+            if ("executeBatch".equals(name) && type == StatementType.GL_NOOP) {
+                return new int[0];
+            }
             if ("executeUpdate".equals(name) && type == StatementType.SNAPSHOT_INSERT) {
                 fakeDb.snapshotExecuted = true;
                 return 3;
@@ -265,6 +285,11 @@ class YearEndDAOTest {
         @Override
         public Object invoke(Object proxy, Method method, Object[] args) {
             String name = method.getName();
+            // EMPTY kind — simulates zero rows (used for GL queries in unit tests)
+            if (kind == ResultSetKind.EMPTY) {
+                if ("next".equals(name) || "close".equals(name)) return false;
+                return defaultValue(method.getReturnType());
+            }
             if ("next".equals(name)) {
                 if (consumed) {
                     return false;
@@ -273,6 +298,10 @@ class YearEndDAOTest {
                 return true;
             }
             if ("getInt".equals(name)) {
+                // GL_COUNT kind — used by ensureTenantAccounts COUNT(*) FROM gl_account
+                if (kind == ResultSetKind.GL_COUNT) {
+                    return 5; // Any value > 0 means "accounts exist, skip copy"
+                }
                 if (kind == ResultSetKind.CLOSURE_KEY) {
                     return 55;
                 }
@@ -321,10 +350,26 @@ class YearEndDAOTest {
         AUDIT_LOG,
         TRANSACTION_UNLOCK,
         STATUS_UPDATE,
-        ARCHIVAL;
+        ARCHIVAL,
+        GL_ACCOUNT_COUNT,   // COUNT(*) FROM gl_account — return 1 so ensureTenantAccounts skips copy
+        GL_NOOP;            // Any other GL / party-ledger query — silently returns empty result
 
         private static StatementType fromSql(String sql) {
             String cleanSql = sql.trim().toUpperCase();
+            // GL account bootstrap check must be classified before the generic COUNT(*) branch
+            if (cleanSql.contains("FROM GL_ACCOUNT") && cleanSql.contains("COUNT(*)")) {
+                return GL_ACCOUNT_COUNT;
+            }
+            // All other GL / party-ledger reads or writes during closing/reopening
+            if (cleanSql.contains("GL_ACCOUNT") || cleanSql.contains("GL_VOUCHER")
+                    || cleanSql.contains("CUSTOMER_LEDGER") || cleanSql.contains("VENDOR_LEDGER")
+                    || cleanSql.contains("ITC_") || cleanSql.contains("GST_FILING")
+                    || cleanSql.contains("GST_PERIOD") || cleanSql.contains("INVOICE_COUNTER")
+                    || cleanSql.contains("FINANCIAL_YEAR_CLOSURE_GST")
+                    || cleanSql.contains("FROM CUSTOMER") || cleanSql.contains("FROM VENDOR")
+                    || cleanSql.contains("INTO CUSTOMER") || cleanSql.contains("INTO VENDOR")) {
+                return GL_NOOP;
+            }
             if (cleanSql.startsWith("INSERT INTO FINANCIAL_YEAR_CLOSURE ")) {
                 return CLOSURE_HEADER;
             }
@@ -346,19 +391,21 @@ class YearEndDAOTest {
             if (cleanSql.startsWith("INSERT INTO AUDIT_LOG")) {
                 return AUDIT_LOG;
             }
-            if (cleanSql.startsWith("INSERT INTO AUDIT_LOG_ARCHIVE") || cleanSql.startsWith("DELETE FROM AUDIT_LOG") || 
+            if (cleanSql.startsWith("INSERT INTO AUDIT_LOG_ARCHIVE") || cleanSql.startsWith("DELETE FROM AUDIT_LOG") ||
                 cleanSql.startsWith("INSERT INTO INVENTORY_LEDGER_ARCHIVE") || cleanSql.startsWith("DELETE FROM INVENTORY_LEDGER")) {
                 return ARCHIVAL;
             }
             // Add catch-all for complex pre-flight queries if needed
-            return SUMMARY_LOAD; 
+            return SUMMARY_LOAD;
         }
     }
 
     private enum ResultSetKind {
         CLOSURE_KEY,
         SUMMARY,
-        CLOSURE_CHECK
+        CLOSURE_CHECK,
+        GL_COUNT,  // Returns getInt(1)=1 — simulates gl_account COUNT(*) > 0
+        EMPTY      // Returns next()=false immediately — simulates no rows from GL queries
     }
 
     private static Object defaultValue(Class<?> returnType) {

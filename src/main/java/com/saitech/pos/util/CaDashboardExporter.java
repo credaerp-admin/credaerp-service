@@ -1,5 +1,7 @@
 package com.saitech.pos.util;
 
+import com.saitech.pos.dao.GlAccountDAO;
+import com.saitech.pos.dao.YearEndDAO;
 import com.saitech.pos.dto.DashboardSummary;
 import javafx.stage.FileChooser;
 import javafx.stage.Window;
@@ -48,29 +50,33 @@ public final class CaDashboardExporter {
     }
 
     /**
-     * Exports dashboard data to a ZIP file containing multiple CSVs.
+     * Exports dashboard data to a ZIP (backward-compatible — no P&L or Trial Balance).
      */
-    public static void exportToZip(File target, String monthYear, 
+    public static void exportToZip(File target, String monthYear,
                                    DashboardSummary summary,
                                    List<Map<String, Object>> gstSummaryData) throws IOException {
+        exportToZip(target, monthYear, summary, gstSummaryData, null, null);
+    }
+
+    /**
+     * Full CA Pack export — GST Summary, KPIs, Tax Breakdown, P&L Statement, Trial Balance.
+     * Pass null for pnl or trialBalance to omit those files from the ZIP.
+     */
+    public static void exportToZip(File target, String monthYear,
+                                   DashboardSummary summary,
+                                   List<Map<String, Object>> gstSummaryData,
+                                   YearEndDAO.ProfitAndLossStatement pnl,
+                                   List<GlAccountDAO.TrialBalanceLine> trialBalance) throws IOException {
         try (FileOutputStream fos = new FileOutputStream(target);
              ZipOutputStream zos = new ZipOutputStream(fos, StandardCharsets.UTF_8)) {
-            
-            // Write manifest
-            String manifest = generateManifest(monthYear, summary);
-            writeTextEntry(zos, "manifest.txt", manifest);
-            
-            // Write KPI summary
-            String kpiCsv = generateKpiCsv(summary);
-            writeCsvEntry(zos, "KPI_Summary.csv", kpiCsv);
-            
-            // Write GST summary table
-            String gstCsv = generateGstSummaryCsv(gstSummaryData);
-            writeCsvEntry(zos, "GST_Summary.csv", gstCsv);
-            
-            // Write tax breakdown
-            String taxCsv = generateTaxBreakdownCsv(summary);
-            writeCsvEntry(zos, "Tax_Breakdown.csv", taxCsv);
+
+            writeTextEntry(zos, "manifest.txt", generateManifest(monthYear, summary, pnl != null, trialBalance != null));
+            writeCsvEntry(zos, "KPI_Summary.csv", generateKpiCsv(summary));
+            writeCsvEntry(zos, "GST_Summary.csv", generateGstSummaryCsv(gstSummaryData));
+            writeCsvEntry(zos, "Tax_Breakdown.csv", generateTaxBreakdownCsv(summary));
+            if (pnl != null) writeCsvEntry(zos, "PnL_Statement.csv", generatePnlCsv(pnl));
+            if (trialBalance != null && !trialBalance.isEmpty())
+                writeCsvEntry(zos, "Trial_Balance.csv", generateTrialBalanceCsv(trialBalance));
         }
     }
 
@@ -139,22 +145,89 @@ public final class CaDashboardExporter {
         return json.toString();
     }
 
-    private static String generateManifest(String monthYear, DashboardSummary summary) {
-        return "CA DASHBOARD EXPORT REPORT\n" +
-               "=========================\n" +
-               "Export Date: " + LocalDate.now() + "\n" +
-               "Period: " + monthYear + "\n" +
-               "\n" +
-               "Contents:\n" +
-               "- KPI_Summary.csv: Key Performance Indicators\n" +
-               "- GST_Summary.csv: GST summary by rate\n" +
-               "- Tax_Breakdown.csv: Detailed tax calculations\n" +
-               "\n" +
-               "IMPORTANT NOTES:\n" +
-               "- All amounts are in Indian Rupees (₹)\n" +
-               "- This report is for reference only\n" +
-               "- Official GST returns should be filed through GSTR portal\n" +
-               "- Report Date: " + LocalDate.now() + " at " + java.time.LocalTime.now().withNano(0) + "\n";
+    private static String generateManifest(String monthYear, DashboardSummary summary,
+                                           boolean hasPnl, boolean hasTrialBalance) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("CA DASHBOARD EXPORT REPORT\n=========================\n");
+        sb.append("Export Date : ").append(LocalDate.now()).append("\n");
+        sb.append("Period      : ").append(monthYear).append("\n\n");
+        sb.append("Contents:\n");
+        sb.append("  manifest.txt     — this file\n");
+        sb.append("  KPI_Summary.csv  — Key GST performance indicators\n");
+        sb.append("  GST_Summary.csv  — Rate-wise GST summary\n");
+        sb.append("  Tax_Breakdown.csv— Intrastate vs. Interstate split\n");
+        if (hasPnl)         sb.append("  PnL_Statement.csv — Profit & Loss Statement\n");
+        if (hasTrialBalance) sb.append("  Trial_Balance.csv — Trial Balance (non-zero accounts)\n");
+        sb.append("\nIMPORTANT NOTES:\n");
+        sb.append("  - All amounts are in Indian Rupees (INR)\n");
+        sb.append("  - P&L marked '(Estimated)' is a working estimate for an open FY\n");
+        sb.append("  - Official GST returns must be filed through the GST portal\n");
+        sb.append("  - Generated at: ").append(java.time.LocalDateTime.now().withNano(0)).append("\n");
+        return sb.toString();
+    }
+
+    private static String generatePnlCsv(YearEndDAO.ProfitAndLossStatement pl) {
+        StringBuilder csv = new StringBuilder();
+        csv.append("\"PROFIT & LOSS STATEMENT\",\"").append(pl.financialYearLabel()).append("\"\n\n");
+        csv.append("\"TRADING ACCOUNT\"\n");
+        csv.append("\"Item\",\"Amount (INR)\"\n");
+        csv.append("\"Opening Stock\",\"").append(formatAmount(pl.openingStockValue())).append("\"\n");
+        csv.append("\"Net Purchases\",\"").append(formatAmount(pl.totalPurchases().subtract(pl.purchaseReturns()))).append("\"\n");
+        csv.append("\"Less: Closing Stock\",\"").append(formatAmount(pl.closingStockValue())).append("\"\n");
+        csv.append("\"Cost of Goods Sold\",\"").append(formatAmount(pl.costOfGoodsSold())).append("\"\n");
+        csv.append("\"Net Sales\",\"").append(formatAmount(pl.totalSales().subtract(pl.salesReturns()))).append("\"\n");
+        csv.append("\"GROSS PROFIT\",\"").append(formatAmount(pl.grossProfit())).append("\"\n\n");
+        csv.append("\"P&L ACCOUNT\"\n");
+        csv.append("\"Gross Profit b/d\",\"").append(formatAmount(pl.grossProfit())).append("\"\n");
+        csv.append("\"Salaries & Wages\",\"").append(formatAmount(pl.salariesAndWages())).append("\"\n");
+        csv.append("\"Rent\",\"").append(formatAmount(pl.rentExpense())).append("\"\n");
+        csv.append("\"Utilities\",\"").append(formatAmount(pl.utilitiesExpense())).append("\"\n");
+        csv.append("\"Freight & Carriage\",\"").append(formatAmount(pl.freightAndCarriage())).append("\"\n");
+        csv.append("\"Repairs & Maintenance\",\"").append(formatAmount(pl.repairsAndMaintenance())).append("\"\n");
+        csv.append("\"Advertising\",\"").append(formatAmount(pl.advertisingExpense())).append("\"\n");
+        csv.append("\"Bank Charges\",\"").append(formatAmount(pl.bankCharges())).append("\"\n");
+        csv.append("\"Discount Allowed\",\"").append(formatAmount(pl.discountAllowed())).append("\"\n");
+        csv.append("\"Round-off\",\"").append(formatAmount(pl.roundOffExpense())).append("\"\n");
+        csv.append("\"Petty Expenses\",\"").append(formatAmount(pl.pettyExpenses())).append("\"\n");
+        csv.append("\"Other Expenses\",\"").append(formatAmount(pl.otherExpenses())).append("\"\n");
+        csv.append("\"Total Operating Expenses\",\"").append(formatAmount(pl.totalOperatingExpenses())).append("\"\n");
+        csv.append("\"Interest Income\",\"").append(formatAmount(pl.interestIncome())).append("\"\n");
+        csv.append("\"Other Income\",\"").append(formatAmount(pl.otherIncome())).append("\"\n");
+        csv.append("\"NET PROFIT BEFORE TAX\",\"").append(formatAmount(pl.netProfitBeforeTax())).append("\"\n");
+        csv.append("\"Income Tax Provision (to be provided by CA)\",\"0.00\"\n");
+        return csv.toString();
+    }
+
+    private static String generateTrialBalanceCsv(List<GlAccountDAO.TrialBalanceLine> lines) {
+        StringBuilder csv = new StringBuilder();
+        csv.append("\"Type\",\"Code\",\"Account Name\",\"Opening Dr\",\"Opening Cr\",");
+        csv.append("\"Period Debits\",\"Period Credits\",\"Closing Dr\",\"Closing Cr\"\n");
+        for (GlAccountDAO.TrialBalanceLine l : lines) {
+            csv.append("\"").append(l.accountType()).append("\",");
+            csv.append("\"").append(l.accountCode()).append("\",");
+            csv.append("\"").append(l.accountName().replace("\"", "\"\"")).append("\",");
+            csv.append("\"").append(formatAmount(l.openingDebit())).append("\",");
+            csv.append("\"").append(formatAmount(l.openingCredit())).append("\",");
+            csv.append("\"").append(formatAmount(l.periodDebits())).append("\",");
+            csv.append("\"").append(formatAmount(l.periodCredits())).append("\",");
+            csv.append("\"").append(formatAmount(l.closingDebit())).append("\",");
+            csv.append("\"").append(formatAmount(l.closingCredit())).append("\"\n");
+        }
+        // Totals row
+        BigDecimal totObDr  = lines.stream().map(GlAccountDAO.TrialBalanceLine::openingDebit).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totObCr  = lines.stream().map(GlAccountDAO.TrialBalanceLine::openingCredit).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totPDr   = lines.stream().map(GlAccountDAO.TrialBalanceLine::periodDebits).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totPCr   = lines.stream().map(GlAccountDAO.TrialBalanceLine::periodCredits).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totClDr  = lines.stream().map(GlAccountDAO.TrialBalanceLine::closingDebit).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totClCr  = lines.stream().map(GlAccountDAO.TrialBalanceLine::closingCredit).reduce(BigDecimal.ZERO, BigDecimal::add);
+        csv.append("\"TOTAL\",\"\",\"\",");
+        csv.append("\"").append(formatAmount(totObDr)).append("\",");
+        csv.append("\"").append(formatAmount(totObCr)).append("\",");
+        csv.append("\"").append(formatAmount(totPDr)).append("\",");
+        csv.append("\"").append(formatAmount(totPCr)).append("\",");
+        csv.append("\"").append(formatAmount(totClDr)).append("\",");
+        csv.append("\"").append(formatAmount(totClCr)).append("\"\n");
+        return csv.toString();
     }
 
     private static String generateKpiCsv(DashboardSummary summary) {

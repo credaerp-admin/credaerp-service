@@ -123,7 +123,7 @@ public class OwnerReportSnapshotService {
             }
         }
 
-        // 4. Procurement & Vendor Payments
+        // 4. Procurement & Inward Bills
         int poCount = 0;
         BigDecimal poAmt = BigDecimal.ZERO;
         String poSql = "SELECT COUNT(*), COALESCE(SUM(total_amount),0) FROM purchase_invoice "
@@ -148,6 +148,81 @@ public class OwnerReportSnapshotService {
                     vendorPayments = rs.getBigDecimal(1);
                 }
             }
+        }
+
+        // 4b. Purchase Orders (PO) Placed in Period
+        int poOrdersPlacedCount = 0;
+        int poItemsCount = 0;
+        int poTotalUnits = 0;
+        int poVendorsCount = 0;
+        String poPlacedSql = "SELECT COUNT(DISTINCT order_ref), COUNT(*), COALESCE(SUM(requested_qty), 0), COUNT(DISTINCT vendor_id) "
+                + "FROM shortage "
+                + "WHERE tenant_id=? AND ordered_at BETWEEN ? AND ?";
+        try (PreparedStatement p = c.prepareStatement(poPlacedSql)) {
+            p.setInt(1, t); p.setTimestamp(2, start); p.setTimestamp(3, end);
+            try (ResultSet rs = p.executeQuery()) {
+                if (rs.next()) {
+                    poOrdersPlacedCount = rs.getInt(1);
+                    poItemsCount = rs.getInt(2);
+                    poTotalUnits = rs.getInt(3);
+                    poVendorsCount = rs.getInt(4);
+                }
+            }
+        } catch (SQLException e) {
+            log.warn("Could not query placed purchase orders: {}", e.getMessage());
+        }
+
+        // 4c. Shortage Book Metrics
+        int newShortagesLoggedCount = 0;
+        String newShortageSql = "SELECT COUNT(*) FROM shortage WHERE tenant_id=? AND created_at BETWEEN ? AND ?";
+        try (PreparedStatement p = c.prepareStatement(newShortageSql)) {
+            p.setInt(1, t); p.setTimestamp(2, start); p.setTimestamp(3, end);
+            try (ResultSet rs = p.executeQuery()) {
+                if (rs.next()) newShortagesLoggedCount = rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            log.warn("Could not query new shortages logged: {}", e.getMessage());
+        }
+
+        int pendingShortagesCount = 0;
+        String pendingShortageSql = "SELECT COUNT(*) FROM shortage WHERE tenant_id=? AND status='Pending'";
+        try (PreparedStatement p = c.prepareStatement(pendingShortageSql)) {
+            p.setInt(1, t);
+            try (ResultSet rs = p.executeQuery()) {
+                if (rs.next()) pendingShortagesCount = rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            log.warn("Could not query pending shortages: {}", e.getMessage());
+        }
+
+        int fulfilledShortagesCount = 0;
+        String fulfilledShortageSql = "SELECT COUNT(*) FROM shortage WHERE tenant_id=? AND fulfilled_at BETWEEN ? AND ?";
+        try (PreparedStatement p = c.prepareStatement(fulfilledShortageSql)) {
+            p.setInt(1, t); p.setTimestamp(2, start); p.setTimestamp(3, end);
+            try (ResultSet rs = p.executeQuery()) {
+                if (rs.next()) fulfilledShortagesCount = rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            log.warn("Could not query fulfilled shortages: {}", e.getMessage());
+        }
+
+        // 4d. Advance Orders / Customer Pre-Orders
+        int advanceOrdersCount = 0;
+        int advanceOrdersAwaitingProcurement = 0;
+        String advOrderSql = "SELECT COUNT(*), "
+                + "COUNT(CASE WHEN status IN ('PROCUREMENT_NEEDED', 'AWAITING_PROCUREMENT') THEN 1 END) "
+                + "FROM advance_order "
+                + "WHERE tenant_id=? AND created_at BETWEEN ? AND ?";
+        try (PreparedStatement p = c.prepareStatement(advOrderSql)) {
+            p.setInt(1, t); p.setTimestamp(2, start); p.setTimestamp(3, end);
+            try (ResultSet rs = p.executeQuery()) {
+                if (rs.next()) {
+                    advanceOrdersCount = rs.getInt(1);
+                    advanceOrdersAwaitingProcurement = rs.getInt(2);
+                }
+            }
+        } catch (SQLException e) {
+            log.debug("Advance orders query note: {}", e.getMessage());
         }
 
         // 5. Payment Tender Breakdown
@@ -211,6 +286,8 @@ public class OwnerReportSnapshotService {
         boolean hasDrawerData = false;
         BigDecimal openingBal = BigDecimal.ZERO;
         BigDecimal systemCash = BigDecimal.ZERO;
+        BigDecimal cashWithdrawn = BigDecimal.ZERO;
+        BigDecimal cashIn = BigDecimal.ZERO;
         BigDecimal countedCash = BigDecimal.ZERO;
         BigDecimal shortExcess = BigDecimal.ZERO;
         String drawerNotes = "";
@@ -218,7 +295,8 @@ public class OwnerReportSnapshotService {
 
         if (job.closureId() != null && job.closureId() > 0) {
             String dcSql = "SELECT dc.opening_balance, dc.system_cash, dc.actual_cash_counted, "
-                    + "dc.cash_short_excess, dc.notes, u.full_name "
+                    + "dc.cash_short_excess, dc.notes, u.full_name, "
+                    + "COALESCE(dc.cash_withdrawn, 0) as cash_withdrawn, COALESCE(dc.cash_in, 0) as cash_in "
                     + "FROM day_closure dc "
                     + "LEFT JOIN app_user u ON u.id = dc.closed_by "
                     + "WHERE dc.id=? AND dc.tenant_id=?";
@@ -229,6 +307,8 @@ public class OwnerReportSnapshotService {
                         hasDrawerData = true;
                         openingBal = rs.getBigDecimal("opening_balance");
                         systemCash = rs.getBigDecimal("system_cash");
+                        cashWithdrawn = rs.getBigDecimal("cash_withdrawn");
+                        cashIn = rs.getBigDecimal("cash_in");
                         countedCash = rs.getBigDecimal("actual_cash_counted");
                         shortExcess = rs.getBigDecimal("cash_short_excess");
                         drawerNotes = rs.getString("notes");
@@ -238,7 +318,8 @@ public class OwnerReportSnapshotService {
             }
         } else {
             // Check if open shift exists
-            String dcSql = "SELECT dc.opening_balance, dc.system_cash, dc.notes, u.full_name "
+            String dcSql = "SELECT dc.opening_balance, dc.system_cash, dc.notes, u.full_name, "
+                    + "COALESCE(dc.cash_withdrawn, 0) as cash_withdrawn, COALESCE(dc.cash_in, 0) as cash_in "
                     + "FROM day_closure dc "
                     + "LEFT JOIN app_user u ON u.id = dc.closed_by "
                     + "WHERE dc.tenant_id=? AND dc.closure_date=? AND dc.status='OPEN' LIMIT 1";
@@ -249,10 +330,29 @@ public class OwnerReportSnapshotService {
                         hasDrawerData = true;
                         openingBal = rs.getBigDecimal("opening_balance");
                         systemCash = rs.getBigDecimal("system_cash");
-                        countedCash = openingBal.add(systemCash);
+                        cashWithdrawn = rs.getBigDecimal("cash_withdrawn");
+                        cashIn = rs.getBigDecimal("cash_in");
+                        countedCash = openingBal.add(systemCash).subtract(cashWithdrawn).add(cashIn);
                         shortExcess = BigDecimal.ZERO;
                         drawerNotes = rs.getString("notes");
                         operatorName = rs.getString("full_name");
+                    }
+                }
+            }
+        }
+
+        // Also check if any cash movements occurred in the period that weren't captured in closed dc
+        if (cashWithdrawn.compareTo(BigDecimal.ZERO) == 0 && cashIn.compareTo(BigDecimal.ZERO) == 0) {
+            String cmSql = "SELECT "
+                    + "COALESCE(SUM(CASE WHEN movement_type = 'CASH_OUT' THEN amount ELSE 0 END), 0) as total_out, "
+                    + "COALESCE(SUM(CASE WHEN movement_type = 'CASH_IN' THEN amount ELSE 0 END), 0) as total_in "
+                    + "FROM cash_movement WHERE tenant_id = ? AND created_at BETWEEN ? AND ?";
+            try (PreparedStatement p = c.prepareStatement(cmSql)) {
+                p.setInt(1, t); p.setTimestamp(2, start); p.setTimestamp(3, end);
+                try (ResultSet rs = p.executeQuery()) {
+                    if (rs.next()) {
+                        cashWithdrawn = rs.getBigDecimal("total_out");
+                        cashIn = rs.getBigDecimal("total_in");
                     }
                 }
             }
@@ -305,6 +405,8 @@ public class OwnerReportSnapshotService {
                 hasDrawerData,
                 openingBal,
                 systemCash,
+                cashWithdrawn,
+                cashIn,
                 countedCash,
                 shortExcess,
                 drawerNotes,
@@ -313,7 +415,16 @@ public class OwnerReportSnapshotService {
                 distinctItemsSold,
                 lowStock,
                 expiringBatches,
-                glErrors
+                glErrors,
+                poOrdersPlacedCount,
+                poItemsCount,
+                poTotalUnits,
+                poVendorsCount,
+                newShortagesLoggedCount,
+                pendingShortagesCount,
+                fulfilledShortagesCount,
+                advanceOrdersCount,
+                advanceOrdersAwaitingProcurement
         );
     }
 

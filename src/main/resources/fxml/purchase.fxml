@@ -137,45 +137,53 @@
                                      </VBox>
                                 </HBox>
                                 
-                                <HBox spacing="10" alignment="BOTTOM_LEFT">
-                                    <VBox spacing="5" minWidth="110" maxWidth="130">
+                                <HBox spacing="8" alignment="BOTTOM_LEFT">
+                                    <VBox spacing="5" minWidth="90" maxWidth="115">
                                         <Label text="MRP" styleClass="pos-kpi-label" />
                                         <TextField fx:id="mrpField" prefHeight="38" style="-fx-background-radius: 8;" />
                                     </VBox>
-                                    <VBox spacing="5" minWidth="100" maxWidth="120">
-                                        <Label text="MRP DISC %" styleClass="pos-kpi-label" />
+                                    <VBox spacing="5" minWidth="95" maxWidth="120">
+                                        <Label text="PTR (ex-GST)" styleClass="pos-kpi-label" style="-fx-text-fill: -color-primary;" />
+                                        <TextField fx:id="ptrField" promptText="0.00" prefHeight="38" style="-fx-background-radius: 8; -fx-font-weight: bold;" />
+                                    </VBox>
+                                    <VBox spacing="5" minWidth="80" maxWidth="100">
+                                        <Label text="TRADE DISC%" styleClass="pos-kpi-label" />
+                                        <TextField fx:id="tradeDiscountField" promptText="0" prefHeight="38" style="-fx-background-radius: 8;" />
+                                    </VBox>
+                                    <VBox spacing="5" minWidth="80" maxWidth="100">
+                                        <Label text="MRP DISC%" styleClass="pos-kpi-label" />
                                         <TextField fx:id="vendorMrpDiscountField" promptText="0" prefHeight="38" style="-fx-background-radius: 8;" />
                                     </VBox>
-                                    <VBox spacing="5" minWidth="130" maxWidth="150">
+                                    <VBox spacing="5" minWidth="120" maxWidth="140">
                                         <Label text="NET RATE (incl. GST)" styleClass="pos-kpi-label" style="-fx-text-fill: -t-success;"/>
                                         <TextField fx:id="netRateField" id="rateField" promptText="0.00" prefHeight="38" style="-fx-background-color: -t-success-light; -fx-background-radius: 8; -fx-padding: 0 10; -fx-font-weight: 700; -fx-font-size: 13px; -fx-text-fill: -t-success; -fx-alignment: CENTER_LEFT;"/>
                                     </VBox>
-                                    <VBox spacing="5" minWidth="80" maxWidth="100">
+                                    <VBox spacing="5" minWidth="65" maxWidth="85">
                                         <Label text="FREE QTY" styleClass="pos-kpi-label" />
                                         <TextField fx:id="freeQtyField" promptText="0" prefHeight="38" style="-fx-background-radius: 8;" />
                                     </VBox>
-                                    <VBox spacing="5" minWidth="70" maxWidth="90">
+                                    <VBox spacing="5" minWidth="55" maxWidth="75">
                                         <Label text="CGST%" styleClass="pos-kpi-label" />
                                         <TextField fx:id="cgstPercentField" promptText="0" prefHeight="38" style="-fx-background-radius: 8;" />
                                     </VBox>
-                                    <VBox spacing="5" minWidth="70" maxWidth="90">
+                                    <VBox spacing="5" minWidth="55" maxWidth="75">
                                         <Label text="SGST%" styleClass="pos-kpi-label" />
                                         <TextField fx:id="sgstPercentField" promptText="0" prefHeight="38" style="-fx-background-radius: 8;" />
                                     </VBox>
-                                    <VBox spacing="5" minWidth="70" maxWidth="90">
+                                    <VBox spacing="5" minWidth="55" maxWidth="75">
                                         <Label text="IGST%" styleClass="pos-kpi-label" />
                                         <TextField fx:id="igstPercentField" promptText="0" prefHeight="38" style="-fx-background-radius: 8;" />
                                     </VBox>
-                                    <VBox spacing="5" minWidth="100" maxWidth="120">
+                                    <VBox spacing="5" minWidth="95" maxWidth="115">
                                         <Label text="ITC ELIGIBILITY" styleClass="pos-kpi-label" />
                                         <ComboBox fx:id="itcEligibilityComboBox" prefHeight="38" maxWidth="Infinity" styleClass="premium-combo" style="-fx-background-radius: 8;" />
                                     </VBox>
                                     <!-- Hidden fields required by controller -->
                                     <ComboBox fx:id="taxModeComboBox" visible="false" managed="false" />
                                     <Region HBox.hgrow="ALWAYS" />
-                                    <Button fx:id="addPurchaseItemBtn" text="➕ ADD TO INVOICE" onAction="#addPurchaseItem" styleClass="action-button, success" prefHeight="38" minWidth="180" style="-fx-font-weight: 900; -fx-font-size: 13px;" />
+                                    <Button fx:id="addPurchaseItemBtn" text="➕ ADD TO INVOICE" onAction="#addPurchaseItem" styleClass="action-button, success" prefHeight="38" minWidth="150" style="-fx-font-weight: 900; -fx-font-size: 13px;" />
                                 </HBox>
-                                <Label text="💡 MRP (incl. GST) → apply MRP Disc % → Net Rate (incl. GST) shown in green = what you pay vendor. Pur. Rate stores the ex-GST base used for GST calculation. Tax % pre-fills from item master." style="-fx-font-size: 10px; -fx-text-fill: -t-text-muted; -fx-font-style: italic;" wrapText="true" />
+                                <Label text="💡 Branded/Ethical: Enter PTR &amp; Trade Disc % → calculates Taxable Rate &amp; Net Rate. Generic/PCD: Enter MRP &amp; MRP Disc %. Or enter Net Rate directly from distributor bill." style="-fx-font-size: 10px; -fx-text-fill: -t-text-muted; -fx-font-style: italic;" wrapText="true" />
                             </VBox>
                         </VBox>
 
@@ -188,8 +196,10 @@
                                 <TableColumn fx:id="qtyCol" text="Qty" prefWidth="50" />
                                 <TableColumn fx:id="looseQtyCol" text="Pack Size" prefWidth="70" />
                                 <TableColumn fx:id="freeQtyCol" text="Free" prefWidth="50" />
-                                <TableColumn fx:id="mrpCol" text="MRP" prefWidth="70" />
-                                <TableColumn fx:id="rateCol" text="Pur. Rate" prefWidth="70" />
+                                <TableColumn fx:id="mrpCol" text="MRP" prefWidth="65" />
+                                <TableColumn fx:id="ptrCol" text="PTR" prefWidth="65" />
+                                <TableColumn fx:id="discountCol" text="Disc%" prefWidth="50" />
+                                <TableColumn fx:id="rateCol" text="Pur. Rate" prefWidth="65" />
                                 <TableColumn fx:id="cgstCol" text="CGST" prefWidth="50" />
                                 <TableColumn fx:id="sgstCol" text="SGST" prefWidth="50" />
                                 <TableColumn fx:id="igstCol" text="IGST" prefWidth="50" />

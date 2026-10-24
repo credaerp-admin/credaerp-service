@@ -80,6 +80,8 @@ public final class OwnerReportPdfExporter {
             boolean hasDrawerData,
             BigDecimal openingBalance,
             BigDecimal systemCash,
+            BigDecimal cashWithdrawn,
+            BigDecimal cashIn,
             BigDecimal countedCash,
             BigDecimal cashShortExcess,
             String drawerNotes,
@@ -90,8 +92,41 @@ public final class OwnerReportPdfExporter {
             // Operational Alerts
             int lowStockCount,
             int expiringBatchesCount,
-            int unresolvedGlErrors
-    ) {}
+            int unresolvedGlErrors,
+            // Procurement, PO & Shortage Orders
+            int poOrdersPlacedCount,
+            int poItemsCount,
+            int poTotalUnits,
+            int poVendorsCount,
+            int newShortagesLoggedCount,
+            int pendingShortagesCount,
+            int fulfilledShortagesCount,
+            int advanceOrdersCount,
+            int advanceOrdersAwaitingProcurement
+    ) {
+        public SnapshotData(
+                boolean provisional, LocalDate businessDate, LocalDateTime periodStart, LocalDateTime periodEnd,
+                String operatorName, LocalDateTime generatedAt, int salesCount, BigDecimal netSales,
+                BigDecimal totalTax, BigDecimal cgst, BigDecimal sgst, BigDecimal igst,
+                int returnsCount, BigDecimal returnsValue, BigDecimal refundValue,
+                BigDecimal totalCollections, int customerCollectionsCount, BigDecimal customerCollectionsAmount,
+                int purchaseInvoicesCount, BigDecimal purchaseTotalAmount, BigDecimal vendorPaymentsAmount,
+                boolean hasDrawerData, BigDecimal openingBalance, BigDecimal systemCash,
+                BigDecimal cashWithdrawn, BigDecimal cashIn, BigDecimal countedCash, BigDecimal cashShortExcess,
+                String drawerNotes, List<TenderRow> tenders, List<TopItemRow> topItems,
+                int totalDistinctItemsSold, int lowStockCount, int expiringBatchesCount, int unresolvedGlErrors
+        ) {
+            this(provisional, businessDate, periodStart, periodEnd, operatorName, generatedAt,
+                    salesCount, netSales, totalTax, cgst, sgst, igst,
+                    returnsCount, returnsValue, refundValue,
+                    totalCollections, customerCollectionsCount, customerCollectionsAmount,
+                    purchaseInvoicesCount, purchaseTotalAmount, vendorPaymentsAmount,
+                    hasDrawerData, openingBalance, systemCash, cashWithdrawn, cashIn,
+                    countedCash, cashShortExcess, drawerNotes, tenders, topItems,
+                    totalDistinctItemsSold, lowStockCount, expiringBatchesCount, unresolvedGlErrors,
+                    0, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
+    }
 
     private OwnerReportPdfExporter() {}
 
@@ -268,42 +303,52 @@ public final class OwnerReportPdfExporter {
             rightText(cs, reg, 7f, TEXT_MUTED, MARGIN + USABLE_W - 10f, topY - 12f, "Operator: " + d.operatorName());
         }
 
-        // 5 columns across the box
-        float colW = (USABLE_W - 20f) / 5f;
+        // 6 columns across the box
+        float colW = (USABLE_W - 20f) / 6f;
         float yLabels = topY - 24f;
         float yValues = topY - 35f;
 
         float cx = MARGIN + 10f;
         // Col 1: Opening
-        text(cs, reg, 6.8f, TEXT_MUTED, cx, yLabels, "Opening Float");
-        text(cs, bold, 8.5f, TEXT_MAIN, cx, yValues, money(d.openingBalance()));
+        text(cs, reg, 6.5f, TEXT_MUTED, cx, yLabels, "Opening Float");
+        text(cs, bold, 8.2f, TEXT_MAIN, cx, yValues, money(d.openingBalance()));
         cx += colW;
 
         // Col 2: System Cash
-        text(cs, reg, 6.8f, TEXT_MUTED, cx, yLabels, "System Cash Sales");
-        text(cs, bold, 8.5f, TEXT_MAIN, cx, yValues, money(d.systemCash()));
+        text(cs, reg, 6.5f, TEXT_MUTED, cx, yLabels, "Cash Sales");
+        text(cs, bold, 8.2f, TEXT_MAIN, cx, yValues, money(d.systemCash()));
         cx += colW;
 
-        // Col 3: Expected
+        // Col 3: Cash Withdrawn
+        BigDecimal withdrawn = d.cashWithdrawn() != null ? d.cashWithdrawn() : BigDecimal.ZERO;
+        String withdrawnStr = withdrawn.compareTo(BigDecimal.ZERO) > 0 ? "-" + money(withdrawn) : "Rs. 0.00";
+        Color withdrawnCol = withdrawn.compareTo(BigDecimal.ZERO) > 0 ? ALERT_DARK : TEXT_MAIN;
+        text(cs, reg, 6.5f, TEXT_MUTED, cx, yLabels, "Cash Withdrawn");
+        text(cs, bold, 8.2f, withdrawnCol, cx, yValues, withdrawnStr);
+        cx += colW;
+
+        // Col 4: Expected
         BigDecimal expected = (d.openingBalance() != null ? d.openingBalance() : BigDecimal.ZERO)
-                .add(d.systemCash() != null ? d.systemCash() : BigDecimal.ZERO);
-        text(cs, reg, 6.8f, TEXT_MUTED, cx, yLabels, "Total Expected Cash");
-        text(cs, bold, 8.5f, NAVY_ACCENT, cx, yValues, money(expected));
+                .add(d.systemCash() != null ? d.systemCash() : BigDecimal.ZERO)
+                .subtract(withdrawn)
+                .add(d.cashIn() != null ? d.cashIn() : BigDecimal.ZERO);
+        text(cs, reg, 6.5f, TEXT_MUTED, cx, yLabels, "Expected in Drawer");
+        text(cs, bold, 8.2f, NAVY_ACCENT, cx, yValues, money(expected));
         cx += colW;
 
-        // Col 4: Actual Counted
-        text(cs, reg, 6.8f, TEXT_MUTED, cx, yLabels, "Physical Cash Counted");
-        text(cs, bold, 8.5f, TEXT_MAIN, cx, yValues, money(d.countedCash()));
+        // Col 5: Actual Counted
+        text(cs, reg, 6.5f, TEXT_MUTED, cx, yLabels, "Physical Counted");
+        text(cs, bold, 8.2f, TEXT_MAIN, cx, yValues, money(d.countedCash()));
         cx += colW;
 
-        // Col 5: Discrepancy
+        // Col 6: Discrepancy
         BigDecimal diff = d.cashShortExcess() != null ? d.cashShortExcess() : BigDecimal.ZERO;
         boolean balanced = diff.compareTo(BigDecimal.ZERO) == 0;
         String diffStr = balanced ? "Rs. 0.00 (Balanced)" : (diff.compareTo(BigDecimal.ZERO) > 0 ? "+" : "") + money(diff);
         Color diffCol = balanced ? SUCCESS_DARK : ALERT_DARK;
 
-        text(cs, reg, 6.8f, TEXT_MUTED, cx, yLabels, "Cash Discrepancy");
-        text(cs, bold, 8.5f, diffCol, cx, yValues, diffStr);
+        text(cs, reg, 6.5f, TEXT_MUTED, cx, yLabels, "Cash Discrepancy");
+        text(cs, bold, 8.2f, diffCol, cx, yValues, diffStr);
 
         return topY - h;
     }
@@ -426,36 +471,47 @@ public final class OwnerReportPdfExporter {
 
     private static float drawOperationsStrip(PDPageContentStream cs, PDFont bold, PDFont reg,
                                              SnapshotData d, float topY) throws IOException {
-        float h = 42f;
+        float h = 55f;
         fillRoundRect(cs, MARGIN, topY - h, USABLE_W, h, 4f, BG_CARD, BORDER_LIGHT, 0.75f);
 
         float halfW = USABLE_W / 2f;
 
-        // Left Side: Procurement & Recoveries
-        text(cs, bold, 7.5f, NAVY_DARK, MARGIN + 10f, topY - 12f, "PROCUREMENT & CUSTOMER COLLECTIONS");
+        // Left Side: Procurement, PO & Shortage Orders
+        text(cs, bold, 7.5f, NAVY_DARK, MARGIN + 10f, topY - 11f, "PROCUREMENT, PO & SHORTAGE ORDERS");
 
-        String procStr = "Bills: " + d.purchaseInvoicesCount() + " (" + money(d.purchaseTotalAmount()) + ")"
+        String poStr = d.poOrdersPlacedCount() > 0
+                ? "POs Placed: " + d.poOrdersPlacedCount() + " order(s) (" + d.poItemsCount() + " items, " + d.poTotalUnits() + " units across " + d.poVendorsCount() + " vendor" + (d.poVendorsCount() == 1 ? "" : "s") + ")"
+                : "POs Placed: 0  |  Shortage Pending: " + d.pendingShortagesCount() + " item(s)";
+        text(cs, bold, 6.8f, d.poOrdersPlacedCount() > 0 ? NAVY_ACCENT : TEXT_MUTED, MARGIN + 10f, topY - 22f, poStr);
+
+        String shortageStr = "Shortage Book: " + d.newShortagesLoggedCount() + " logged  |  "
+                + d.pendingShortagesCount() + " pending order  |  "
+                + d.fulfilledShortagesCount() + " fulfilled today";
+        text(cs, reg, 6.8f, TEXT_MAIN, MARGIN + 10f, topY - 33f, shortageStr);
+
+        String billsStr = "Inward Bills: " + d.purchaseInvoicesCount() + " (" + money(d.purchaseTotalAmount()) + ")"
                 + "  |  Vendor Paid: " + money(d.vendorPaymentsAmount());
-        text(cs, reg, 7f, TEXT_MUTED, MARGIN + 10f, topY - 24f, procStr);
-
-        String colStr = "Credit Recovered: " + d.customerCollectionsCount() + " customer(s)  |  " + money(d.customerCollectionsAmount());
-        text(cs, reg, 7f, TEXT_MAIN, MARGIN + 10f, topY - 35f, colStr);
+        text(cs, reg, 6.8f, TEXT_MUTED, MARGIN + 10f, topY - 44f, billsStr);
 
         // Divider
-        vLine(cs, MARGIN + halfW, topY - 6f, h - 12f, BORDER_LIGHT, 0.75f);
+        vLine(cs, MARGIN + halfW, topY - 5f, h - 10f, BORDER_LIGHT, 0.75f);
 
-        // Right Side: Inventory & Statutory Integrity
+        // Right Side: Inventory, Patient Orders & Health Watch
         float rx = MARGIN + halfW + 12f;
-        text(cs, bold, 7.5f, NAVY_DARK, rx, topY - 12f, "INVENTORY & SYSTEM HEALTH WATCH");
+        text(cs, bold, 7.5f, NAVY_DARK, rx, topY - 11f, "INVENTORY, PATIENT ORDERS & INTEGRITY");
 
         String lowStockStr = d.lowStockCount() > 0
-                ? "Low/Reorder Stock: " + d.lowStockCount() + " items alert"
+                ? "Low/Reorder Alert: " + d.lowStockCount() + " items below threshold"
                 : "Stock Health: All items above reorder level";
         Color lowColor = d.lowStockCount() > 0 ? ALERT_DARK : SUCCESS_DARK;
-        text(cs, bold, 7f, lowColor, rx, topY - 24f, lowStockStr);
+        text(cs, bold, 6.8f, lowColor, rx, topY - 22f, lowStockStr);
 
         String expStr = "Expiry Watch: " + d.expiringBatchesCount() + " batches within 90 days  |  GL Errors: " + d.unresolvedGlErrors();
-        text(cs, reg, 7f, TEXT_MUTED, rx, topY - 35f, expStr);
+        text(cs, reg, 6.8f, TEXT_MUTED, rx, topY - 33f, expStr);
+
+        String advStr = "Credit Recovered: " + d.customerCollectionsCount() + " (" + money(d.customerCollectionsAmount()) + ")"
+                + (d.advanceOrdersCount() > 0 ? "  |  Advance Orders: " + d.advanceOrdersCount() + " (" + d.advanceOrdersAwaitingProcurement() + " awaiting procurement)" : "");
+        text(cs, reg, 6.8f, TEXT_MAIN, rx, topY - 44f, advStr);
 
         return topY - h;
     }

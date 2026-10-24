@@ -233,6 +233,38 @@ public class InvoiceReviewController {
         packSizeCol.setEditable(false);
         packSizeCol.setPrefWidth(70);
 
+        TableColumn<InvoiceLineItem, BigDecimal> ptrCol = new TableColumn<>("PTR");
+        ptrCol.setCellValueFactory(new PropertyValueFactory<>("ptr"));
+        ptrCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+        ptrCol.setOnEditCommit(event -> {
+            BigDecimal val = event.getNewValue() != null ? event.getNewValue() : BigDecimal.ZERO;
+            event.getRowValue().setPtr(val);
+            BigDecimal disc = event.getRowValue().getDiscountPercent() != null ? event.getRowValue().getDiscountPercent() : BigDecimal.ZERO;
+            if (val.compareTo(BigDecimal.ZERO) > 0 && disc.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal multiplier = new BigDecimal("100").subtract(disc).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
+                event.getRowValue().setPurchaseRate(val.multiply(multiplier).setScale(2, RoundingMode.HALF_UP));
+            } else if (val.compareTo(BigDecimal.ZERO) > 0) {
+                event.getRowValue().setPurchaseRate(val);
+            }
+            recalculateInvoiceTotals();
+        });
+        ptrCol.setPrefWidth(70);
+
+        TableColumn<InvoiceLineItem, BigDecimal> discCol = new TableColumn<>("Disc %");
+        discCol.setCellValueFactory(new PropertyValueFactory<>("discountPercent"));
+        discCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+        discCol.setOnEditCommit(event -> {
+            BigDecimal disc = event.getNewValue() != null ? event.getNewValue() : BigDecimal.ZERO;
+            event.getRowValue().setDiscountPercent(disc);
+            BigDecimal ptr = event.getRowValue().getPtr();
+            if (ptr != null && ptr.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal multiplier = new BigDecimal("100").subtract(disc).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
+                event.getRowValue().setPurchaseRate(ptr.multiply(multiplier).setScale(2, RoundingMode.HALF_UP));
+            }
+            recalculateInvoiceTotals();
+        });
+        discCol.setPrefWidth(60);
+
         TableColumn<InvoiceLineItem, BigDecimal> rateCol = new TableColumn<>("Pur. Rate");
         rateCol.setCellValueFactory(new PropertyValueFactory<>("purchaseRate"));
         rateCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
@@ -277,7 +309,7 @@ public class InvoiceReviewController {
         statusCol.setPrefWidth(80);
 
         itemsTable.getColumns().addAll(
-                nameCol, batchCol, expCol, packSizeCol, qtyCol, freeQtyCol, rateCol, mrpCol, taxCol, linkCol, statusCol
+                nameCol, batchCol, expCol, packSizeCol, qtyCol, freeQtyCol, ptrCol, discCol, rateCol, mrpCol, taxCol, linkCol, statusCol
         ); itemsTable.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
                 selectItem(newVal);
@@ -713,7 +745,15 @@ public class InvoiceReviewController {
             BigDecimal multiplier = item.getEffectivePackSize() != null ? item.getEffectivePackSize() : BigDecimal.ONE;
             
             BigDecimal packs = qty.divide(multiplier, 8, RoundingMode.HALF_UP);
-            BigDecimal grossLine = item.getPurchaseRate().multiply(packs);
+            BigDecimal rate = item.getPurchaseRate();
+            if ((rate == null || rate.compareTo(BigDecimal.ZERO) <= 0) && item.getPtr() != null && item.getPtr().compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal disc = item.getDiscountPercent() != null ? item.getDiscountPercent() : BigDecimal.ZERO;
+                rate = item.getPtr().multiply(new BigDecimal("100").subtract(disc)).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
+                item.setPurchaseRate(rate.setScale(2, RoundingMode.HALF_UP));
+            } else if (rate == null) {
+                rate = BigDecimal.ZERO;
+            }
+            BigDecimal grossLine = rate.multiply(packs);
             
             // Calculate taxes
             BigDecimal taxPercent = item.getTaxPercent();
@@ -933,7 +973,20 @@ public class InvoiceReviewController {
                         pi.setLooseQuantity(loose);
                         pi.setFreeQuantity(freePacks);
                         pi.setUnitRatio(multiplier);
-                        pi.setPurchaseRate(line.getPurchaseRate());
+                        BigDecimal effectivePtr = (line.getPtr() != null && line.getPtr().compareTo(BigDecimal.ZERO) > 0)
+                                ? line.getPtr()
+                                : (line.getPurchaseRate() != null ? line.getPurchaseRate() : BigDecimal.ZERO);
+                        BigDecimal effectiveDisc = line.getDiscountPercent() != null ? line.getDiscountPercent() : BigDecimal.ZERO;
+                        BigDecimal effectivePurRate = line.getPurchaseRate();
+                        if ((effectivePurRate == null || effectivePurRate.compareTo(BigDecimal.ZERO) <= 0 || effectivePurRate.compareTo(effectivePtr) == 0) && effectiveDisc.compareTo(BigDecimal.ZERO) > 0) {
+                            effectivePurRate = effectivePtr.multiply(new BigDecimal("100").subtract(effectiveDisc)).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
+                        } else if (effectivePurRate == null || effectivePurRate.compareTo(BigDecimal.ZERO) <= 0) {
+                            effectivePurRate = effectivePtr;
+                        }
+
+                        pi.setPtr(effectivePtr);
+                        pi.setDiscountPercent(effectiveDisc);
+                        pi.setPurchaseRate(effectivePurRate);
                         pi.setMrp(line.getMrp());
                         pi.setTaxPercent(effectiveTaxPercent);
                         pi.setInterstate(isInterstate);
@@ -944,13 +997,14 @@ public class InvoiceReviewController {
                         // Calculate line tax based on effective pack quantity (packs + loose / ratio)
                         BigDecimal qtyBigDecimal = BigDecimal.valueOf(line.getQuantity());
                         BigDecimal packsBigDecimal = qtyBigDecimal.divide(multiplier, 8, RoundingMode.HALF_UP);
-                        BigDecimal grossLine = line.getPurchaseRate().multiply(packsBigDecimal);
+                        BigDecimal grossLine = effectivePurRate.multiply(packsBigDecimal);
                         TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
                                 grossLine, effectiveTaxPercent, isInterstate, false, effectiveCessPercent
                         );
                         
-                        pi.setPurchaseRate(packsBigDecimal.compareTo(BigDecimal.ZERO) > 0 ? breakdown.getTaxableValue().divide(packsBigDecimal, 4, RoundingMode.HALF_UP) : BigDecimal.ZERO);
-                        pi.setDiscountAmount(BigDecimal.ZERO);
+                        pi.setPurchaseRate(packsBigDecimal.compareTo(BigDecimal.ZERO) > 0 ? breakdown.getTaxableValue().divide(packsBigDecimal, 4, RoundingMode.HALF_UP) : effectivePurRate);
+                        BigDecimal discountPerPack = effectivePtr.subtract(effectivePurRate);
+                        pi.setDiscountAmount(discountPerPack.compareTo(BigDecimal.ZERO) > 0 ? discountPerPack.multiply(packsBigDecimal).setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
                         pi.setCgstAmount(breakdown.getCgst());
                         pi.setSgstAmount(breakdown.getSgst());
                         pi.setIgstAmount(breakdown.getIgst());

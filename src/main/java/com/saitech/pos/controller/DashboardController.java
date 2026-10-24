@@ -322,9 +322,6 @@ public class DashboardController implements Initializable {
         stockTitle.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 700;");
         
         String stockDisplay = String.valueOf(item.getCurrentStock());
-        if (item.getNetContent() != null && !item.getNetContent().isBlank()) {
-            stockDisplay += " (Net: " + item.getNetContent() + ")";
-        }
         Label stockValue = new Label(stockDisplay);
         
         stockValue.setStyle("-fx-font-size: 16px; -fx-font-weight: 800; -fx-text-fill: " + (item.getCurrentStock() > 0 ? "-t-success" : "-t-danger") + ";");
@@ -334,7 +331,17 @@ public class DashboardController implements Initializable {
         // Pack Size Row
         Label packTitle = new Label("Pack Size");
         packTitle.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 700;");
-        String packDisplay = item.getPackSize() != null ? item.getPackSize().toString() : "N/A";
+        String packingDisplay = item.getPackingDisplay();
+        String packDisplay;
+        if (packingDisplay != null && !packingDisplay.isBlank()) {
+            packDisplay = packingDisplay;
+        } else if (item.getNetContent() != null && !item.getNetContent().isBlank()) {
+            packDisplay = item.getNetContent();
+        } else if (item.getPackSize() != null && item.getPackSize().compareTo(java.math.BigDecimal.ZERO) > 0) {
+            packDisplay = item.getPackSize().stripTrailingZeros().toPlainString();
+        } else {
+            packDisplay = "1";
+        }
         Label packValue = new Label(packDisplay);
         packValue.setStyle("-fx-font-size: 14px; -fx-font-weight: 700; -fx-text-fill: -t-text-primary;");
         grid.add(packTitle, 0, row);

@@ -44,4 +44,41 @@ class ReportPrintLayoutTest {
         assertEquals(2, pages.size());
         assertNotNull(ReportPrintLayout.buildPreview(pages));
     }
+
+    @Test
+    void buildPagesIncludesStatutoryComplianceInHeader() {
+        com.saitech.pos.model.CompanySettings settings = new com.saitech.pos.model.CompanySettings();
+        settings.setPharmacyName("Dipti Medical Stores");
+        settings.setAddress("Radhaballabhpur, Near Bypass");
+        settings.setCity("Panskura");
+        settings.setState("West Bengal");
+        settings.setPincode("721139");
+        settings.setGstin("19ABCDE1234F1Z5");
+        settings.setDlNo1("WB/BIO/12345");
+        settings.setDlNo2("WB/BIO/67890");
+        settings.setFssai("12821013000123");
+
+        ReportPrintDocument document = new ReportPrintDocument(
+                "Groupwise Stock Value",
+                "Valuation summary",
+                "Operations",
+                "Statutory review",
+                "Note",
+                "All Dates",
+                "Summary",
+                "Admin",
+                LocalDateTime.now(),
+                "",
+                List.of("Col1", "Col2"),
+                List.of(List.of("Val1", "Val2")));
+
+        List<Node> pages = ReportPrintLayout.buildPages(document, settings);
+        assertEquals(1, pages.size());
+        assertNotNull(pages.get(0));
+
+        String regLine = settings.getRegulatoryLine();
+        org.junit.jupiter.api.Assertions.assertTrue(regLine.contains("GSTIN: 19ABCDE1234F1Z5"));
+        org.junit.jupiter.api.Assertions.assertTrue(regLine.contains("DL No.: WB/BIO/12345, WB/BIO/67890"));
+        org.junit.jupiter.api.Assertions.assertTrue(regLine.contains("FSSAI: 12821013000123"));
+    }
 }

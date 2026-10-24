@@ -108,7 +108,7 @@ public final class TransactionPdfExporter {
         String contact = join(s != null ? s.getPhone() : null, s != null ? s.getEmail() : null,
                 s != null ? s.getWebsite() : null);
         if (!contact.isBlank()) y = wrap(cs, f.body, SMALL_SIZE, MUTED, MARGIN, y - 1f, w, contact);
-        String compliance = join(s != null ? s.getRegulatoryLine() : null, s != null ? s.getEffectiveFssai() : null);
+        String compliance = s != null ? safe(s, CompanySettings::getRegulatoryLine, "") : "";
         if (!compliance.isBlank()) y = wrap(cs, f.body, SMALL_SIZE, MUTED, MARGIN, y - 1f, w, compliance);
         y -= 5f; hLine(cs, MARGIN, y, w, RULE); y -= 8f;
         y = txt(cs, f.bold, TITLE_SIZE, INK, MARGIN, y, doc.title().toUpperCase());

@@ -86,9 +86,14 @@ public class AuditDAO {
     }
 
     public void log(Connection conn, String tableName, int recordId, String action, String description) {
+        log(conn, tableName, recordId, action, description, null, null);
+    }
+
+    public void log(Connection conn, String tableName, int recordId, String action, String description, Integer userId, String username) {
         int tenantId = TenantContext.getCurrentTenantId();
         com.saitech.pos.model.User user = SessionManager.getCurrentUser();
-        Integer resolvedUserId = hasPersistableUser(user) ? user.getId() : null;
+        Integer resolvedUserId = (userId != null && userId > 0) ? userId : (hasPersistableUser(user) ? user.getId() : null);
+        String resolvedUsername = (username != null && !username.isBlank()) ? username : resolveUsername(user);
 
         String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id) " +
                      "VALUES (?, ?, ?, ?, ?, ?, ?)";
@@ -101,10 +106,10 @@ public class AuditDAO {
 
             if (resolvedUserId != null) {
                 ps.setInt(5, resolvedUserId);
-                ps.setString(6, resolveUsername(user));
+                ps.setString(6, resolvedUsername);
             } else {
                 ps.setNull(5, Types.INTEGER);
-                ps.setString(6, resolveUsername(user));
+                ps.setString(6, resolvedUsername);
             }
 
             ps.setInt(7, tenantId);
@@ -287,6 +292,30 @@ public class AuditDAO {
             logger.error("Error retrieving audit users", e);
         }
         return users;
+    }
+
+    public List<String> getAuditActions() {
+        String sql =
+            "SELECT DISTINCT action FROM (" +
+            "  SELECT action FROM audit_log         WHERE tenant_id = ? AND action IS NOT NULL AND TRIM(action) <> '' " +
+            "  UNION " +
+            "  SELECT action FROM audit_log_archive WHERE tenant_id = ? AND action IS NOT NULL AND TRIM(action) <> '' " +
+            ") a ORDER BY action";
+        List<String> actions = new ArrayList<>();
+        int tenantId = TenantContext.getCurrentTenantId();
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            ps.setInt(2, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    actions.add(JdbcUtil.safeGetString(rs, "action"));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving audit actions", e);
+        }
+        return actions;
     }
 
     /**

@@ -24,7 +24,8 @@ public class PurchaseItem {
     private int looseQuantity;
     private int freeQuantity;
     private BigDecimal unitRatio = BigDecimal.ONE;
-    private BigDecimal purchaseRate = BigDecimal.ZERO;
+    private BigDecimal ptr = BigDecimal.ZERO; // Price to Retailer (gross ex-GST rate before trade discount)
+    private BigDecimal purchaseRate = BigDecimal.ZERO; // Net discounted ex-GST rate (taxable base)
     private BigDecimal mrp = BigDecimal.ZERO;
     private BigDecimal discountPercent = BigDecimal.ZERO; // Cash Discount %
     private BigDecimal schemeDiscountPercent = BigDecimal.ZERO; // Scheme Discount %
