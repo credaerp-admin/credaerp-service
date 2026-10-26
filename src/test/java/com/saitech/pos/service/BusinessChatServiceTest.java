@@ -27,4 +27,15 @@ class BusinessChatServiceTest {
         assertTrue(BusinessChatService.canonicalizeNaturalQuestion("Which medicines are running out?").equals("low stock items"));
         assertTrue(BusinessChatService.canonicalizeNaturalQuestion("Show me customers who still owe us").equals("customer pending amount"));
     }
+
+    @Test
+    void extractsProductTermsCleanly() {
+        org.junit.jupiter.api.Assertions.assertEquals("benadryl", service.extractProductTerm("benadryl"));
+        org.junit.jupiter.api.Assertions.assertEquals("benadryl", service.extractProductTerm("benadryl ache?"));
+        org.junit.jupiter.api.Assertions.assertEquals("benadryl", service.extractProductTerm("benadryl stock"));
+        org.junit.jupiter.api.Assertions.assertEquals("benadryl", service.extractProductTerm("benadryl price"));
+        org.junit.jupiter.api.Assertions.assertEquals("benadryl", service.extractProductTerm("benadryl dam koto?"));
+        org.junit.jupiter.api.Assertions.assertEquals("benadryl", service.extractProductTerm("benadryl kothay ache"));
+        org.junit.jupiter.api.Assertions.assertEquals("DOLO 650", service.extractProductTerm("DOLO 650"));
+    }
 }

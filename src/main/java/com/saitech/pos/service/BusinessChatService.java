@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
  */
 public final class BusinessChatService {
     private static final NumberFormat INR = NumberFormat.getCurrencyInstance(new Locale("en", "IN"));
-    private static final Pattern PRODUCT_QUERY = Pattern.compile("(?:stock|stok|inventory|ache|ase|available|availability|paracetamol|medicine|item|product|mrp|rate|quantity)");
+    private static final Pattern PRODUCT_QUERY = Pattern.compile("(?i)(?:stock|stok|inventory|ache|ase|available|availability|paracetamol|medicine|item|product|mrp|rate|price|cost|dam|daam|kimat|keemat|quantity|kitna|kitne|locate|kothay|kothai)");
     private static final Pattern CUSTOMER_QUERY = Pattern.compile("(?:customer|grahak|client|buyer|udhar|baki|paona)");
 
     public ChatResponse answer(String rawQuestion) {
@@ -160,7 +160,7 @@ public final class BusinessChatService {
                 return lowStockResponse(connection, tenantId);
             }
             if (containsAny(question, "expiry", "expire", "expired", "meyad", "miyad", "meyad sesh", "near expiry", "expiring")) {
-                return expiryResponse(connection, tenantId);
+                return expiryResponse(connection, tenantId, rawQuestion);
             }
             if (containsAny(question, "medicine location", "medicine position", "where is medicine", "which medicine where", "medicine in which location", "which rack", "which shelf", "rack", "shelf", "location of medicine", "medicine kothay", "medicine kothai")) {
                 return locationResponse(connection, tenantId, rawQuestion);
@@ -196,6 +196,15 @@ public final class BusinessChatService {
                     return answer(canonicalQuestion, true);
                 }
             }
+
+            // Direct entity / product lookup fallback:
+            // When a user types a product/medicine name directly ("benadryl", "dolo 650", "crocin"),
+            // a barcode, or a customer/supplier name without question keywords:
+            ChatResponse directLookup = tryDirectEntityLookup(connection, tenantId, rawQuestion);
+            if (directLookup != null) {
+                return directLookup;
+            }
+
             return new ChatResponse("I want to give a correct answer, but I need a little more detail. Ask about sales, profit, stock, medicine location, fast-moving/dead stock, reorder quantity, customers, suppliers, expiry, invoices, GST, collections, or day closing. Examples: 'Januvia stock koto?', 'last 7 days sale', 'kal ka profit', 'customer pending Rahul', or 'which medicine should I order?'.", "clarification", false);
         } catch (SQLException e) {
             return new ChatResponse("I could not read the business data right now. Please check that the database is running and try again.", "database_error", true);
@@ -263,12 +272,25 @@ public final class BusinessChatService {
         return new ChatResponse(rows.isEmpty() ? "No items are currently at or below their reorder level." : "Low-stock items:\n" + String.join("\n", rows), "low_stock", false);
     }
 
-    private ChatResponse expiryResponse(Connection c, int tenant) throws SQLException {
-        String sql = "SELECT i.name, b.batch_no, b.expiry_date, b.quantity FROM item_batch b JOIN item i ON i.id=b.item_id AND i.tenant_id=b.tenant_id WHERE b.tenant_id=? AND i.is_active=true AND b.expiry_date <= CURRENT_DATE + INTERVAL '90 days' AND b.quantity > 0 ORDER BY b.expiry_date LIMIT 12";
+    private ChatResponse expiryResponse(Connection c, int tenant, String raw) throws SQLException {
+        String term = extractProductTerm(raw);
+        boolean hasTerm = term != null && !term.isBlank() && !containsAny(term.toLowerCase(), "item", "items", "medicine", "medicines", "product", "products");
+        String sql = "SELECT i.name, b.batch_no, b.expiry_date, b.quantity FROM item_batch b JOIN item i ON i.id=b.item_id AND i.tenant_id=b.tenant_id WHERE b.tenant_id=? AND i.is_active=true AND b.expiry_date <= CURRENT_DATE + INTERVAL '90 days' AND b.quantity > 0 "
+                + (hasTerm ? "AND (i.name ILIKE ? OR i.generic_name ILIKE ?) " : "")
+                + "ORDER BY b.expiry_date LIMIT 12";
         List<String> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant);
-            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — batch " + safe(rs.getString(2)) + ", " + safe(rs.getDate(3)) + ", qty " + rs.getInt(4)); }
+            if (hasTerm) {
+                ps.setString(2, "%" + term + "%");
+                ps.setString(3, "%" + term + "%");
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — batch " + safe(rs.getString(2)) + ", Exp: " + safe(rs.getDate(3)) + ", qty " + rs.getInt(4));
+            }
+        }
+        if (hasTerm) {
+            return new ChatResponse(rows.isEmpty() ? "No near-expiry batches found for ‘" + term + "’." : "Expiry watch for ‘" + term + "’:\n" + String.join("\n", rows), "expiry", false);
         }
         return new ChatResponse(rows.isEmpty() ? "No positive-stock batches expire within the next 90 days." : "Expiry watch (next 90 days):\n" + String.join("\n", rows), "expiry", false);
     }
@@ -395,14 +417,150 @@ public final class BusinessChatService {
 
     private ChatResponse productResponse(Connection c, int tenant, String raw) throws SQLException {
         String term = extractProductTerm(raw);
-        if (term.isBlank()) return new ChatResponse("Please include the product name, for example: ‘Paracetamol stock ache?’", "product_help", false);
-        String sql = "SELECT name, generic_name, current_stock, mrp FROM item WHERE tenant_id=? AND is_active=true AND (name ILIKE ? OR generic_name ILIKE ?) ORDER BY name LIMIT 8";
-        List<String> rows = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setInt(1, tenant); ps.setString(2, "%" + term + "%"); ps.setString(3, "%" + term + "%");
-            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — stock " + rs.getInt(3) + ", MRP " + money(rs.getBigDecimal(4))); }
+        if (term == null || term.isBlank()) {
+            term = raw != null ? raw.trim() : "";
         }
-        return new ChatResponse(rows.isEmpty() ? "No matching product was found for ‘" + term + "’." : String.join("\n", rows), "product", false);
+        if (term.isBlank()) return new ChatResponse("Please include the product name, for example: ‘Paracetamol stock ache?’", "product_help", false);
+
+        String sql = "SELECT i.id, i.name, i.generic_name, i.current_stock, i.mrp, i.selling_rate, COALESCE(r.name, '') AS rack_name "
+                + "FROM item i LEFT JOIN rack r ON r.id=i.rack_id AND r.tenant_id=i.tenant_id "
+                + "WHERE i.tenant_id=? AND i.is_active=true AND (i.name ILIKE ? OR i.generic_name ILIKE ? OR i.barcode = ?) "
+                + "ORDER BY CASE WHEN LOWER(i.name) = LOWER(?) THEN 0 WHEN LOWER(i.name) LIKE LOWER(?) THEN 1 ELSE 2 END, i.name LIMIT 8";
+        List<String> rows = new ArrayList<>();
+        int singleItemId = -1;
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, tenant);
+            ps.setString(2, "%" + term + "%");
+            ps.setString(3, "%" + term + "%");
+            ps.setString(4, term);
+            ps.setString(5, term);
+            ps.setString(6, term + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int itemId = rs.getInt(1);
+                    String name = safe(rs.getString(2));
+                    String generic = safe(rs.getString(3));
+                    int stock = rs.getInt(4);
+                    BigDecimal mrp = rs.getBigDecimal(5);
+                    BigDecimal rate = rs.getBigDecimal(6);
+                    String rack = rs.getString(7);
+
+                    StringBuilder sb = new StringBuilder("• ").append(name);
+                    if (!generic.isBlank() && !generic.equalsIgnoreCase("not recorded") && !generic.equalsIgnoreCase(name)) {
+                        sb.append(" (").append(generic).append(")");
+                    }
+                    sb.append(" — stock ").append(stock);
+                    if (stock <= 0) {
+                        sb.append(" [Out of Stock]");
+                    }
+                    if (mrp != null && mrp.compareTo(BigDecimal.ZERO) > 0) {
+                        sb.append(", MRP ").append(money(mrp));
+                    } else if (rate != null && rate.compareTo(BigDecimal.ZERO) > 0) {
+                        sb.append(", Rate ").append(money(rate));
+                    }
+                    if (rack != null && !rack.isBlank() && !rack.equalsIgnoreCase("Not assigned")) {
+                        sb.append(", rack ").append(rack);
+                    }
+                    rows.add(sb.toString());
+                    singleItemId = rows.size() == 1 ? itemId : -1;
+                }
+            }
+        }
+
+        // If only 1 item matched and stock > 0, append its active batch info (FEFO)
+        if (rows.size() == 1 && singleItemId > 0) {
+            String batchSql = "SELECT batch_no, expiry_date, quantity FROM item_batch WHERE item_id=? AND tenant_id=? AND quantity > 0 ORDER BY expiry_date ASC LIMIT 3";
+            try (PreparedStatement ps = c.prepareStatement(batchSql)) {
+                ps.setInt(1, singleItemId);
+                ps.setInt(2, tenant);
+                try (ResultSet rs = ps.executeQuery()) {
+                    List<String> batches = new ArrayList<>();
+                    while (rs.next()) {
+                        batches.add(safe(rs.getString(1)) + " (Exp: " + safe(rs.getDate(2)) + ", Qty: " + rs.getInt(3) + ")");
+                    }
+                    if (!batches.isEmpty()) {
+                        rows.add("  Batches: " + String.join(", ", batches));
+                    }
+                }
+            } catch (SQLException ignored) {}
+        }
+
+        if (!rows.isEmpty()) {
+            return new ChatResponse(String.join("\n", rows), "product", false);
+        }
+
+        // Fallback: Check medicine_master if not found in active store inventory
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT brand_name, generic_name, manufacturer_name, mrp FROM medicine_master "
+                + "WHERE brand_name ILIKE ? OR generic_name ILIKE ? "
+                + "ORDER BY CASE WHEN LOWER(brand_name) = LOWER(?) THEN 0 WHEN LOWER(brand_name) LIKE LOWER(?) THEN 1 ELSE 2 END, brand_name LIMIT 5")) {
+            ps.setString(1, "%" + term + "%");
+            ps.setString(2, "%" + term + "%");
+            ps.setString(3, term);
+            ps.setString(4, term + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                List<String> masterRows = new ArrayList<>();
+                while (rs.next()) {
+                    String bName = safe(rs.getString(1));
+                    String gName = safe(rs.getString(2));
+                    String mfr = safe(rs.getString(3));
+                    BigDecimal mrp = rs.getBigDecimal(4);
+                    StringBuilder sb = new StringBuilder("• ").append(bName);
+                    if (!gName.isBlank() && !gName.equalsIgnoreCase("not recorded")) {
+                        sb.append(" (").append(gName).append(")");
+                    }
+                    if (!mfr.isBlank() && !mfr.equalsIgnoreCase("not recorded")) {
+                        sb.append(" — Mfr: ").append(mfr);
+                    }
+                    if (mrp != null && mrp.compareTo(BigDecimal.ZERO) > 0) {
+                        sb.append(", MRP ").append(money(mrp));
+                    }
+                    masterRows.add(sb.toString());
+                }
+                if (!masterRows.isEmpty()) {
+                    return new ChatResponse("Not currently in store inventory (Stock: 0), but found in Medicine Master:\n"
+                            + String.join("\n", masterRows)
+                            + "\n(Add to inventory via Purchase Bill or Add New Medicine)", "medicine_master_result", false);
+                }
+            }
+        } catch (SQLException ignored) {}
+
+        return new ChatResponse("No matching product was found for ‘" + term + "’.", "product", false);
+    }
+
+    private ChatResponse tryDirectEntityLookup(Connection c, int tenant, String raw) throws SQLException {
+        if (raw == null || raw.trim().length() < 2) return null;
+        String term = extractProductTerm(raw);
+        if (term.isBlank()) term = raw.trim();
+
+        // 1. Try product search (active inventory or medicine master)
+        ChatResponse prod = productResponse(c, tenant, raw);
+        if (prod != null && !prod.text().startsWith("No matching product was found") && !prod.text().startsWith("Please include the product name")) {
+            return prod;
+        }
+
+        // 2. Try customer search
+        ChatResponse cust = customerDirectoryResponse(c, tenant, raw);
+        if (cust != null && !cust.text().startsWith("No active customer") && !cust.text().startsWith("Please provide") && !cust.intent().equals("customer_help") && !cust.intent().equals("customer_directory")) {
+            return cust;
+        }
+
+        // 3. Try supplier search
+        String supSql = "SELECT name, phone, outstanding_balance FROM vendor WHERE tenant_id=? AND is_active=true AND (name ILIKE ? OR phone ILIKE ?) ORDER BY name LIMIT 5";
+        try (PreparedStatement ps = c.prepareStatement(supSql)) {
+            ps.setInt(1, tenant); ps.setString(2, "%" + term + "%"); ps.setString(3, "%" + term + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                List<String> supRows = new ArrayList<>();
+                while (rs.next()) {
+                    supRows.add("• " + safe(rs.getString(1)) + " (Supplier) — phone " + safe(rs.getString(2)) + ", payable " + money(rs.getBigDecimal(3)));
+                }
+                if (!supRows.isEmpty()) {
+                    return new ChatResponse(String.join("\n", supRows), "supplier_search", false);
+                }
+            }
+        } catch (SQLException ignored) {}
+
+        return null;
     }
 
     private ChatResponse inventoryResponse(Connection c, int tenant, String question) throws SQLException {
@@ -521,12 +679,13 @@ public final class BusinessChatService {
         }
     }
 
-    private String extractProductTerm(String raw) {
+    String extractProductTerm(String raw) {
+        if (raw == null) return "";
         String best = "";
         for (String fragment : raw.split("[/,;|]")) {
             String candidate = fragment
-                    .replaceAll("(?i)\\b(?:stock|stok|inventory|available|availability|ache|ase|ki ache|kya hai|hai|te|mein|main|me|koto|kitne|medicine|medicines|item|items|product|products|rate|mrp|quantity|please|show|show me|find|search|searching|assistant|chat|query|is|there|in|the|are|do|does|we|have|has|how|many|number|of|summary|report|info|information|valuation|value|worth|total|count|list|which|kon|kon kon|all|how much|where|location|rack|shelf|position|medicine|fast|moving|selling|order|reorder|suggestion|should|what|forecast|predict|demand|days|cover|risk|stockout|stock out)\\b", " ")
-                    .replaceAll("[?؟]", " ")
+                    .replaceAll("(?i)\\b(?:stock|stok|inventory|available|availability|ache|ase|ki ache|kya hai|hai|te|mein|main|me|koto|kitne|kitna|medicine|medicines|item|items|product|products|rate|mrp|price|cost|dam|daam|kimat|keemat|bhao|bhav|rupees|rupaye|rupiya|rs|taka|paisa|quantity|please|show|show me|find|search|searching|assistant|chat|query|is|there|in|the|are|do|does|we|have|has|how|many|number|of|summary|report|info|information|valuation|value|worth|total|count|list|which|kon|kon kon|all|how much|where|location|rack|shelf|position|kothay|kothai|kaha|kahan|fast|moving|selling|order|reorder|suggestion|should|what|forecast|predict|demand|days|cover|risk|stockout|stock out|check|batao|bataiye|bolo|bolen|bhai|dada|details|discount|batch|batches)\\b", " ")
+                    .replaceAll("[?؟.,!:]", " ")
                     .replaceAll("\\s+", " ").trim();
             if (candidate.length() > best.length()) best = candidate;
         }
