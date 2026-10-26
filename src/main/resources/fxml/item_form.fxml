@@ -32,7 +32,7 @@
                     
                     <VBox spacing="5" GridPane.columnIndex="0">
                         <Label text="Item Name *" styleClass="details-label"/>
-                        <TextField fx:id="nameField" promptText="Enter item name (e.g. DOLO 650 or Nike Shoes)" styleClass="premium-text-field"/>
+                        <TextField fx:id="nameField" promptText="Enter item name (e.g. DOLO 650)" styleClass="premium-text-field"/>
                     </VBox>
                     <VBox spacing="5" GridPane.columnIndex="1">
                         <Label text="HSN Code" styleClass="details-label"/>

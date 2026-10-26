@@ -430,6 +430,8 @@ public class ItemFormController {
             if (markupContainer != null) {
                 // Already visible — nothing extra needed
             }
+        } else {
+            nameField.setPromptText("Enter item name (e.g. DOLO 650)");
         }
     }
 
