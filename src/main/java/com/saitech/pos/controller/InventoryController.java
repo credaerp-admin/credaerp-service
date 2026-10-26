@@ -714,11 +714,9 @@ public class InventoryController implements Initializable {
             Stage dialogStage = new Stage();
             boolean isPharmacy = FeatureFlags.isPharmacy();
             dialogStage.setTitle(item == null ? (isPharmacy ? "Add New Medicine" : "Add New Item") : (isPharmacy ? "Edit Medicine Details" : "Edit Item Details"));
-            dialogStage.initModality(Modality.WINDOW_MODAL);
-            dialogStage.initOwner(itemTable.getScene().getWindow());
-            Scene scene = new Scene(page);
-            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
+            UiUtil.configureResponsiveModal(dialogStage, itemTable.getScene().getWindow(), 880, 660);
 
             ItemFormController controller = loader.getController();
             controller.setItem(item);

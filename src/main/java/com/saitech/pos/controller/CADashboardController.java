@@ -429,9 +429,12 @@ public class CADashboardController implements Initializable {
                 int closureId = dashboardService.getClosureIdForPeriod(currentStart, currentEnd);
                 String fyStatus = closureId >= 0 ? "CLOSED" : dashboardService.getFyStatusLabel(currentStart, currentEnd);
 
-                // P&L: use closure if available, else estimate
+                // P&L: use closure if available for full FY, else estimate for month/quarter/open FY
+                boolean isFullFy = currentStart.getMonthValue() == 4 && currentStart.getDayOfMonth() == 1
+                        && currentEnd.getMonthValue() == 3 && currentEnd.getDayOfMonth() == 31
+                        && currentEnd.getYear() == currentStart.getYear() + 1;
                 YearEndDAO.ProfitAndLossStatement pnl = null;
-                if (closureId >= 0) {
+                if (closureId >= 0 && isFullFy) {
                     pnl = yearEndDAO.getProfitAndLossStatement(closureId);
                 } else {
                     pnl = dashboardService.getEstimatedPnL(currentStart, currentEnd);
@@ -952,16 +955,22 @@ public class CADashboardController implements Initializable {
 
     @FXML private void handleCloseReopen(ActionEvent e) {
         if (currentStart == null) { AlertUtil.showWarning("FY", "Select a period first."); return; }
+        LocalDate fyStart = currentStart.getMonthValue() >= 4
+                ? LocalDate.of(currentStart.getYear(), 4, 1)
+                : LocalDate.of(currentStart.getYear() - 1, 4, 1);
+        LocalDate fyEnd = LocalDate.of(fyStart.getYear() + 1, 3, 31);
+        String fyLabel = fyStart.getYear() + "-" + fyEnd.getYear();
+
         boolean isClosed = currentClosureId >= 0;
         String action = isClosed ? "REOPEN" : "CLOSE";
         String msg = isClosed
-            ? "This will REOPEN financial year " + currentStart + " to " + currentEnd + ".\n\nOpening balance GL vouchers and B/F entries will be deleted.\n\nProceed?"
-            : "This will CLOSE financial year " + currentStart + " to " + currentEnd + ".\n\nGL closing + opening balance vouchers will be posted.\n\nProceed?";
+            ? "This will REOPEN financial year " + fyLabel + " (" + fyStart + " to " + fyEnd + ").\n\nOpening balance GL vouchers and B/F entries will be deleted.\n\nProceed?"
+            : "This will CLOSE financial year " + fyLabel + " (" + fyStart + " to " + fyEnd + ").\n\nGL closing + opening balance vouchers will be posted.\n\nProceed?";
 
         String confirmTitle = "Confirm FY " + action;
         String confirmDetail = isClosed
-            ? "Closing FY: " + currentStart + " to " + currentEnd
-            : "Opening FY: " + currentStart + " to " + currentEnd;
+            ? "Reopening FY: " + fyLabel
+            : "Closing FY: " + fyLabel;
         if (!AlertUtil.showConfirm(confirmTitle, confirmDetail, msg)) return;
 
         Task<String> task = new Task<>() {
@@ -970,7 +979,7 @@ public class CADashboardController implements Initializable {
                         yearEndDAO.reopenFinancialYear(currentClosureId, "Reopened from CA Dashboard");
                         return "Financial year reopened successfully.";
                     } else {
-                        YearEndDAO.YearEndResult result = yearEndDAO.closeFinancialYear(currentStart, currentEnd);
+                        YearEndDAO.YearEndResult result = yearEndDAO.closeFinancialYear(fyStart, fyEnd);
                         return "Financial year closed. Summary: " + result.itemCount() + " items, ₹ " + fmt(result.totalCostValue()) + " stock value.";
                     }
                 }

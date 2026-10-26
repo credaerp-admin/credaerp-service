@@ -22,7 +22,7 @@ public final class ReportPrintLayout {
     private static final double FIRST_PAGE_ROW_BUDGET = 520;
     private static final double CONTINUATION_ROW_BUDGET = 700;
     private static final String COLOR_TEXT = "#111111";
-    private static final String COLOR_MUTED = "#333333";
+    private static final String COLOR_MUTED = "#111111";
     private static final String COLOR_BORDER = "#111111";
     private static final String COLOR_SOFT = "#f3f3f3";
     private static final String FONT_FAMILY = "Courier New";
@@ -159,7 +159,7 @@ public final class ReportPrintLayout {
         row.setStyle("-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-border-width: 1 0 0 0;");
         Label label = new Label("No rows available for the selected report period.");
-        label.setFont(Font.font(FONT_FAMILY, 10));
+        label.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 10));
         label.setTextFill(Color.web(COLOR_MUTED));
         label.setWrapText(true);
         label.setPadding(new Insets(6, 6, 6, 6));
@@ -190,7 +190,7 @@ public final class ReportPrintLayout {
             }
             Label label = new Label(text == null || text.isBlank() ? "-" : text);
             label.setWrapText(true);
-            label.setFont(Font.font(FONT_FAMILY, header ? FontWeight.BOLD : FontWeight.NORMAL, header ? 8.4 : 8.3));
+            label.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, header ? 8.4 : 8.3));
             label.setTextFill(Color.web(COLOR_TEXT));
             label.setPadding(new Insets(header ? 5 : 4, 5, header ? 5 : 4, 5));
             label.setMaxWidth(width - 2);

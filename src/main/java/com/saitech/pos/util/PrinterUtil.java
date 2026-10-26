@@ -1118,8 +1118,8 @@ public class PrinterUtil {
                     }
                     if (!details.isBlank()) {
                         content.beginText();
-                        content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 5.5f);
-                        float dw = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(details) / 1000f * 5.5f;
+                        content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 5.5f);
+                        float dw = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(details) / 1000f * 5.5f;
                         content.newLineAtOffset((widthPoints - dw) / 2f, cursorY);
                         content.showText(details);
                         content.endText();
@@ -1140,12 +1140,12 @@ public class PrinterUtil {
 
                     // 5. Barcode digits + MRP (bottom row, 5pt, one line)
                     content.beginText();
-                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 5f);
+                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 5f);
                     String bottomText = barcodeText != null ? barcodeText : "";
                     if (priceStr != null && !priceStr.isBlank()) {
                         bottomText += "   MRP: Rs." + priceStr;
                     }
-                    float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(bottomText) / 1000f * 5f;
+                    float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(bottomText) / 1000f * 5f;
                     content.newLineAtOffset((widthPoints - bottomWidth) / 2f, 3.5f);
                     content.showText(bottomText);
                     content.endText();
@@ -1288,9 +1288,9 @@ public class PrinterUtil {
                                 }
                                 if (!details.isBlank()) {
                                     content.beginText();
-                                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 5.5f);
+                                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 5.5f);
                                     if (details.length() > 26) details = details.substring(0, 24) + "..";
-                                    float dw = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(details) / 1000f * 5.5f;
+                                    float dw = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(details) / 1000f * 5.5f;
                                     content.newLineAtOffset((widthPoints - dw) / 2f, cursorY);
                                     content.showText(details);
                                     content.endText();
@@ -1309,12 +1309,12 @@ public class PrinterUtil {
 
                                 // 5. Barcode digits + MRP (bottom, one line)
                                 content.beginText();
-                                content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 5f);
+                                content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 5f);
                                 String bottomText = pi.getBarcode() != null ? pi.getBarcode() : "";
                                 if (pi.getPriceStr() != null && !pi.getPriceStr().isBlank()) {
                                     bottomText += "   MRP: Rs." + pi.getPriceStr();
                                 }
-                                float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(bottomText) / 1000f * 5f;
+                                float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(bottomText) / 1000f * 5f;
                                 content.newLineAtOffset((widthPoints - bottomWidth) / 2f, 3.5f);
                                 content.showText(bottomText);
                                 content.endText();
@@ -1485,8 +1485,8 @@ public class PrinterUtil {
                             details = details.substring(0, Math.max(5, (int) maxCharsD - 3)) + "...";
                         }
                         content.beginText();
-                        content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 6f);
-                        float detailsWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(details) / 1000f * 6f;
+                        content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 6f);
+                        float detailsWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(details) / 1000f * 6f;
                         content.newLineAtOffset(cellX + (colWidth - detailsWidth) / 2f, labelCursorY);
                         content.showText(details);
                         content.endText();
@@ -1505,7 +1505,7 @@ public class PrinterUtil {
 
                     // 4. Draw Barcode text & Price (Centered, bottom of cell)
                     content.beginText();
-                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 5.5f);
+                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 5.5f);
                     String bottomText = barcodeText;
                     if (pi.getPriceStr() != null && !pi.getPriceStr().isBlank()) {
                         bottomText += "   MRP: Rs." + pi.getPriceStr();
@@ -1514,7 +1514,7 @@ public class PrinterUtil {
                     if (bottomText.length() > maxCharsB) {
                         bottomText = bottomText.substring(0, Math.max(5, (int) maxCharsB - 3)) + "...";
                     }
-                    float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(bottomText) / 1000f * 5.5f;
+                    float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(bottomText) / 1000f * 5.5f;
                     content.newLineAtOffset(cellX + (colWidth - bottomWidth) / 2f, cellY + 5f);
                     content.showText(bottomText);
                     content.endText();

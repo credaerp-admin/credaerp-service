@@ -259,10 +259,9 @@ public class VendorMasterController implements Initializable {
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle(vendor == null ? "Add New Vendor" : "Edit Vendor Details");
-            dialogStage.initModality(Modality.WINDOW_MODAL);
-            dialogStage.initOwner(vendorTable.getScene().getWindow());
             Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
+            UiUtil.configureResponsiveModal(dialogStage, vendorTable.getScene().getWindow(), 750, 650);
 
             VendorFormController controller = loader.getController();
             controller.setVendor(vendor);

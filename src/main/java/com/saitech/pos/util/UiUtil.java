@@ -21,8 +21,10 @@ import javafx.scene.Node;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.stage.Modality;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import javafx.geometry.Rectangle2D;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -101,6 +103,59 @@ public final class UiUtil {
         } else {
             stage.initModality(Modality.APPLICATION_MODAL);
         }
+    }
+
+    public static Screen getScreenForWindow(Window window) {
+        if (window != null) {
+            for (Screen screen : Screen.getScreens()) {
+                if (screen.getVisualBounds().contains(window.getX() + window.getWidth() / 2,
+                        window.getY() + window.getHeight() / 2)) {
+                    return screen;
+                }
+            }
+        }
+        return Screen.getPrimary();
+    }
+
+    /**
+     * Configures a modal dialog stage so that it respects screen boundaries,
+     * fits comfortably on lower-resolution displays (e.g. 1366x768 Windows laptops with 125%/150% scaling),
+     * and never pushes footer action buttons (Save/Cancel) off-screen.
+     */
+    public static void configureResponsiveModal(Stage stage, Window owner, double prefWidth, double prefHeight) {
+        if (owner != null) {
+            stage.initOwner(owner);
+            stage.initModality(Modality.WINDOW_MODAL);
+        } else {
+            Window active = getActiveWindow();
+            if (active != null) {
+                stage.initOwner(active);
+                stage.initModality(Modality.WINDOW_MODAL);
+            } else {
+                stage.initModality(Modality.APPLICATION_MODAL);
+            }
+        }
+
+        Screen screen = getScreenForWindow(stage.getOwner());
+        Rectangle2D bounds = screen.getVisualBounds();
+        double maxAllowedHeight = bounds.getHeight() * 0.90;
+        double maxAllowedWidth = bounds.getWidth() * 0.94;
+
+        stage.setMaxHeight(maxAllowedHeight);
+        stage.setMaxWidth(maxAllowedWidth);
+
+        if (prefWidth > 0) {
+            stage.setWidth(Math.min(prefWidth, maxAllowedWidth));
+        }
+        if (prefHeight > 0) {
+            stage.setHeight(Math.min(prefHeight, maxAllowedHeight));
+        }
+
+        stage.centerOnScreen();
+    }
+
+    public static void configureResponsiveModal(Stage stage, Window owner) {
+        configureResponsiveModal(stage, owner, -1, -1);
     }
 
     public static Window getActiveWindow() {

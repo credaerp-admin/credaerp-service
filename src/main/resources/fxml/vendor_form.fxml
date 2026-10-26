@@ -5,7 +5,7 @@
 <?import javafx.scene.layout.*?>
 
 <VBox spacing="20" styleClass="form-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.VendorFormController">
-    <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" style="-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0;">
+    <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" minHeight="150" style="-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0;">
         <VBox spacing="20">
             <padding>
                 <Insets top="25" right="25" bottom="25" left="25"/>
@@ -110,10 +110,8 @@
         </VBox>
     </ScrollPane>
 
-    <Region VBox.vgrow="ALWAYS"/>
-
     <!-- Footer Actions -->
-    <HBox spacing="12" alignment="CENTER_RIGHT" style="-fx-padding: 10 25 25 25;">
+    <HBox spacing="12" alignment="CENTER_RIGHT" style="-fx-padding: 12 25 15 25; -fx-border-color: #dee2e6; -fx-border-width: 1 0 0 0; -fx-background-color: #ffffff;">
         <Button fx:id="cancelBtn" text="Cancel" onAction="#handleCancel" styleClass="secondary-button"/>
         <Button fx:id="saveBtn" text="Save Supplier Profile" onAction="#handleSave" styleClass="primary-button"/>
     </HBox>

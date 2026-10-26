@@ -45,7 +45,7 @@ public final class ThermalPdfExporter {
     private static final float LINE_GAP   = 2.8f;
 
     private static final Color BLACK      = Color.BLACK;
-    private static final Color GREY       = new Color(80, 80, 80);
+    private static final Color GREY       = Color.BLACK;
 
     private ThermalPdfExporter() {}
 
@@ -293,14 +293,14 @@ public final class ThermalPdfExporter {
         // Draw as dashes using repeated short string segments that fit
         float x = MARGIN;
         cs.beginText();
-        cs.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, SMALL_SZ);
+        cs.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, SMALL_SZ);
         cs.setNonStrokingColor(GREY);
         cs.newLineAtOffset(x, y);
         // Trim dash string to fit within content width
         String d = dash;
         while (!d.isEmpty()) {
             try {
-                float w = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA
+                float w = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD
                         .getStringWidth(d) / 1000f * SMALL_SZ;
                 if (w <= CONTENT_W) break;
                 d = d.substring(0, d.length() - 1).trim();
@@ -318,8 +318,7 @@ public final class ThermalPdfExporter {
         if (font == null) return y;
         String s = san(nul(raw, ""));
         if (s.isEmpty()) return y - lh(sz);
-        cs.beginText(); cs.setNonStrokingColor(c); cs.setFont(font, sz);
-        cs.newLineAtOffset(x, y); cs.showText(s); cs.endText();
+        PdfFontSupport.showHeavyText(cs, font, sz, c, x, y, s);
         return y - lh(sz);
     }
 
@@ -423,7 +422,8 @@ public final class ThermalPdfExporter {
 
     private record Fonts(PDFont body, PDFont bold) {
         static Fonts load(PDDocument pdf) throws IOException {
-            return new Fonts(PdfFontSupport.loadRegular(pdf), PdfFontSupport.loadBold(pdf));
+            PDFont print = PdfFontSupport.loadBold(pdf);
+            return new Fonts(print, print);
         }
     }
 }

@@ -32,7 +32,7 @@ final class PrintDesignSupport {
     private static final String FONT_FAMILY = "Arial";
     private static final String HEAD_FONT_FAMILY = "Arial";
     private static final String COLOR_TEXT = "#111111";
-    private static final String COLOR_MUTED = "#333333";
+    private static final String COLOR_MUTED = "#111111";
     private static final String COLOR_BORDER = "#111111";
     private static final String COLOR_SOFT = "#f7f7f7";
     private static final String COLOR_PAGE = "#FFFFFF";
@@ -51,7 +51,8 @@ final class PrintDesignSupport {
         VBox root = new VBox(8);
         root.setStyle("-fx-background-color: " + COLOR_PAGE + ";" +
                 "-fx-border-color: " + COLOR_BORDER + ";" +
-                "-fx-font-family: '" + FONT_FAMILY + "';");
+                "-fx-font-family: '" + FONT_FAMILY + "';" +
+                "-fx-font-weight: bold;");
         root.setPadding(new Insets(10));
         root.setPrefWidth(prefWidth);
         return root;
@@ -71,7 +72,7 @@ final class PrintDesignSupport {
         String addrText = safe(settings != null ? settings.getFullAddress() : null, "");
         if (!addrText.isBlank()) {
             Label address = new Label(addrText);
-            address.setFont(Font.font(FONT_FAMILY, 10));
+            address.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 10));
             address.setTextFill(Color.web(COLOR_MUTED));
             address.setWrapText(true);
             brandBox.getChildren().add(address);
@@ -80,7 +81,7 @@ final class PrintDesignSupport {
         String contactText = buildContactLine(settings);
         if (!contactText.isBlank()) {
             Label contact = new Label(contactText);
-            contact.setFont(Font.font(FONT_FAMILY, 10));
+            contact.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 10));
             contact.setTextFill(Color.web(COLOR_MUTED));
             contact.setWrapText(true);
             brandBox.getChildren().add(contact);
@@ -89,7 +90,7 @@ final class PrintDesignSupport {
         String complianceText = buildComplianceLine(settings);
         if (!complianceText.isBlank()) {
             Label compliance = new Label(complianceText);
-            compliance.setFont(Font.font(FONT_FAMILY, 9.5));
+            compliance.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 9.5));
             compliance.setTextFill(Color.web(COLOR_TEXT));
             compliance.setWrapText(true);
             brandBox.getChildren().add(compliance);
@@ -173,6 +174,7 @@ final class PrintDesignSupport {
         table.setSelectionModel(null);
         table.setFocusTraversable(false);
         table.setStyle("-fx-font-size: 9px;" +
+                "-fx-font-weight: bold;" +
                 "-fx-background-color: white;" +
                 "-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-table-header-border-color: transparent;" +
@@ -197,6 +199,9 @@ final class PrintDesignSupport {
         col.setSortable(false);
         col.setReorderable(false);
         col.setCellFactory(column -> new TableCell<>() {
+            {
+                setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.4));
+            }
             @Override
             protected void updateItem(Number item, boolean empty) {
                 super.updateItem(item, empty);
@@ -212,6 +217,16 @@ final class PrintDesignSupport {
         col.setPrefWidth(width);
         col.setSortable(false);
         col.setReorderable(false);
+        col.setCellFactory(column -> new TableCell<>() {
+            {
+                setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.4));
+            }
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : item);
+            }
+        });
         return col;
     }
 
@@ -226,7 +241,7 @@ final class PrintDesignSupport {
             row.setAlignment(Pos.CENTER_RIGHT);
             Label label = new Label(line.label());
             label.setTextFill(Color.web(COLOR_MUTED));
-            label.setFont(Font.font(FONT_FAMILY, 8.6));
+            label.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.6));
             Label value = new Label(formatCurrency(line.amount()));
             value.setTextFill(Color.web(COLOR_TEXT));
             value.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.6));
@@ -260,7 +275,7 @@ final class PrintDesignSupport {
             }
             Label label = new Label(line);
             label.setWrapText(true);
-            label.setFont(Font.font(FONT_FAMILY, 8.3));
+            label.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.3));
             label.setTextFill(Color.web(COLOR_MUTED));
             box.getChildren().add(label);
         }
@@ -277,7 +292,7 @@ final class PrintDesignSupport {
         heading.setTextFill(Color.web(COLOR_TEXT));
         Label detail = new Label(body);
         detail.setWrapText(true);
-        detail.setFont(Font.font(FONT_FAMILY, 8.3));
+        detail.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.3));
         detail.setTextFill(Color.web(COLOR_TEXT));
         box.getChildren().addAll(heading, detail);
         return box;
@@ -302,7 +317,7 @@ final class PrintDesignSupport {
         divider.setPadding(new Insets(16, 0, 0, 0));
 
         Label line = new Label(signerLabel);
-        line.setFont(Font.font(FONT_FAMILY, 8.2));
+        line.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.2));
         line.setTextFill(Color.web(COLOR_MUTED));
 
         box.getChildren().addAll(heading, signer, divider, line);
@@ -328,7 +343,7 @@ final class PrintDesignSupport {
         footer.setPadding(new Insets(5, 0, 0, 0));
         footer.setStyle("-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-border-width: 1 0 0 0;");
-        footer.setFont(Font.font(FONT_FAMILY, 9));
+        footer.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 9));
         footer.setTextFill(Color.web(COLOR_MUTED));
         return footer;
     }
@@ -407,7 +422,7 @@ final class PrintDesignSupport {
     private static Label value(String text) {
         Label label = new Label(safe(text, "-"));
         label.setWrapText(true);
-        label.setFont(Font.font(FONT_FAMILY, 8.4));
+        label.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.4));
         label.setTextFill(Color.web(COLOR_TEXT));
         return label;
     }
@@ -417,7 +432,7 @@ final class PrintDesignSupport {
             private final Label label = new Label();
             {
                 label.setWrapText(true);
-                label.setFont(Font.font(FONT_FAMILY, 8.4));
+                label.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.4));
                 label.setTextFill(Color.web(COLOR_TEXT));
                 label.setMaxWidth(Double.MAX_VALUE);
             }

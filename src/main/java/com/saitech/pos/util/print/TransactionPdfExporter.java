@@ -31,7 +31,7 @@ public final class TransactionPdfExporter {
     private static final Color HDR_FILL  = new Color(245, 248, 250), ROW_ALT   = new Color(251, 253, 254);
     private static final Color BOX_FILL  = new Color(246, 249, 251), NOTICE_BG = new Color(255, 248, 244);
     private static final Color BORDER    = new Color(217, 227, 234), RULE      = new Color(217, 227, 234);
-    private static final Color INK       = new Color(22, 50, 71),    MUTED     = new Color(96, 114, 132);
+    private static final Color INK       = new Color(0, 0, 0),       MUTED     = new Color(0, 0, 0);
 
     private TransactionPdfExporter() {}
 
@@ -302,8 +302,7 @@ public final class TransactionPdfExporter {
     private static float txt(PDPageContentStream cs, PDFont font, float sz, Color c,
                              float x, float y, String raw) throws IOException {
         String s = san(nul(raw, "-"));
-        cs.beginText(); cs.setNonStrokingColor(c); cs.setFont(font, sz);
-        cs.newLineAtOffset(x, y); cs.showText(s); cs.endText();
+        PdfFontSupport.showHeavyText(cs, font, sz, c, x, y, s);
         return y - lh(sz);
     }
 
@@ -449,7 +448,8 @@ public final class TransactionPdfExporter {
 
     private record Fonts(PDFont body, PDFont bold) {
         static Fonts load(PDDocument pdf) throws IOException {
-            return new Fonts(PdfFontSupport.loadRegular(pdf), PdfFontSupport.loadBold(pdf));
+            PDFont print = PdfFontSupport.loadBold(pdf);
+            return new Fonts(print, print);
         }
     }
 

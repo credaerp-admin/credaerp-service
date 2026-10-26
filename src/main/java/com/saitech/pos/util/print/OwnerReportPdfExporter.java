@@ -33,8 +33,8 @@ public final class OwnerReportPdfExporter {
     // Executive Color Palette
     private static final Color NAVY_DARK    = new Color(22, 50, 71);    // #163247 - Main brand / headers
     private static final Color NAVY_ACCENT  = new Color(31, 95, 139);   // #1F5F8B - Accent lines / badges
-    private static final Color TEXT_MAIN    = new Color(26, 32, 44);    // #1A202C - Primary text
-    private static final Color TEXT_MUTED   = new Color(100, 116, 139); // #64748B - Secondary labels
+    private static final Color TEXT_MAIN    = new Color(0, 0, 0);       // Primary text
+    private static final Color TEXT_MUTED   = new Color(0, 0, 0);       // Secondary labels print as black
     private static final Color BG_CARD      = new Color(248, 250, 252); // #F8FAFC - Card backgrounds
     private static final Color BORDER_LIGHT = new Color(226, 232, 240); // #E2E8F0 - Divider borders
     private static final Color BG_TBL_HDR   = new Color(241, 245, 249); // #F1F5F9 - Table header fill
@@ -136,7 +136,7 @@ public final class OwnerReportPdfExporter {
             pdf.addPage(page);
 
             PDFont bold = PdfFontSupport.loadBold(pdf);
-            PDFont regular = PdfFontSupport.loadRegular(pdf);
+            PDFont regular = bold;
 
             try (PDPageContentStream cs = new PDPageContentStream(pdf, page)) {
                 float y = PAGE_H - MARGIN;
@@ -565,12 +565,7 @@ public final class OwnerReportPdfExporter {
     private static void text(PDPageContentStream cs, PDFont font, float sz, Color c,
                              float x, float y, String s) throws IOException {
         String clean = sanitize(s);
-        cs.beginText();
-        cs.setFont(font, sz);
-        cs.setNonStrokingColor(c);
-        cs.newLineAtOffset(x, y);
-        cs.showText(clean);
-        cs.endText();
+        PdfFontSupport.showHeavyText(cs, font, sz, c, x, y, clean);
     }
 
     private static void rightText(PDPageContentStream cs, PDFont font, float sz, Color c,

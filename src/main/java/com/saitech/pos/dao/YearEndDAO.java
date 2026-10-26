@@ -82,7 +82,7 @@ public class YearEndDAO {
                 "SELECT COUNT(*) FROM item_batch WHERE tenant_id=? AND quantity>0 AND expiry_date IS NOT NULL AND expiry_date < CURRENT_DATE",
                 tenantId);
             boolean closed = queryInt(conn,
-                "SELECT COUNT(*) FROM financial_year_closure WHERE tenant_id=? AND fy_end_date=?",
+                "SELECT COUNT(*) FROM financial_year_closure WHERE tenant_id=? AND fy_end_date=? AND status='CLOSED'",
                 tenantId, java.sql.Date.valueOf(fyEnd)) > 0;
             return new PreFlightResult(unclosed, held, advOrders, unfiledGst, negStock, expiredStock, closed);
         } catch (SQLException e) {
@@ -127,6 +127,17 @@ public class YearEndDAO {
                 int tenantId = tenantIdSupplier.getAsInt();
                 String financialYearLabel = buildFinancialYearLabel(fyEnd);
                 
+                // Clean up any previous REOPENED closure for this period before creating a fresh closure
+                String sqlCleanReopened = "DELETE FROM financial_year_closure WHERE tenant_id = ? AND fy_end_date = ? AND status = 'REOPENED'";
+                try (PreparedStatement ps = conn.prepareStatement(sqlCleanReopened)) {
+                    ps.setInt(1, tenantId);
+                    ps.setDate(2, Date.valueOf(fyEnd));
+                    int cleaned = ps.executeUpdate();
+                    if (cleaned > 0) {
+                        logger.info("Cleaned up {} previous REOPENED closure record(s) for FY end {}", cleaned, fyEnd);
+                    }
+                }
+
                 // 1. Insert header
                 int closureId = insertClosure(conn, fyStart, fyEnd, financialYearLabel, tenantId);
 
@@ -1265,8 +1276,9 @@ public class YearEndDAO {
                 netPurchases = BigDecimal.ZERO;
             }
 
-            if (openingStockValue.add(netPurchases).compareTo(closingStockValue) < 0) {
-                openingStockValue = closingStockValue.subtract(netPurchases);
+            BigDecimal itemCogs = queryPeriodItemCogs(conn, tenantId, fyStart, fyEnd);
+            if (openingStockValue.compareTo(BigDecimal.ZERO) == 0 || openingStockValue.add(netPurchases).compareTo(closingStockValue) < 0) {
+                openingStockValue = closingStockValue.add(itemCogs).subtract(netPurchases);
                 if (openingStockValue.compareTo(BigDecimal.ZERO) < 0) {
                     openingStockValue = BigDecimal.ZERO;
                 }
@@ -1278,8 +1290,8 @@ public class YearEndDAO {
             }
 
             BigDecimal cogs = openingStockValue.add(netPurchases).subtract(closingStockValue);
-            if (cogs.compareTo(BigDecimal.ZERO) < 0) {
-                cogs = BigDecimal.ZERO;
+            if (cogs.compareTo(BigDecimal.ZERO) <= 0 && itemCogs.compareTo(BigDecimal.ZERO) > 0) {
+                cogs = itemCogs;
             }
 
             BigDecimal grossProfit;
@@ -1390,6 +1402,33 @@ public class YearEndDAO {
         return sum;
     }
 
+    private BigDecimal queryPeriodItemCogs(Connection conn, int tenantId, LocalDate start, LocalDate end) throws SQLException {
+        String sql = "SELECT ( " +
+                "  COALESCE((SELECT SUM(COALESCE(si.purchase_rate, 0) * (COALESCE(si.quantity, 0)::numeric + COALESCE(si.loose_quantity, 0)::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0))) " +
+                "            FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
+                "            WHERE sinv.tenant_id = ? AND sinv.invoice_date::date >= ? AND sinv.invoice_date::date <= ? AND (sinv.status IS NULL OR sinv.status != 'CANCELLED')), 0) - " +
+                "  COALESCE((SELECT SUM(COALESCE(si.purchase_rate, sri.rate, 0) * (COALESCE(sri.quantity, 0)::numeric + COALESCE(sri.loose_quantity, 0)::numeric / NULLIF(COALESCE(sri.unit_ratio, 1), 0))) " +
+                "            FROM sales_return_item sri JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
+                "            LEFT JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +
+                "            WHERE sr.tenant_id = ? AND sr.return_date::date >= ? AND sr.return_date::date <= ?), 0) " +
+                ") AS net_item_cost";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, Date.valueOf(start));
+            ps.setDate(3, Date.valueOf(end));
+            ps.setInt(4, tenantId);
+            ps.setDate(5, Date.valueOf(start));
+            ps.setDate(6, Date.valueOf(end));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    BigDecimal cost = JdbcUtil.safeGetBigDecimal(rs, "net_item_cost");
+                    return cost.compareTo(BigDecimal.ZERO) > 0 ? cost : BigDecimal.ZERO;
+                }
+            }
+        }
+        return BigDecimal.ZERO;
+    }
+
     // ========== GAP 3: GSTR-9 Annual Summary ==========
 
     public record GstAnnualSummary(
@@ -1400,7 +1439,7 @@ public class YearEndDAO {
             int invoiceCount, int returnCount) {}
 
     public GstAnnualSummary calculateAnnualGstSummary(java.time.LocalDate fyStart, java.time.LocalDate fyEnd) {
-        String sql = "SELECT id FROM financial_year_closure WHERE fy_start_date = ? AND fy_end_date = ? AND tenant_id = ? ORDER BY id DESC LIMIT 1";
+        String sql = "SELECT id FROM financial_year_closure WHERE fy_start_date = ? AND fy_end_date = ? AND tenant_id = ? AND status = 'CLOSED' ORDER BY id DESC LIMIT 1";
         try (java.sql.Connection conn = connectionProvider.getConnection();
              java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setDate(1, java.sql.Date.valueOf(fyStart));

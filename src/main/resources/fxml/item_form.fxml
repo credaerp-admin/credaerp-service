@@ -18,7 +18,7 @@
         <Button text="Import Reference Data" onAction="#handleBulkImport" styleClass="secondary-button" style="-fx-border-color: -t-primary;"/>
     </HBox>
 
-    <ScrollPane fitToWidth="true" styleClass="premium-scroll-pane" prefHeight="500">
+    <ScrollPane fitToWidth="true" styleClass="premium-scroll-pane" VBox.vgrow="ALWAYS" minHeight="150" prefHeight="450">
         <VBox spacing="15">
 
             <!-- Basic Information Card -->

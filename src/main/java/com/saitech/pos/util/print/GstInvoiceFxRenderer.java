@@ -29,7 +29,7 @@ final class GstInvoiceFxRenderer {
     private static final String FONT_BODY = "Courier New";
     private static final String FONT_HEAD = "Arial";
     private static final String COLOR_TEXT = "#111111";
-    private static final String COLOR_MUTED = "#444444";
+    private static final String COLOR_MUTED = "#111111";
     private static final String COLOR_BORDER = "#111111";
     private static final String COLOR_SURFACE = "#eef2f5";
 
@@ -698,7 +698,7 @@ final class GstInvoiceFxRenderer {
         label.setWrapText(true);
         label.setTextFill(Color.web(color));
         label.setAlignment(alignment);
-        label.setFont(Font.font(fontFamily, bold ? FontWeight.BOLD : FontWeight.NORMAL, size));
+        label.setFont(Font.font(fontFamily, FontWeight.BOLD, size));
         label.setMaxWidth(Double.MAX_VALUE);
         return label;
     }

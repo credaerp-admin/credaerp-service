@@ -93,8 +93,8 @@ public class CADashboardService {
     public int getClosureIdForPeriod(LocalDate start, LocalDate end) {
         int tenantId = TenantContext.getCurrentTenantId();
         String sql = "SELECT id FROM financial_year_closure " +
-                     "WHERE tenant_id = ? AND fy_start_date = ? AND fy_end_date = ? AND status = 'CLOSED' " +
-                     "LIMIT 1";
+                     "WHERE tenant_id = ? AND fy_start_date <= ? AND fy_end_date >= ? AND status = 'CLOSED' " +
+                     "ORDER BY id DESC LIMIT 1";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, tenantId);
@@ -110,13 +110,14 @@ public class CADashboardService {
     }
 
     /**
-     * Returns the FY label of the most recent open (not yet closed) financial year
-     * whose start date falls on or before the given date, or null if not found.
+     * Returns the FY status ('CLOSED' or 'OPEN' / 'REOPENED') for the financial year
+     * covering the given date range.
      */
     public String getFyStatusLabel(LocalDate start, LocalDate end) {
         int tenantId = TenantContext.getCurrentTenantId();
         String sql = "SELECT status FROM financial_year_closure " +
-                     "WHERE tenant_id = ? AND fy_start_date = ? AND fy_end_date = ? LIMIT 1";
+                     "WHERE tenant_id = ? AND fy_start_date <= ? AND fy_end_date >= ? " +
+                     "ORDER BY CASE WHEN status = 'CLOSED' THEN 1 ELSE 2 END, id DESC LIMIT 1";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, tenantId);
@@ -158,33 +159,38 @@ public class CADashboardService {
             BigDecimal closingStock = new InventoryValuationService().calculateTotalInventoryValuation();
             if (closingStock == null) closingStock = BigDecimal.ZERO;
 
-            // 3. Net sales and purchases from sales/purchase invoices and returns
+            // 3. Net sales, purchases, and cost of goods sold from sales/purchase invoices and returns
             BigDecimal totalSales = BigDecimal.ZERO, salesReturns = BigDecimal.ZERO;
             BigDecimal totalPurchases = BigDecimal.ZERO, purchaseReturns = BigDecimal.ZERO;
+            BigDecimal itemCostOfSales = BigDecimal.ZERO, itemCostOfReturns = BigDecimal.ZERO;
+
             String sqlSP = "SELECT " +
                 "(SELECT COALESCE(SUM(total_amount), 0) FROM sales_invoice WHERE tenant_id = ? AND invoice_date::date >= ? AND invoice_date::date <= ? AND (status IS NULL OR status != 'CANCELLED')) AS sales, " +
                 "(SELECT COALESCE(SUM(net_amount), 0) FROM sales_return WHERE tenant_id = ? AND return_date::date >= ? AND return_date::date <= ?) AS sale_ret, " +
                 "(SELECT COALESCE(SUM(net_amount), 0) FROM purchase_invoice WHERE tenant_id = ? AND invoice_date::date >= ? AND invoice_date::date <= ?) AS purch, " +
-                "(SELECT COALESCE(SUM(net_amount), 0) FROM purchase_return WHERE tenant_id = ? AND return_date::date >= ? AND return_date::date <= ?) AS purch_ret";
+                "(SELECT COALESCE(SUM(net_amount), 0) FROM purchase_return WHERE tenant_id = ? AND return_date::date >= ? AND return_date::date <= ?) AS purch_ret, " +
+                "(SELECT COALESCE(SUM(COALESCE(si.purchase_rate, 0) * (COALESCE(si.quantity, 0)::numeric + COALESCE(si.loose_quantity, 0)::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0))), 0) " +
+                " FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
+                " WHERE sinv.tenant_id = ? AND sinv.invoice_date::date >= ? AND sinv.invoice_date::date <= ? AND (sinv.status IS NULL OR sinv.status != 'CANCELLED')) AS item_cost, " +
+                "(SELECT COALESCE(SUM(COALESCE(si.purchase_rate, sri.rate, 0) * (COALESCE(sri.quantity, 0)::numeric + COALESCE(sri.loose_quantity, 0)::numeric / NULLIF(COALESCE(sri.unit_ratio, 1), 0))), 0) " +
+                " FROM sales_return_item sri " +
+                " JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
+                " LEFT JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +
+                " WHERE sr.tenant_id = ? AND sr.return_date::date >= ? AND sr.return_date::date <= ?) AS return_cost";
             try (PreparedStatement ps = conn.prepareStatement(sqlSP)) {
-                ps.setInt(1, tenantId);
-                ps.setDate(2, Date.valueOf(fyStart));
-                ps.setDate(3, Date.valueOf(fyEnd));
-                ps.setInt(4, tenantId);
-                ps.setDate(5, Date.valueOf(fyStart));
-                ps.setDate(6, Date.valueOf(fyEnd));
-                ps.setInt(7, tenantId);
-                ps.setDate(8, Date.valueOf(fyStart));
-                ps.setDate(9, Date.valueOf(fyEnd));
-                ps.setInt(10, tenantId);
-                ps.setDate(11, Date.valueOf(fyStart));
-                ps.setDate(12, Date.valueOf(fyEnd));
+                for (int i = 0; i < 6; i++) {
+                    ps.setInt(i * 3 + 1, tenantId);
+                    ps.setDate(i * 3 + 2, Date.valueOf(fyStart));
+                    ps.setDate(i * 3 + 3, Date.valueOf(fyEnd));
+                }
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        totalSales     = JdbcUtil.safeGetBigDecimal(rs, "sales");
-                        salesReturns   = JdbcUtil.safeGetBigDecimal(rs, "sale_ret");
-                        totalPurchases = JdbcUtil.safeGetBigDecimal(rs, "purch");
-                        purchaseReturns= JdbcUtil.safeGetBigDecimal(rs, "purch_ret");
+                        totalSales        = JdbcUtil.safeGetBigDecimal(rs, "sales");
+                        salesReturns      = JdbcUtil.safeGetBigDecimal(rs, "sale_ret");
+                        totalPurchases    = JdbcUtil.safeGetBigDecimal(rs, "purch");
+                        purchaseReturns   = JdbcUtil.safeGetBigDecimal(rs, "purch_ret");
+                        itemCostOfSales   = JdbcUtil.safeGetBigDecimal(rs, "item_cost");
+                        itemCostOfReturns = JdbcUtil.safeGetBigDecimal(rs, "return_cost");
                     }
                 }
             }
@@ -195,11 +201,16 @@ public class CADashboardService {
                 netPurchases = BigDecimal.ZERO;
             }
 
+            BigDecimal itemCogs = itemCostOfSales.subtract(itemCostOfReturns);
+            if (itemCogs.compareTo(BigDecimal.ZERO) < 0) {
+                itemCogs = BigDecimal.ZERO;
+            }
+
             // In an unclosed or ongoing financial period without prior year closure records,
-            // existing inventory carried forward must be recognized in opening stock so that
-            // closingStock does not exceed (openingStock + netPurchases) producing negative COGS.
-            if (openingStock.add(netPurchases).compareTo(closingStock) < 0) {
-                openingStock = closingStock.subtract(netPurchases);
+            // opening stock is derived using the trading account equation:
+            // Opening Stock = Closing Stock + COGS - Net Purchases
+            if (openingStock.compareTo(BigDecimal.ZERO) == 0 || openingStock.add(netPurchases).compareTo(closingStock) < 0) {
+                openingStock = closingStock.add(itemCogs).subtract(netPurchases);
                 if (openingStock.compareTo(BigDecimal.ZERO) < 0) {
                     openingStock = BigDecimal.ZERO;
                 }
@@ -211,8 +222,8 @@ public class CADashboardService {
             }
 
             BigDecimal cogs = openingStock.add(netPurchases).subtract(closingStock);
-            if (cogs.compareTo(BigDecimal.ZERO) < 0) {
-                cogs = BigDecimal.ZERO;
+            if (cogs.compareTo(BigDecimal.ZERO) <= 0 && itemCogs.compareTo(BigDecimal.ZERO) > 0) {
+                cogs = itemCogs;
             }
 
             BigDecimal grossProfit;

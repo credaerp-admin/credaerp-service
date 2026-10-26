@@ -27,7 +27,7 @@ public final class TransactionPrintLayout {
     private static final double FIRST_PAGE_ROW_BUDGET = 520;
     private static final double CONTINUATION_ROW_BUDGET = 680;
     private static final String COLOR_TEXT = "#111111";
-    private static final String COLOR_MUTED = "#333333";
+    private static final String COLOR_MUTED = "#111111";
     private static final String COLOR_BORDER = "#111111";
     private static final String COLOR_SOFT = "#f3f3f3";
 
@@ -286,7 +286,7 @@ public final class TransactionPrintLayout {
 
     private static Label invoiceText(String value, double size, boolean bold) {
         Label label = new Label(value == null ? "-" : value);
-        label.setFont(Font.font("Arial", bold ? FontWeight.BOLD : FontWeight.NORMAL, size));
+        label.setFont(Font.font("Arial", FontWeight.BOLD, size));
         label.setTextFill(Color.web(COLOR_TEXT));
         label.setWrapText(true);
         return label;
@@ -496,7 +496,7 @@ public final class TransactionPrintLayout {
                         com.saitech.pos.util.GstEInvoiceUtil.generateQrCodeFx(document.signedQrCode(), 72, 72));
                 VBox qrBox = new VBox(4, qrView, new Label("E-Invoice QR"));
                 qrBox.setAlignment(Pos.CENTER);
-                ((Label)qrBox.getChildren().get(1)).setFont(Font.font("Arial", 7));
+                ((Label)qrBox.getChildren().get(1)).setFont(Font.font("Arial", FontWeight.BOLD, 7));
                 HBox footerWithQr = new HBox(15, left.getChildren().isEmpty() ? new Region() : left, qrBox, right);
                 HBox.setHgrow(left, Priority.ALWAYS);
                 root.getChildren().add(footerWithQr);
@@ -540,7 +540,7 @@ public final class TransactionPrintLayout {
         row.setStyle("-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-border-width: 1 0 0 0;");
         Label label = new Label("No line items available.");
-        label.setFont(Font.font("Courier New", 8.4));
+        label.setFont(Font.font("Courier New", FontWeight.BOLD, 8.4));
         label.setTextFill(Color.web(COLOR_MUTED));
         label.setWrapText(true);
         label.setPadding(new Insets(6, 6, 6, 6));
@@ -573,7 +573,7 @@ public final class TransactionPrintLayout {
 
             Label label = new Label(text == null || text.isBlank() ? "-" : text);
             label.setWrapText(true);
-            label.setFont(Font.font("Courier New", header ? FontWeight.BOLD : FontWeight.NORMAL, header ? 8.4 : 8.3));
+            label.setFont(Font.font("Courier New", FontWeight.BOLD, header ? 8.4 : 8.3));
             label.setTextFill(Color.web(header ? COLOR_TEXT : COLOR_TEXT));
             label.setPadding(new Insets(header ? 5 : 4, 5, header ? 5 : 4, 5));
             label.setMaxWidth(width - 2);

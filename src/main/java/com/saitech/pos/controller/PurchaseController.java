@@ -1120,10 +1120,9 @@ public class PurchaseController implements Initializable {
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("Add New Vendor");
-            dialogStage.initModality(Modality.WINDOW_MODAL);
-            dialogStage.initOwner(vendorComboBox.getScene().getWindow());
             Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
+            UiUtil.configureResponsiveModal(dialogStage, vendorComboBox.getScene().getWindow(), 750, 650);
 
             VendorFormController controller = loader.getController();
             dialogStage.showAndWait();

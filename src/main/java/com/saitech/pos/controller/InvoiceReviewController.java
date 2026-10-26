@@ -665,9 +665,8 @@ public class InvoiceReviewController {
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("Add New Vendor");
-            dialogStage.initModality(javafx.stage.Modality.WINDOW_MODAL);
-            dialogStage.initOwner(vendorSearchComboBox.getScene().getWindow());
             dialogStage.setScene(com.saitech.pos.util.UiUtil.createStyledScene(getClass(), page));
+            com.saitech.pos.util.UiUtil.configureResponsiveModal(dialogStage, vendorSearchComboBox.getScene().getWindow(), 750, 650);
 
             VendorFormController controller = loader.getController();
             

@@ -31,7 +31,7 @@ public final class ReportPdfExporter {
     private static final Color HDR_FILL = new Color(245, 248, 250), ROW_ALT  = new Color(251, 253, 254);
     private static final Color BOX_FILL = new Color(246, 249, 251), BORDER   = new Color(217, 227, 234);
     private static final Color RULE     = new Color(217, 227, 234), ACCENT   = new Color(31, 95, 139);
-    private static final Color INK      = new Color(22, 50, 71),    MUTED    = new Color(96, 114, 132);
+    private static final Color INK      = new Color(0, 0, 0),       MUTED    = new Color(0, 0, 0);
 
     private ReportPdfExporter() {}
 
@@ -230,8 +230,7 @@ public final class ReportPdfExporter {
     private static float txt(PDPageContentStream cs, PDFont font, float sz, Color c,
                              float x, float y, String raw) throws IOException {
         String s = san(nul(raw, "-"));
-        cs.beginText(); cs.setFont(font, sz); cs.setNonStrokingColor(c);
-        cs.newLineAtOffset(x, y); cs.showText(s); cs.endText();
+        PdfFontSupport.showHeavyText(cs, font, sz, c, x, y, s);
         return y - lh(sz);
     }
 
@@ -437,7 +436,8 @@ public final class ReportPdfExporter {
 
     private record Fonts(PDFont body, PDFont bold) {
         static Fonts load(PDDocument pdf) throws IOException {
-            return new Fonts(PdfFontSupport.loadRegular(pdf), PdfFontSupport.loadBold(pdf));
+            PDFont print = PdfFontSupport.loadBold(pdf);
+            return new Fonts(print, print);
         }
     }
 
