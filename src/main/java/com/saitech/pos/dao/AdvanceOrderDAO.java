@@ -8,6 +8,7 @@ import com.saitech.pos.model.CustomerLedgerEntry;
 import com.saitech.pos.service.GeneralLedgerService;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
+import com.saitech.pos.util.PharmacyQuantityUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
@@ -1234,12 +1235,16 @@ public class AdvanceOrderDAO {
             }
             List<AdvanceOrderItem> items = getItemsForOrder(conn, orderId);
             Map<Integer, BigDecimal> batchMrpById = loadBatchMrpById(conn, items, tenantId);
+            // Load effective pack sizes (ratio) so we can convert unit-qty → pack count correctly
+            Map<Integer, BigDecimal> packSizeByItemId = loadItemPackSizes(conn, items, tenantId);
             BigDecimal orderTotal = BigDecimal.ZERO;
             for (AdvanceOrderItem item : items) {
                 if (item == null || item.getQuantity() <= 0) {
                     continue;
                 }
                 BigDecimal fallbackMrp = item.getUnitMrp() != null ? item.getUnitMrp() : BigDecimal.ZERO;
+                // Pack size for this item (number of individual units per pack/strip)
+                BigDecimal itemPackSize = packSizeByItemId.getOrDefault(item.getItemId(), BigDecimal.ONE);
                 BigDecimal receivedValue = BigDecimal.ZERO;
                 int receivedQty = 0;
                 if (item.getProcurementReceipts() != null) {
@@ -1247,18 +1252,28 @@ public class AdvanceOrderDAO {
                         if (receipt == null || receipt.getQuantityReceived() <= 0) {
                             continue;
                         }
+                        // batchMrp is the PACK price (e.g. ₹241.28 per strip of 15).
+                        // receipt.getQuantityReceived() is in INDIVIDUAL units (e.g. 15 tablets).
+                        // Use calculateTotalValue to normalise: mrp × (units / packSize).
                         BigDecimal batchMrp = receipt.getBatchId() != null && receipt.getBatchId() > 0
                                 ? batchMrpById.getOrDefault(receipt.getBatchId(), fallbackMrp)
                                 : fallbackMrp;
-                        receivedValue = receivedValue.add(batchMrp.multiply(BigDecimal.valueOf(receipt.getQuantityReceived())));
+                        receivedValue = receivedValue.add(
+                                PharmacyQuantityUtil.calculateTotalValue(
+                                        batchMrp, 0, receipt.getQuantityReceived(), itemPackSize));
                         receivedQty += receipt.getQuantityReceived();
                     }
                 }
                 int effectiveReceivedQty = Math.min(item.getQuantity(), Math.max(0, receivedQty));
                 int remainingQty = Math.max(0, item.getQuantity() - effectiveReceivedQty);
-                BigDecimal lineTotal = receivedValue.add(fallbackMrp.multiply(BigDecimal.valueOf(remainingQty)));
-                BigDecimal effectiveUnitMrp = item.getQuantity() > 0
-                        ? lineTotal.divide(BigDecimal.valueOf(item.getQuantity()), 2, RoundingMode.HALF_UP)
+                BigDecimal lineTotal = receivedValue.add(
+                        PharmacyQuantityUtil.calculateTotalValue(fallbackMrp, 0, remainingQty, itemPackSize));
+                // Keep unit_mrp as the pack-level price (not per-tablet), consistent with how
+                // the form saves it and how AdvanceOrderPrintLayout uses it.
+                BigDecimal effectivePackCount = PharmacyQuantityUtil.computeEffectivePackCount(
+                        0, item.getQuantity(), itemPackSize);
+                BigDecimal effectiveUnitMrp = effectivePackCount.compareTo(BigDecimal.ZERO) > 0
+                        ? lineTotal.divide(effectivePackCount, 2, RoundingMode.HALF_UP)
                         : fallbackMrp;
                 item.setUnitMrp(effectiveUnitMrp);
                 orderTotal = orderTotal.add(lineTotal);
@@ -1307,6 +1322,44 @@ public class AdvanceOrderDAO {
             }
         }
         return mrpByBatchId;
+    }
+
+    /**
+     * Loads the effective pack size (ratio) for each item referenced in the given item list.
+     * The result map (itemId → packSize) is used by {@link #recomputeEstimatedTotals} to
+     * convert individual-unit quantities to pack counts before multiplying by the pack MRP.
+     */
+    private Map<Integer, BigDecimal> loadItemPackSizes(Connection conn,
+                                                        List<AdvanceOrderItem> items,
+                                                        int tenantId) throws SQLException {
+        Set<Integer> itemIds = new LinkedHashSet<>();
+        for (AdvanceOrderItem item : items) {
+            if (item != null && item.getItemId() > 0) {
+                itemIds.add(item.getItemId());
+            }
+        }
+        if (itemIds.isEmpty()) {
+            return Map.of();
+        }
+        // Use GREATEST of ratio and pack_size (whichever is bigger and > 1) as the effective pack size.
+        String sql = "SELECT id, GREATEST(COALESCE(ratio, 1), COALESCE(pack_size, 1)) AS eff_pack_size " +
+                "FROM item WHERE tenant_id = ? AND id IN (" + buildPlaceholders(itemIds.size()) + ")";
+        Map<Integer, BigDecimal> packSizeByItemId = new LinkedHashMap<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            int paramIndex = 1;
+            ps.setInt(paramIndex++, tenantId);
+            for (Integer id : itemIds) {
+                ps.setInt(paramIndex++, id);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal ps2 = JdbcUtil.safeGetBigDecimal(rs, "eff_pack_size");
+                    packSizeByItemId.put(JdbcUtil.safeGetInt(rs, "id"),
+                            ps2 != null && ps2.compareTo(BigDecimal.ONE) > 0 ? ps2 : BigDecimal.ONE);
+                }
+            }
+        }
+        return packSizeByItemId;
     }
 
     private void updateOrderItemUnitMrp(Connection conn, List<AdvanceOrderItem> items, int tenantId) throws SQLException {
