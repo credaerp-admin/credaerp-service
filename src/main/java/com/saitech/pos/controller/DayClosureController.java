@@ -53,6 +53,7 @@ public class DayClosureController implements Initializable {
     @FXML private Label systemUpiLabel;
     @FXML private Label systemCardLabel;
     @FXML private Label systemTotalLabel;
+    @FXML private Label totalShiftSalesLabel;
     
     @FXML private TextField openingBalanceField;
     @FXML private Button btnFetchLastCash;
@@ -348,6 +349,16 @@ public class DayClosureController implements Initializable {
                 .add(currentClosure.getSystemOther());
         currentClosure.setSystemTotalExpected(expected);
         systemTotalLabel.setText(String.format("Rs. %,.2f", expected));
+
+        if (totalShiftSalesLabel != null) {
+            BigDecimal totalSales = currentClosure.getSystemCash()
+                    .add(currentClosure.getSystemUpi())
+                    .add(currentClosure.getSystemCard())
+                    .add(currentClosure.getSystemBankTransfer())
+                    .add(currentClosure.getSystemCredit())
+                    .add(currentClosure.getSystemOther());
+            totalShiftSalesLabel.setText(String.format("Rs. %,.2f", totalSales));
+        }
 
         if (expectedDrawerCashLabel != null) {
             BigDecimal expectedDrawerCash = currentClosure.getOpeningBalance()

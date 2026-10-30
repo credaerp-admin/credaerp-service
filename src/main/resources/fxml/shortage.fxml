@@ -23,7 +23,7 @@
             <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="280"/>
             <TableColumn fx:id="qtyCol" text="Qty" prefWidth="60"/>
             <TableColumn fx:id="dateCol" text="Date Added" prefWidth="130"/>
-            <TableColumn fx:id="vendorSelectCol" text="Assign Vendor" prefWidth="220"/>
+            <TableColumn fx:id="vendorSelectCol" text="Suggested Vendor" prefWidth="220"/>
             <TableColumn fx:id="actionCol" text="Remove" prefWidth="70"/>
         </columns>
         <columnResizePolicy>

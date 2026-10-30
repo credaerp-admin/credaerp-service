@@ -329,6 +329,61 @@ public class PurchaseOrderHistoryController implements Initializable {
     }
 
     @FXML
+    private void handleChangeVendor() {
+        Shortage selected = orderTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert("Please select an order row to change its vendor.", Alert.AlertType.WARNING);
+            return;
+        }
+
+        if ("Fulfilled".equals(selected.getStatus()) || "Cleared".equals(selected.getStatus())) {
+            showAlert("Cannot change vendor for a fulfilled or cleared order.", Alert.AlertType.WARNING);
+            return;
+        }
+
+        setBusy(true);
+        AppExecutor.execute(() -> {
+            List<Vendor> vendors = new VendorDAO().getAllVendors();
+            javafx.application.Platform.runLater(() -> {
+                setBusy(false);
+                if (vendors.isEmpty()) {
+                    showAlert("No vendors found in Vendor Master.", Alert.AlertType.WARNING);
+                    return;
+                }
+
+                Vendor defaultSelection = vendors.stream()
+                        .filter(v -> v.getId() == selected.getVendorId())
+                        .findFirst()
+                        .orElse(vendors.get(0));
+
+                ChoiceDialog<Vendor> dialog = new ChoiceDialog<>(defaultSelection, vendors);
+                dialog.setTitle("Change Suggested Vendor");
+                dialog.setHeaderText("Item: " + selected.getItemName() + "\nPO Ref: " + (selected.getOrderRef() != null ? selected.getOrderRef() : "Direct"));
+                dialog.setContentText("Select Vendor:");
+
+                @SuppressWarnings("unchecked")
+                ComboBox<Vendor> combo = (ComboBox<Vendor>) dialog.getDialogPane().lookup(".combo-box");
+                if (combo != null) {
+                    combo.setConverter(new javafx.util.StringConverter<>() {
+                        @Override public String toString(Vendor v) { return v == null ? "" : v.getName(); }
+                        @Override public Vendor fromString(String s) { return null; }
+                    });
+                }
+
+                dialog.showAndWait().ifPresent(chosenVendor -> {
+                    if (chosenVendor != null && chosenVendor.getId() != selected.getVendorId()) {
+                        shortageDAO.updateVendor(selected.getId(), chosenVendor.getId());
+                        selected.setVendorId(chosenVendor.getId());
+                        selected.setVendorName(chosenVendor.getName());
+                        orderTable.refresh();
+                        showAlert("Suggested vendor updated to: " + chosenVendor.getName(), Alert.AlertType.INFORMATION);
+                    }
+                });
+            });
+        });
+    }
+
+    @FXML
     private void handleRevertItem() {
         Shortage selected = orderTable.getSelectionModel().getSelectedItem();
         if (selected == null) {

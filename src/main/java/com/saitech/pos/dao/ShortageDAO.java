@@ -23,15 +23,98 @@ public class ShortageDAO {
     private static final Logger logger = LoggerFactory.getLogger(ShortageDAO.class);
 
     public void addToShortage(int itemId, int requestedQty) {
-        String sql = "INSERT INTO shortage (item_id, requested_qty, tenant_id) VALUES (?, ?, ?)";
+        addToShortage(itemId, requestedQty, null);
+    }
+
+    public void addToShortage(int itemId, int requestedQty, Integer vendorId) {
+        if (vendorId == null || vendorId <= 0) {
+            vendorId = resolvePreferredVendorId(itemId);
+        }
+        String sql = "INSERT INTO shortage (item_id, requested_qty, tenant_id, vendor_id) VALUES (?, ?, ?, ?)";
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, itemId);
             ps.setInt(2, requestedQty);
             ps.setInt(3, TenantContext.getCurrentTenantId());
+            if (vendorId != null && vendorId > 0) {
+                ps.setInt(4, vendorId);
+            } else {
+                ps.setNull(4, java.sql.Types.INTEGER);
+            }
             ps.executeUpdate();
         } catch (SQLException e) {
             logger.error("Database error in ShortageDAO", e);
+        }
+    }
+
+    public Integer resolvePreferredVendorId(int itemId) {
+        return resolvePreferredVendorId(itemId, TenantContext.getCurrentTenantId());
+    }
+
+    public Integer resolvePreferredVendorId(int itemId, int tenantId) {
+        if (itemId <= 0) {
+            return null;
+        }
+
+        String recentPurchaseSql = "SELECT p.vendor_id FROM purchase_item pi " +
+                "JOIN purchase_invoice p ON pi.purchase_id = p.id AND p.tenant_id = pi.tenant_id " +
+                "WHERE pi.item_id = ? AND pi.tenant_id = ? AND p.vendor_id IS NOT NULL " +
+                "ORDER BY p.invoice_date DESC, p.id DESC LIMIT 1";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn != null ? conn.prepareStatement(recentPurchaseSql) : null) {
+            if (ps != null) {
+                ps.setInt(1, itemId);
+                ps.setInt(2, tenantId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs != null && rs.next()) {
+                        int vendorId = rs.getInt(1);
+                        if (vendorId > 0) {
+                            return vendorId;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            logger.warn("Could not resolve preferred vendor from purchases for item {}: {}", itemId, e.getMessage());
+        }
+
+        String batchSql = "SELECT vendor_id FROM item_batch " +
+                "WHERE item_id = ? AND tenant_id = ? AND vendor_id IS NOT NULL " +
+                "ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 1";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn != null ? conn.prepareStatement(batchSql) : null) {
+            if (ps != null) {
+                ps.setInt(1, itemId);
+                ps.setInt(2, tenantId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs != null && rs.next()) {
+                        int vendorId = rs.getInt(1);
+                        if (vendorId > 0) {
+                            return vendorId;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            logger.warn("Could not resolve preferred vendor from batches for item {}: {}", itemId, e.getMessage());
+        }
+        return null;
+    }
+
+    public void updateVendor(int shortageId, Integer vendorId) {
+        String sql = "UPDATE shortage SET vendor_id = ? WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (vendorId != null && vendorId > 0) {
+                ps.setInt(1, vendorId);
+            } else {
+                ps.setNull(1, java.sql.Types.INTEGER);
+            }
+            ps.setInt(2, shortageId);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Error updating shortage vendor", e);
         }
     }
 
@@ -329,8 +412,8 @@ public class ShortageDAO {
                 return false;
             }
         } else {
-            // Normal revert (e.g. from Ordered to Pending)
-            String sql = "UPDATE shortage SET status = 'Pending', vendor_id = NULL, order_ref = NULL, ordered_at = NULL " +
+            // Normal revert (e.g. from Ordered to Pending) - retain vendor_id so user doesn't lose it
+            String sql = "UPDATE shortage SET status = 'Pending', order_ref = NULL, ordered_at = NULL " +
                     "WHERE id = ? AND tenant_id = ?";
             try (Connection conn = DatabaseUtil.getConnection();
                  PreparedStatement ps = conn.prepareStatement(sql)) {

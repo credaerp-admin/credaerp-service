@@ -2224,7 +2224,7 @@ public class POSController implements Initializable {
 
     private int resolveCurrentSellableBatchStock(SaleItem saleItem) {
         List<ItemBatch> sellableBatches = filterSellableBatches(
-                itemDAO.getBatchesForSale(saleItem.getItemId(), null), LocalDate.now());
+                itemDAO.getBatchesForSale(saleItem.getItemId(), activeAdvanceOrderId), LocalDate.now());
         return sellableBatches.stream()
                 .filter(batch -> (saleItem.getBatchId() > 0 && batch.getId() == saleItem.getBatchId())
                         || (saleItem.getBatchId() <= 0 && Objects.equals(batch.getBatchNo(), saleItem.getBatchNo())))
@@ -4213,7 +4213,7 @@ public class POSController implements Initializable {
                 }
 
                 // 4. Resolve batch (same as keyboard scan)
-                java.util.List<ItemBatch> batches = itemDAO.getBatchesForSale(item.getId(), null);
+                java.util.List<ItemBatch> batches = itemDAO.getBatchesForSale(item.getId(), activeAdvanceOrderId);
                 java.util.List<ItemBatch> sellable = filterSellableBatches(batches, java.time.LocalDate.now());
                 ItemBatch scannedBatch = gs1 == null ? null : sellable.stream()
                         .filter(candidate -> gs1.batch().equalsIgnoreCase(candidate.getBatchNo()))

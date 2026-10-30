@@ -117,4 +117,30 @@ class ShortageDAOTest {
         verify(mockPreparedStatement).setString(3, "%po-%");
         verify(mockPreparedStatement).setString(4, "%po-%");
     }
+
+    @Test
+    void testUpdateVendor() throws SQLException {
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeUpdate()).thenReturn(1);
+
+        shortageDAO.updateVendor(10, 5);
+
+        verify(mockPreparedStatement).setInt(1, 5);
+        verify(mockPreparedStatement).setInt(2, 10);
+        verify(mockPreparedStatement).setInt(3, 1);
+        verify(mockPreparedStatement).executeUpdate();
+    }
+
+    @Test
+    void testResolvePreferredVendorIdFromPurchases() throws SQLException {
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(true);
+        when(mockResultSet.getInt(1)).thenReturn(7);
+
+        Integer vendorId = shortageDAO.resolvePreferredVendorId(99);
+
+        assertNotNull(vendorId);
+        assertEquals(7, vendorId);
+    }
 }

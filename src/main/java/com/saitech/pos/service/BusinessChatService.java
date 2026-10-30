@@ -123,7 +123,7 @@ public final class BusinessChatService {
             if (containsAny(question, "held bill", "held sale", "parked bill", "saved bill", "pending bill", "hold sale")) {
                 return heldSalesResponse(connection, tenantId);
             }
-            if (containsAny(question, "advance order", "pre order", "pre-order", "customer order", "special order", "advance booking")) {
+            if (isAdvanceOrderQuestion(question)) {
                 return advanceOrderResponse(connection, tenantId);
             }
             if (containsAny(question, "purchase invoice", "purchase bill", "supplier invoice", "vendor invoice")) {
@@ -612,6 +612,17 @@ public final class BusinessChatService {
                 "ki order korbo", "koto order", "medicine order", "reorder medicine");
     }
 
+    boolean isAdvanceOrderQuestion(String question) {
+        String q = normalize(question);
+        return containsAny(q,
+                "advance order", "advance orders", "advanced order", "advanced orders",
+                "pre order", "pre orders", "pre-order", "pre-orders", "preorder", "preorders",
+                "customer order", "customer orders", "special order", "special orders",
+                "advance booking", "advance bookings", "advanced booking", "advanced bookings",
+                "booking order", "booking orders",
+                "advance order list", "advanced order list", "advance booking list", "advance order koto");
+    }
+
     private ChatResponse customerDirectoryResponse(Connection c, int tenant, String raw) throws SQLException {
         String term = extractEntityTerm(raw, "customer|customers|grahak|client|buyer|details|list|names|phone|mobile|number|show|find|search|all|which|kon|kon kon|ache|available|info|information|data|related");
         String normalized = normalize(raw);
@@ -740,10 +751,50 @@ public final class BusinessChatService {
             ps.setInt(1, tenant);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                return new ChatResponse("Open advance/customer orders: " + rs.getInt(1)
-                        + "\nEstimated order value: " + money(rs.getBigDecimal(2))
-                        + "\nAdvance collected: " + money(rs.getBigDecimal(3))
-                        + "\nOpen Advance Orders to review readiness, required dates, and pending items.", "advance_orders", false);
+                int openCount = rs.getInt(1);
+                BigDecimal totalEst = rs.getBigDecimal(2);
+                BigDecimal totalAdvance = rs.getBigDecimal(3);
+
+                if (openCount == 0) {
+                    return new ChatResponse("Open advance/customer orders: 0\n"
+                            + "There are currently no active or pending advance orders.\n"
+                            + "You can create or manage customer advance orders from the Advance Orders menu.", "advance_orders", false);
+                }
+
+                StringBuilder sb = new StringBuilder();
+                sb.append("Open advance/customer orders: ").append(openCount)
+                        .append("\nEstimated order value: ").append(money(totalEst))
+                        .append("\nAdvance collected: ").append(money(totalAdvance));
+
+                String detailSql = "SELECT order_no, customer_name, status, required_by_date, advance_amount_paid "
+                        + "FROM advance_order WHERE tenant_id=? AND UPPER(COALESCE(status,'PENDING')) NOT IN ('CANCELLED','EXPIRED','CONVERTED') "
+                        + "ORDER BY COALESCE(required_by_date, CURRENT_DATE) ASC, id DESC LIMIT 5";
+                try (PreparedStatement dps = c.prepareStatement(detailSql)) {
+                    dps.setInt(1, tenant);
+                    try (ResultSet drs = dps.executeQuery()) {
+                        sb.append("\n\nUpcoming open orders:");
+                        while (drs.next()) {
+                            String orderNo = drs.getString("order_no");
+                            String custName = drs.getString("customer_name");
+                            String status = drs.getString("status");
+                            java.sql.Date reqDate = drs.getDate("required_by_date");
+                            BigDecimal adv = drs.getBigDecimal("advance_amount_paid");
+
+                            sb.append("\n• ").append(orderNo != null ? orderNo : "#-")
+                                    .append(" (").append(custName != null && !custName.isBlank() ? custName : "Walk-in").append(")")
+                                    .append(" - ").append(status != null ? status : "PENDING");
+                            if (reqDate != null) {
+                                sb.append(", Due: ").append(reqDate.toString());
+                            }
+                            if (adv != null && adv.compareTo(BigDecimal.ZERO) > 0) {
+                                sb.append(", Adv: ").append(money(adv));
+                            }
+                        }
+                    }
+                }
+
+                sb.append("\n\nOpen Advance Orders screen to review readiness, convert to sale, or manage procurement.");
+                return new ChatResponse(sb.toString(), "advance_orders", false);
             }
         }
     }
@@ -1147,6 +1198,10 @@ public final class BusinessChatService {
         if (conceptScore(q, "return", "refund", "credit note", "customer sent back") >= 1) return "sales return this month";
         if (conceptScore(q, "where", "find", "located", "rack", "shelf", "location") >= 1
                 && conceptScore(q, "medicine", "item", "product", "drug") >= 1) return "medicine location";
+        if (conceptScore(q, "advance", "advanced", "preorder", "pre-order", "booking") >= 1
+                && conceptScore(q, "order", "orders", "booking", "bookings", "list", "show", "how many", "count", "pending") >= 1) {
+            return "advance orders";
+        }
         return null;
     }
 

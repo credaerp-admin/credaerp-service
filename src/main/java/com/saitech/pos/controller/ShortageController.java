@@ -249,10 +249,19 @@ public class ShortageController implements Initializable {
                 }
                 if (newVal != null) {
                     shortageVendorMap.put(shortage, newVal);
+                    shortage.setVendorId(newVal.getId());
+                    shortage.setVendorName(newVal.getName());
                     ensureVendorPresent(options, newVal);
                     syncEditorText(newVal.getName());
+                    final int sId = shortage.getId();
+                    final int vId = newVal.getId();
+                    AppExecutor.execute(() -> shortageDAO.updateVendor(sId, vId));
                 } else {
                     shortageVendorMap.remove(shortage);
+                    shortage.setVendorId(0);
+                    shortage.setVendorName(null);
+                    final int sId = shortage.getId();
+                    AppExecutor.execute(() -> shortageDAO.updateVendor(sId, null));
                 }
             });
 
@@ -305,6 +314,12 @@ public class ShortageController implements Initializable {
             }
 
             Vendor assignedVendor = shortageVendorMap.get(shortage);
+            if (assignedVendor == null && shortage.getVendorId() > 0) {
+                assignedVendor = new Vendor();
+                assignedVendor.setId(shortage.getVendorId());
+                assignedVendor.setName(shortage.getVendorName());
+                shortageVendorMap.put(shortage, assignedVendor);
+            }
             ensureVendorPresent(options, assignedVendor);
             editorInternalUpdate = true;
             try {
@@ -431,14 +446,39 @@ public class ShortageController implements Initializable {
         Task<List<Shortage>> loadTask = new Task<>() {
             @Override
             protected List<Shortage> call() {
-                return shortageDAO.getPendingShortages();
+                List<Shortage> list = shortageDAO.getPendingShortages();
+                for (Shortage s : list) {
+                    if (s.getVendorId() <= 0) {
+                        Integer resolvedVendorId = shortageDAO.resolvePreferredVendorId(s.getItemId());
+                        if (resolvedVendorId != null && resolvedVendorId > 0) {
+                            s.setVendorId(resolvedVendorId);
+                            Vendor v = vendorDAO.getVendorById(resolvedVendorId);
+                            if (v != null) {
+                                s.setVendorName(v.getName());
+                            }
+                            shortageDAO.updateVendor(s.getId(), resolvedVendorId);
+                        }
+                    }
+                }
+                return list;
             }
 
             @Override
             protected void succeeded() {
-                shortages.setAll(getValue());
+                List<Shortage> list = getValue();
+                shortages.setAll(list);
+                shortageVendorMap.clear();
+                for (Shortage s : list) {
+                    if (s.getVendorId() > 0) {
+                        Vendor v = new Vendor();
+                        v.setId(s.getVendorId());
+                        v.setName(s.getVendorName());
+                        shortageVendorMap.put(s, v);
+                    }
+                }
                 shortageTable.setItems(shortages);
-                if (getValue().isEmpty()) {
+                shortageTable.refresh();
+                if (list.isEmpty()) {
                     shortageTable.setPlaceholder(new Label("No pending shortages found."));
                 }
                 updateProcessButtonState();
