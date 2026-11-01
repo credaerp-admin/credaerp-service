@@ -282,6 +282,9 @@ def _load_existing(path: str) -> dict[str, dict[str, str]]:
 
 
 def _write_rows(path: str, rows: Iterable[dict[str, str]]) -> None:
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     temp = f"{path}.partial"
     with open(temp, "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=FIELDS, extrasaction="ignore")
