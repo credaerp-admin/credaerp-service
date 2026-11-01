@@ -64,6 +64,13 @@ jobs:
           pattern: 1mg-detail-*
           path: output/shards
           merge-multiple: true
+      - name: Inspect and prepare shards
+        run: |
+          mkdir -p output/shards
+          # Flatten any nested directories in output/shards so all CSVs sit directly in output/shards/
+          find output/shards -mindepth 2 -type f -name "*.csv" -exec mv -f {} output/shards/ \;
+          echo "Downloaded shard files:"
+          ls -la output/shards/
       - name: Calculate authoritative sitemap coverage
         id: coverage
         run: |
@@ -79,7 +86,7 @@ jobs:
       - name: Fail-closed merge and validation
         run: |
           mkdir -p output
-          python3 scripts/build_1mg_catalog.py output/shards/*.csv \
+          python3 scripts/build_1mg_catalog.py output/shards \
             --output output/medicines_latest.csv \
             --exceptions output/medicines_1mg_exceptions.csv \
             --expected-count "${{ steps.coverage.outputs.expected }}"

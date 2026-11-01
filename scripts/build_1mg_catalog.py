@@ -28,9 +28,27 @@ FIELDS = [
 def _paths(patterns: list[str]) -> list[str]:
     paths: list[str] = []
     for pattern in patterns:
-        matches = sorted(glob.glob(pattern))
-        paths.extend(matches or [pattern])
-    return list(dict.fromkeys(paths))
+        if os.path.isdir(pattern):
+            matches = sorted(glob.glob(os.path.join(pattern, "**", "*.csv"), recursive=True))
+            paths.extend(matches)
+            continue
+        matches = sorted(glob.glob(pattern, recursive=True))
+        if matches:
+            paths.extend(matches)
+            continue
+        if "*" in pattern:
+            base_dir = pattern.split("*")[0]
+            if os.path.isdir(base_dir):
+                matches = sorted(glob.glob(os.path.join(base_dir, "**", "*.csv"), recursive=True))
+                if matches:
+                    paths.extend(matches)
+                    continue
+        if os.path.isfile(pattern):
+            paths.append(pattern)
+    resolved = list(dict.fromkeys(paths))
+    if not resolved:
+        raise FileNotFoundError(f"No CSV shard files found matching input patterns: {patterns}")
+    return resolved
 
 
 def build(inputs: list[str], output: str, exceptions: str, expected_count: int = 0) -> dict[str, int]:
