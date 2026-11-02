@@ -17,7 +17,9 @@ import javafx.scene.input.ClipboardContent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
+import java.util.Optional;
 
 public class WhatsAppUtil {
     private static final Logger logger = LoggerFactory.getLogger(WhatsAppUtil.class);
@@ -43,7 +45,7 @@ public class WhatsAppUtil {
         if (phone == null || phone.trim().isEmpty()) {
             return;
         }
-        
+
         // Execute network check in background to not block UI
         new Thread(() -> {
             if (!isInternetAvailable()) {
@@ -101,20 +103,16 @@ public class WhatsAppUtil {
     }
     
     private static void processWhatsAppForward(SaleInvoice invoice, String phone) {
-        String cleanPhone = phone.replaceAll("[^0-9]", "");
-        if (cleanPhone.length() == 10) {
-            cleanPhone = "91" + cleanPhone; // Default to India
+        String cleanPhone = normalizePhone(phone);
+        if (cleanPhone == null) {
+            logger.warn("Skipping invoice WhatsApp delivery because customer phone is invalid");
+            return;
         }
         
         File pdfFile = PrinterUtil.generateInvoicePdfTempFile(invoice);
         if (pdfFile == null) {
             return;
         }
-        
-        Clipboard clipboard = Clipboard.getSystemClipboard();
-        ClipboardContent content = new ClipboardContent();
-        content.putFiles(List.of(pdfFile));
-        clipboard.setContent(content);
         
         try {
             com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
@@ -127,22 +125,15 @@ public class WhatsAppUtil {
                           invoice.getNetAmount() + "\nInvoice No: " + invoice.getInvoiceNo() + "\n\nRegards,\n" + businessName;
             String encodedText = URLEncoder.encode(text, StandardCharsets.UTF_8.toString()).replace("+", "%20");
             
-            String url = "https://web.whatsapp.com/send?phone=" + cleanPhone + "&text=" + encodedText;
-            
-            if (openWhatsAppUrl(url)) {
-                logger.info("WhatsApp Web opened for invoice {}", invoice.getInvoiceNo());
-            }
+            offerWhatsAppShare(pdfFile, cleanPhone, text, "Invoice " + invoice.getInvoiceNo());
         } catch (Exception e) {
             logger.error("Failed to open WhatsApp web URL", e);
         }
     }
 
     private static void processCreditNoteWhatsAppForward(SaleReturn creditNote, String customerName, String phone) {
-        String cleanPhone = phone.replaceAll("[^0-9]", "");
-        if (cleanPhone.length() == 10) {
-            cleanPhone = "91" + cleanPhone;
-        }
-        if (cleanPhone.length() < 10) {
+        String cleanPhone = normalizePhone(phone);
+        if (cleanPhone == null) {
             logger.warn("Skipping credit note WhatsApp delivery because customer phone is invalid");
             return;
         }
@@ -151,11 +142,6 @@ public class WhatsAppUtil {
         if (pdfFile == null) {
             return;
         }
-
-        Clipboard clipboard = Clipboard.getSystemClipboard();
-        ClipboardContent content = new ClipboardContent();
-        content.putFiles(List.of(pdfFile));
-        clipboard.setContent(content);
 
         try {
             com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
@@ -166,30 +152,21 @@ public class WhatsAppUtil {
                     + "Credit Note No: " + creditNote.getReturnNo() + "\n"
                     + "Credit Amount: Rs. " + creditNote.getNetAmount() + "\n\nRegards,\n" + businessName;
             String encodedText = URLEncoder.encode(text, StandardCharsets.UTF_8.toString()).replace("+", "%20");
-            String url = "https://web.whatsapp.com/send?phone=" + cleanPhone + "&text=" + encodedText;
-
-            if (openWhatsAppUrl(url)) {
-                logger.info("WhatsApp Web opened for credit note {}", creditNote.getReturnNo());
-            }
+            offerWhatsAppShare(pdfFile, cleanPhone, text, "Credit Note " + creditNote.getReturnNo());
         } catch (Exception e) {
             logger.error("Failed to open WhatsApp web URL for credit note", e);
         }
     }
 
     private static void processAdvanceOrderWhatsAppForward(AdvanceOrder order, String phone) {
-        String cleanPhone = phone.replaceAll("[^0-9]", "");
-        if (cleanPhone.length() == 10) cleanPhone = "91" + cleanPhone;
-        if (cleanPhone.length() < 10) {
+        String cleanPhone = normalizePhone(phone);
+        if (cleanPhone == null) {
             logger.warn("Skipping advance order WhatsApp delivery because customer phone is invalid");
             return;
         }
 
         File pdfFile = PrinterUtil.generateAdvanceOrderPdfTempFile(order);
         if (pdfFile == null) return;
-        ClipboardContent content = new ClipboardContent();
-        content.putFiles(List.of(pdfFile));
-        Clipboard.getSystemClipboard().setContent(content);
-
         try {
             com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
             String businessName = cs != null && cs.getPharmacyName() != null && !cs.getPharmacyName().isBlank()
@@ -200,10 +177,7 @@ public class WhatsAppUtil {
                     + "Order No: " + order.getOrderNo() + "\n"
                     + "Amount Paid: Rs. " + order.getAdvanceAmountPaid() + "\n\nRegards,\n" + businessName;
             String encodedText = URLEncoder.encode(text, StandardCharsets.UTF_8.toString()).replace("+", "%20");
-            String url = "https://web.whatsapp.com/send?phone=" + cleanPhone + "&text=" + encodedText;
-            if (openWhatsAppUrl(url)) {
-                logger.info("WhatsApp Web opened for advance order {}", order.getOrderNo());
-            }
+            offerWhatsAppShare(pdfFile, cleanPhone, text, "Advance Order " + order.getOrderNo());
         } catch (Exception e) {
             logger.error("Failed to open WhatsApp web URL for advance order", e);
         }
@@ -255,8 +229,13 @@ public class WhatsAppUtil {
                 return;
             }
 
-            String cleanPhone = vendor.getPhone().replaceAll("[^0-9]", "");
-            if (cleanPhone.length() == 10) cleanPhone = "91" + cleanPhone;
+            String cleanPhone = normalizePhone(vendor.getPhone());
+            if (cleanPhone == null) {
+                Platform.runLater(() -> AlertUtil.showWarning("Invalid Phone Number",
+                        "Vendor '" + vendor.getName() + "' has an invalid WhatsApp phone number. "
+                                + "The PO PDF can still be shared manually."));
+                return;
+            }
 
             File pdfFile = PrinterUtil.generatePurchaseOrderPdfTempFile(orderRef, items, vendor, createdBy);
             if (pdfFile == null) {
@@ -265,41 +244,14 @@ public class WhatsAppUtil {
                 return;
             }
 
-            final com.saitech.pos.model.CompanySettings settings = cs;
             final String phone = cleanPhone;
             Platform.runLater(() -> {
                 try {
-                    ClipboardContent content = new ClipboardContent();
-                    content.putFiles(List.of(pdfFile));
-                    Clipboard.getSystemClipboard().setContent(content);
-                } catch (Exception e) {
-                    logger.warn("Could not copy PO PDF to clipboard: {}", e.getMessage());
-                }
-
-                try {
-                    String businessName = settings != null && settings.getPharmacyName() != null && !settings.getPharmacyName().isBlank()
-                            ? settings.getPharmacyName() : "Our Store";
+                    String businessName = cs != null && cs.getPharmacyName() != null && !cs.getPharmacyName().isBlank()
+                            ? cs.getPharmacyName() : "Our Store";
                     String text = "Dear " + (vendor.getName() != null ? vendor.getName() : "Vendor")
                             + ",\n\nPlease find attached our Purchase Order (" + orderRef + ").\n\nRegards,\n" + businessName;
-                    String url = "https://web.whatsapp.com/send?phone=" + phone + "&text="
-                            + URLEncoder.encode(text, StandardCharsets.UTF_8.toString()).replace("+", "%20");
-
-                    boolean opened = false;
-                    try {
-                        opened = openWhatsAppUrl(url);
-                    } catch (Exception ex) {
-                        logger.error("Failed to open WhatsApp URL via script", ex);
-                    }
-
-                    if (opened) {
-                        logger.info("WhatsApp Web opened for PO {}", orderRef);
-                    } else {
-                        Alert alert = new Alert(Alert.AlertType.WARNING);
-                        alert.setTitle("Browser Launch");
-                        alert.setHeaderText("Could not launch browser automatically");
-                        alert.setContentText("The PO PDF is copied to your clipboard. Please open your browser and go to:\n" + url);
-                        alert.show();
-                    }
+                    offerWhatsAppShare(pdfFile, phone, text, "Purchase Order " + orderRef);
                 } catch (Exception e) {
                     logger.error("Failed to prepare WhatsApp message for purchase order", e);
                     Alert alert = new Alert(Alert.AlertType.ERROR);
@@ -313,18 +265,14 @@ public class WhatsAppUtil {
     }
     
     private static void processPOWhatsAppForward(com.saitech.pos.util.print.ReportPrintDocument poDoc, com.saitech.pos.model.Vendor vendor, String orderRef, String phone) {
-        String cleanPhone = phone.replaceAll("[^0-9]", "");
-        if (cleanPhone.length() == 10) {
-            cleanPhone = "91" + cleanPhone;
+        String cleanPhone = normalizePhone(phone);
+        if (cleanPhone == null) {
+            logger.warn("Skipping purchase order WhatsApp delivery because vendor phone is invalid");
+            return;
         }
         
         File pdfFile = PrinterUtil.generateReportPdfTempFile(poDoc);
         if (pdfFile == null) return;
-        
-        Clipboard clipboard = Clipboard.getSystemClipboard();
-        ClipboardContent content = new ClipboardContent();
-        content.putFiles(List.of(pdfFile));
-        clipboard.setContent(content);
         
         try {
             com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
@@ -334,14 +282,88 @@ public class WhatsAppUtil {
                           ",\n\nPlease find attached our Purchase Order (" + orderRef + ").\n\nRegards,\n" + businessName;
             String encodedText = URLEncoder.encode(text, StandardCharsets.UTF_8.toString()).replace("+", "%20");
             
-            String url = "https://web.whatsapp.com/send?phone=" + cleanPhone + "&text=" + encodedText;
-            
-            if (openWhatsAppUrl(url)) {
-                logger.info("WhatsApp Web opened for PO {}", orderRef);
-            }
+            offerWhatsAppShare(pdfFile, cleanPhone, text, "Purchase Order " + orderRef);
         } catch (Exception e) {
             logger.error("Failed to open WhatsApp web URL for PO", e);
         }
+    }
+
+    /** Normalize a local or international number to WhatsApp's country-code format. */
+    static String normalizePhone(String phone) {
+        if (phone == null || phone.isBlank()) {
+            return null;
+        }
+        String digits = phone.replaceAll("[^0-9]", "");
+        if (digits.length() == 10) {
+            digits = "91" + digits;
+        } else if (digits.length() == 11 && digits.startsWith("0")) {
+            digits = "91" + digits.substring(1);
+        }
+        return digits.length() >= 11 && digits.length() <= 15 ? digits : null;
+    }
+
+    /**
+     * WhatsApp Web cannot reliably tell a desktop application whether a number
+     * is registered. Keep the document and message available and let the user
+     * choose whether to open WhatsApp or use the fallback clipboard share.
+     */
+    private static void offerWhatsAppShare(File pdfFile, String cleanPhone,
+                                            String message, String documentTitle) {
+        copySharePayloadToClipboard(pdfFile, message);
+        String encodedText = URLEncoder.encode(message, StandardCharsets.UTF_8)
+                .replace("+", "%20");
+        String url = "https://web.whatsapp.com/send?phone=" + cleanPhone + "&text=" + encodedText;
+
+        ButtonType openButton = new ButtonType("Open WhatsApp", ButtonBar.ButtonData.OK_DONE);
+        ButtonType copyButton = new ButtonType("Copy PDF + Message", ButtonBar.ButtonData.HELP);
+        ButtonType cancelButton = new ButtonType("Cancel", ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle("Share via WhatsApp");
+        alert.setHeaderText(documentTitle);
+        alert.setContentText("WhatsApp availability cannot be verified automatically for this number.\n\n"
+                + "If WhatsApp reports that the number is unavailable, use 'Copy PDF + Message' and share it through another channel.");
+        alert.getButtonTypes().setAll(openButton, copyButton, cancelButton);
+
+        Optional<ButtonType> choice = alert.showAndWait();
+        if (choice.isEmpty() || choice.get() == cancelButton) {
+            return;
+        }
+        if (choice.get() == copyButton) {
+            Alert copied = new Alert(Alert.AlertType.INFORMATION, "The PDF and message are ready in your clipboard.", ButtonType.OK);
+            copied.setTitle("Share Ready");
+            copied.setHeaderText(null);
+            copied.showAndWait();
+            return;
+        }
+        try {
+            if (!openWhatsAppUrl(url)) {
+                showBrowserFallback(url, documentTitle);
+            }
+        } catch (Exception e) {
+            logger.error("Failed to open WhatsApp URL for {}", documentTitle, e);
+            showBrowserFallback(url, documentTitle);
+        }
+    }
+
+    private static void copySharePayloadToClipboard(File pdfFile, String message) {
+        try {
+            ClipboardContent content = new ClipboardContent();
+            content.putFiles(List.of(pdfFile));
+            content.putString(message);
+            Clipboard.getSystemClipboard().setContent(content);
+        } catch (Exception e) {
+            logger.warn("Could not copy WhatsApp share payload to clipboard: {}", e.getMessage());
+        }
+    }
+
+    private static void showBrowserFallback(String url, String documentTitle) {
+        Alert alert = new Alert(Alert.AlertType.WARNING,
+                "Could not open WhatsApp automatically. The PDF and message are already copied.\n\n"
+                        + "You can open a browser and use this link:\n" + url,
+                ButtonType.OK);
+        alert.setTitle("WhatsApp Unavailable");
+        alert.setHeaderText(documentTitle);
+        alert.showAndWait();
     }
 
     /** Reuses the active WhatsApp Web tab on macOS instead of opening a new tab per document. */

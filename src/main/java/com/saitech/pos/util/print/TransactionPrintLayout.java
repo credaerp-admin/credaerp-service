@@ -22,7 +22,13 @@ import java.util.Map;
 
 public final class TransactionPrintLayout {
     private static final double PAGE_WIDTH = 794;
-    private static final double PHARMACY_INVOICE_PAGE_HEIGHT = 560;
+    /**
+     * Transaction documents are designed for the upper half of an A4 sheet.
+     * Keeping one shared height is important: invoice-like documents must
+     * produce the same paper geometry whether they are invoices, returns,
+     * purchase documents, receipts, or payment acknowledgements.
+     */
+    private static final double TRANSACTION_PAGE_HEIGHT = 560;
     private static final double CONTENT_WIDTH = PAGE_WIDTH - 24;
     private static final double FIRST_PAGE_ROW_BUDGET = 520;
     private static final double CONTINUATION_ROW_BUDGET = 680;
@@ -97,8 +103,8 @@ public final class TransactionPrintLayout {
         VBox root = PrintDesignSupport.createDocumentRoot(PAGE_WIDTH);
         // Pharmacy invoices use the upper half of an A4 sheet, matching the
         // compact reference format and leaving the lower half available.
-        root.setMinHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
-        root.setPrefHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
+        root.setMinHeight(TRANSACTION_PAGE_HEIGHT);
+        root.setPrefHeight(TRANSACTION_PAGE_HEIGHT);
 
         Map<String, String> fields = new HashMap<>();
         document.infoFields().forEach(field -> fields.put(field.label(), field.value()));
@@ -137,8 +143,8 @@ public final class TransactionPrintLayout {
                                             boolean firstPage,
                                             boolean lastPage) {
         VBox root = PrintDesignSupport.createDocumentRoot(PAGE_WIDTH);
-        root.setMinHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
-        root.setPrefHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
+        root.setMinHeight(TRANSACTION_PAGE_HEIGHT);
+        root.setPrefHeight(TRANSACTION_PAGE_HEIGHT);
 
         Map<String, String> fields = new HashMap<>();
         document.infoFields().forEach(field -> fields.put(field.label(), field.value()));
@@ -317,8 +323,8 @@ public final class TransactionPrintLayout {
                                               boolean firstPage,
                                               boolean lastPage) {
         VBox root = PrintDesignSupport.createDocumentRoot(PAGE_WIDTH);
-        root.setMinHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
-        root.setPrefHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
+        root.setMinHeight(TRANSACTION_PAGE_HEIGHT);
+        root.setPrefHeight(TRANSACTION_PAGE_HEIGHT);
 
         Map<String, String> fields = new HashMap<>();
         document.infoFields().forEach(field -> fields.put(field.label(), field.value()));
@@ -368,8 +374,8 @@ public final class TransactionPrintLayout {
                                                boolean firstPage,
                                                boolean lastPage) {
         VBox root = PrintDesignSupport.createDocumentRoot(PAGE_WIDTH);
-        root.setMinHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
-        root.setPrefHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
+        root.setMinHeight(TRANSACTION_PAGE_HEIGHT);
+        root.setPrefHeight(TRANSACTION_PAGE_HEIGHT);
 
         Map<String, String> fields = new HashMap<>();
         document.infoFields().forEach(field -> fields.put(field.label(), field.value()));
@@ -450,6 +456,11 @@ public final class TransactionPrintLayout {
                                   boolean firstPage,
                                   boolean lastPage) {
         VBox root = PrintDesignSupport.createDocumentRoot(PAGE_WIDTH);
+        // Keep every non-thermal transaction document on the same upper-half
+        // A4 canvas as invoices and credit notes. Reports use a separate
+        // renderer and intentionally remain full-page documents.
+        root.setMinHeight(TRANSACTION_PAGE_HEIGHT);
+        root.setPrefHeight(TRANSACTION_PAGE_HEIGHT);
         root.getChildren().add(PrintDesignSupport.createHeader(settings, document.title(), document.accentColor()));
 
         List<PrintDesignSupport.InfoRow> infoRows = firstPage
