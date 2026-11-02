@@ -273,7 +273,13 @@ public final class UiUtil {
     }
 
     private static String resolveStylesheet(Class<?> resourceClass) {
-        URL stylesheetUrl = resourceClass.getResource(APP_STYLESHEET);
+        URL stylesheetUrl = resourceClass == null ? null : resourceClass.getResource(APP_STYLESHEET);
+        if (stylesheetUrl == null) {
+            stylesheetUrl = UiUtil.class.getResource(APP_STYLESHEET);
+        }
+        if (stylesheetUrl == null) {
+            stylesheetUrl = Thread.currentThread().getContextClassLoader().getResource("css/style.css");
+        }
         if (stylesheetUrl == null) {
             logger.warn("Shared stylesheet {} not found", APP_STYLESHEET);
             return null;

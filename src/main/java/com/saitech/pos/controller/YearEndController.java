@@ -53,9 +53,14 @@ public class YearEndController {
     @FXML private TableColumn<YearEndResult, String> colEndDate;
     @FXML private TableColumn<YearEndResult, String> colItemCount;
     @FXML private TableColumn<YearEndResult, String> colCostValue;
+    @FXML private TableColumn<YearEndResult, String> colClosedBy;
     @FXML private TableColumn<YearEndResult, String> colStatus;
     
     @FXML private Button btnReopenYear;
+
+    // Keep the last row available while a report button receives focus. Some
+    // JavaFX skins clear the selection model when focus moves to the button.
+    private YearEndResult lastSelectedClosure;
 
     @FXML private javafx.scene.layout.VBox rootPane;
 
@@ -116,6 +121,9 @@ public class YearEndController {
         colEndDate.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().fyEndDate().toString()));
         colItemCount.setCellValueFactory(d -> new SimpleStringProperty(String.valueOf(d.getValue().itemCount())));
         colCostValue.setCellValueFactory(d -> new SimpleStringProperty("Rs. " + d.getValue().totalCostValue().toPlainString()));
+        colClosedBy.setCellValueFactory(d -> new SimpleStringProperty(
+                d.getValue().closedByName() == null || d.getValue().closedByName().isBlank()
+                        ? "—" : d.getValue().closedByName()));
         colStatus.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().status()));
         
         colStatus.setCellFactory(column -> new TableCell<>() {
@@ -139,8 +147,16 @@ public class YearEndController {
         });
 
         closureTable.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null) {
+                lastSelectedClosure = newVal;
+            }
             btnReopenYear.setDisable(newVal == null || !"CLOSED".equalsIgnoreCase(newVal.status()));
         });
+    }
+
+    private YearEndResult selectedClosure() {
+        YearEndResult selected = closureTable.getSelectionModel().getSelectedItem();
+        return selected != null ? selected : lastSelectedClosure;
     }
 
     private void loadHistory() {
@@ -238,7 +254,7 @@ public class YearEndController {
 
     @FXML
     private void handleReopenYear() {
-        YearEndResult selected = closureTable.getSelectionModel().getSelectedItem();
+        YearEndResult selected = selectedClosure();
         if (selected == null) return;
 
         TextInputDialog dialog = new TextInputDialog();
@@ -264,7 +280,7 @@ public class YearEndController {
 
     @FXML
     private void handleClosingStockReport() {
-        YearEndResult selected = closureTable.getSelectionModel().getSelectedItem();
+        YearEndResult selected = selectedClosure();
         if (selected == null) {
             AlertUtil.showError("No Selection", "Please select a closed financial year from the table.");
             return;
@@ -311,7 +327,7 @@ public class YearEndController {
 
     @FXML
     private void handleTradingAccount() {
-        YearEndResult selected = closureTable.getSelectionModel().getSelectedItem();
+        YearEndResult selected = selectedClosure();
         if (selected == null) {
             AlertUtil.showError("No Selection", "Please select a closed financial year from the table.");
             return;
@@ -425,7 +441,7 @@ public class YearEndController {
 
     @FXML
     private void handleGstAnnualSummary() {
-        YearEndResult selected = closureTable.getSelectionModel().getSelectedItem();
+        YearEndResult selected = selectedClosure();
         if (selected == null) {
             AlertUtil.showError("No Selection", "Please select a closed financial year from the table.");
             return;

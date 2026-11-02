@@ -270,15 +270,17 @@ public class YearEndDAO {
 
     private YearEndResult loadClosureSummary(Connection conn, int closureId, String financialYearLabel) throws SQLException {
         String sql = "SELECT h.status, h.fy_end_date, COUNT(i.id) AS item_count, COALESCE(SUM(i.quantity), 0) AS total_quantity, " +
-                "COALESCE(SUM(i.cost_value), 0) AS total_cost_value, COALESCE(SUM(i.mrp_value), 0) AS total_mrp_value " +
+                "COALESCE(SUM(i.cost_value), 0) AS total_cost_value, COALESCE(SUM(i.mrp_value), 0) AS total_mrp_value, " +
+                "COALESCE(u.full_name, u.username, '—') AS closed_by_name " +
                 "FROM financial_year_closure h LEFT JOIN financial_year_closure_item i ON h.id = i.closure_id " +
-                "WHERE h.id = ? GROUP BY h.id, h.status, h.fy_end_date";
+                "LEFT JOIN app_user u ON u.id = h.closed_by " +
+                "WHERE h.id = ? GROUP BY h.id, h.status, h.fy_end_date, u.full_name, u.username";
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, closureId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
-                    return new YearEndResult(closureId, financialYearLabel, 0, 0, BigDecimal.ZERO, BigDecimal.ZERO, "OPEN", LocalDate.now());
+                    return new YearEndResult(closureId, financialYearLabel, 0, 0, BigDecimal.ZERO, BigDecimal.ZERO, "OPEN", LocalDate.now(), "—");
                 }
 
                 return new YearEndResult(
@@ -289,7 +291,8 @@ public class YearEndDAO {
                         JdbcUtil.safeGetBigDecimal(rs, "total_cost_value"),
                         JdbcUtil.safeGetBigDecimal(rs, "total_mrp_value"),
                         rs.getString("status"),
-                        rs.getDate("fy_end_date").toLocalDate());
+                        rs.getDate("fy_end_date").toLocalDate(),
+                        rs.getString("closed_by_name"));
             }
         }
     }
@@ -995,8 +998,10 @@ public class YearEndDAO {
     public List<YearEndResult> getClosureHistory() {
         List<YearEndResult> history = new ArrayList<>();
         int tenantId = tenantIdSupplier.getAsInt();
-        String sql = "SELECT id, financial_year_label, item_count, total_quantity, total_cost_value, total_mrp_value, status, fy_end_date " +
-                "FROM financial_year_closure WHERE tenant_id = ? ORDER BY fy_end_date DESC";
+        String sql = "SELECT c.id, c.financial_year_label, c.item_count, c.total_quantity, c.total_cost_value, c.total_mrp_value, " +
+                "c.status, c.fy_end_date, COALESCE(u.full_name, u.username, '—') AS closed_by_name " +
+                "FROM financial_year_closure c LEFT JOIN app_user u ON u.id = c.closed_by " +
+                "WHERE c.tenant_id = ? ORDER BY c.fy_end_date DESC";
         try (Connection conn = connectionProvider.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, tenantId);
@@ -1010,7 +1015,8 @@ public class YearEndDAO {
                             rs.getBigDecimal("total_cost_value"),
                             rs.getBigDecimal("total_mrp_value"),
                             rs.getString("status"),
-                            rs.getDate("fy_end_date").toLocalDate()
+                            rs.getDate("fy_end_date").toLocalDate(),
+                            rs.getString("closed_by_name")
                     ));
                 }
             }
@@ -1114,7 +1120,8 @@ public class YearEndDAO {
             BigDecimal totalCostValue,
             BigDecimal totalMrpValue,
             String status,
-            LocalDate fyEndDate) {
+            LocalDate fyEndDate,
+            String closedByName) {
     }
 
     @FunctionalInterface
@@ -1257,15 +1264,32 @@ public class YearEndDAO {
             BigDecimal totalPurchases = BigDecimal.ZERO, purchaseReturns = BigDecimal.ZERO;
             BigDecimal totalSales = BigDecimal.ZERO, salesReturns = BigDecimal.ZERO;
 
-            String sqlGst = "SELECT total_purchase_net, total_purchase_returns, total_sales_net, total_sales_returns FROM financial_year_closure_gst WHERE closure_id = ?";
+            // P&L uses ex-GST taxable line values. The closure GST digest keeps
+            // filing totals, but its header net/total fields are not a safe
+            // revenue basis for profitability (and older closures may contain
+            // mixed tax-inclusive values).
+            String sqlGst =
+                    "SELECT " +
+                    " (SELECT COALESCE(SUM(si.taxable_value), 0) FROM sales_item si JOIN sales_invoice inv ON si.sales_id = inv.id AND inv.tenant_id = si.tenant_id " +
+                    "  WHERE inv.tenant_id = ? AND inv.invoice_date::date >= ? AND inv.invoice_date::date <= ? AND (inv.status IS NULL OR inv.status != 'CANCELLED')) AS sales_taxable, " +
+                    " (SELECT COALESCE(SUM(sri.taxable_value), 0) FROM sales_return_item sri JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
+                    "  WHERE sr.tenant_id = ? AND sr.return_date::date >= ? AND sr.return_date::date <= ?) AS sales_returns_taxable, " +
+                    " (SELECT COALESCE(SUM(pi.taxable_value), 0) FROM purchase_item pi JOIN purchase_invoice inv ON pi.purchase_id = inv.id AND inv.tenant_id = pi.tenant_id " +
+                    "  WHERE inv.tenant_id = ? AND inv.invoice_date::date >= ? AND inv.invoice_date::date <= ?) AS purchase_taxable, " +
+                    " (SELECT COALESCE(SUM(pri.taxable_value), 0) FROM purchase_return_item pri JOIN purchase_return pr ON pri.return_id = pr.id AND pr.tenant_id = pri.tenant_id " +
+                    "  WHERE pr.tenant_id = ? AND pr.return_date::date >= ? AND pr.return_date::date <= ?) AS purchase_returns_taxable";
             try (PreparedStatement ps = conn.prepareStatement(sqlGst)) {
-                ps.setInt(1, closureId);
+                for (int i = 0; i < 4; i++) {
+                    ps.setInt(i * 3 + 1, tenantId);
+                    ps.setDate(i * 3 + 2, Date.valueOf(fyStart));
+                    ps.setDate(i * 3 + 3, Date.valueOf(fyEnd));
+                }
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        totalPurchases = JdbcUtil.safeGetBigDecimal(rs, "total_purchase_net");
-                        purchaseReturns = JdbcUtil.safeGetBigDecimal(rs, "total_purchase_returns");
-                        totalSales = JdbcUtil.safeGetBigDecimal(rs, "total_sales_net");
-                        salesReturns = JdbcUtil.safeGetBigDecimal(rs, "total_sales_returns");
+                        totalPurchases = JdbcUtil.safeGetBigDecimal(rs, "purchase_taxable");
+                        purchaseReturns = JdbcUtil.safeGetBigDecimal(rs, "purchase_returns_taxable");
+                        totalSales = JdbcUtil.safeGetBigDecimal(rs, "sales_taxable");
+                        salesReturns = JdbcUtil.safeGetBigDecimal(rs, "sales_returns_taxable");
                     }
                 }
             }
@@ -1404,10 +1428,10 @@ public class YearEndDAO {
 
     private BigDecimal queryPeriodItemCogs(Connection conn, int tenantId, LocalDate start, LocalDate end) throws SQLException {
         String sql = "SELECT ( " +
-                "  COALESCE((SELECT SUM(COALESCE(si.purchase_rate, 0) * (COALESCE(si.quantity, 0)::numeric + COALESCE(si.loose_quantity, 0)::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0))) " +
+                "  COALESCE((SELECT SUM(COALESCE(NULLIF(si.purchase_rate_at_sale, 0), si.purchase_rate, 0) * (((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) " +
                 "            FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                 "            WHERE sinv.tenant_id = ? AND sinv.invoice_date::date >= ? AND sinv.invoice_date::date <= ? AND (sinv.status IS NULL OR sinv.status != 'CANCELLED')), 0) - " +
-                "  COALESCE((SELECT SUM(COALESCE(si.purchase_rate, sri.rate, 0) * (COALESCE(sri.quantity, 0)::numeric + COALESCE(sri.loose_quantity, 0)::numeric / NULLIF(COALESCE(sri.unit_ratio, 1), 0))) " +
+                "  COALESCE((SELECT SUM(COALESCE(NULLIF(si.purchase_rate_at_sale, 0), si.purchase_rate, sri.rate, 0) * (((COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)) " +
                 "            FROM sales_return_item sri JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                 "            LEFT JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +
                 "            WHERE sr.tenant_id = ? AND sr.return_date::date >= ? AND sr.return_date::date <= ?), 0) " +
@@ -1671,4 +1695,3 @@ public class YearEndDAO {
         return imported;
     }
 }
-

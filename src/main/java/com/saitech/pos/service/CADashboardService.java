@@ -165,14 +165,20 @@ public class CADashboardService {
             BigDecimal itemCostOfSales = BigDecimal.ZERO, itemCostOfReturns = BigDecimal.ZERO;
 
             String sqlSP = "SELECT " +
-                "(SELECT COALESCE(SUM(total_amount), 0) FROM sales_invoice WHERE tenant_id = ? AND invoice_date::date >= ? AND invoice_date::date <= ? AND (status IS NULL OR status != 'CANCELLED')) AS sales, " +
-                "(SELECT COALESCE(SUM(net_amount), 0) FROM sales_return WHERE tenant_id = ? AND return_date::date >= ? AND return_date::date <= ?) AS sale_ret, " +
-                "(SELECT COALESCE(SUM(net_amount), 0) FROM purchase_invoice WHERE tenant_id = ? AND invoice_date::date >= ? AND invoice_date::date <= ?) AS purch, " +
-                "(SELECT COALESCE(SUM(net_amount), 0) FROM purchase_return WHERE tenant_id = ? AND return_date::date >= ? AND return_date::date <= ?) AS purch_ret, " +
-                "(SELECT COALESCE(SUM(COALESCE(si.purchase_rate, 0) * (COALESCE(si.quantity, 0)::numeric + COALESCE(si.loose_quantity, 0)::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0))), 0) " +
+                // P&L revenue and purchases are ex-GST taxable values. Header
+                // totals/net amounts include tax and are not valid P&L revenue.
+                "(SELECT COALESCE(SUM(si.taxable_value), 0) FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
+                " WHERE sinv.tenant_id = ? AND sinv.invoice_date::date >= ? AND sinv.invoice_date::date <= ? AND (sinv.status IS NULL OR sinv.status != 'CANCELLED')) AS sales, " +
+                "(SELECT COALESCE(SUM(sri.taxable_value), 0) FROM sales_return_item sri JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
+                " WHERE sr.tenant_id = ? AND sr.return_date::date >= ? AND sr.return_date::date <= ?) AS sale_ret, " +
+                "(SELECT COALESCE(SUM(pi.taxable_value), 0) FROM purchase_item pi JOIN purchase_invoice pinv ON pi.purchase_id = pinv.id AND pinv.tenant_id = pi.tenant_id " +
+                " WHERE pinv.tenant_id = ? AND pinv.invoice_date::date >= ? AND pinv.invoice_date::date <= ?) AS purch, " +
+                "(SELECT COALESCE(SUM(pri.taxable_value), 0) FROM purchase_return_item pri JOIN purchase_return pr ON pri.return_id = pr.id AND pr.tenant_id = pri.tenant_id " +
+                " WHERE pr.tenant_id = ? AND pr.return_date::date >= ? AND pr.return_date::date <= ?) AS purch_ret, " +
+                "(SELECT COALESCE(SUM(COALESCE(NULLIF(si.purchase_rate_at_sale, 0), si.purchase_rate, 0) * (((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)), 0) " +
                 " FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                 " WHERE sinv.tenant_id = ? AND sinv.invoice_date::date >= ? AND sinv.invoice_date::date <= ? AND (sinv.status IS NULL OR sinv.status != 'CANCELLED')) AS item_cost, " +
-                "(SELECT COALESCE(SUM(COALESCE(si.purchase_rate, sri.rate, 0) * (COALESCE(sri.quantity, 0)::numeric + COALESCE(sri.loose_quantity, 0)::numeric / NULLIF(COALESCE(sri.unit_ratio, 1), 0))), 0) " +
+                "(SELECT COALESCE(SUM(COALESCE(NULLIF(si.purchase_rate_at_sale, 0), si.purchase_rate, sri.rate, 0) * (((COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)), 0) " +
                 " FROM sales_return_item sri " +
                 " JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                 " LEFT JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +
