@@ -93,6 +93,8 @@ public class InvoiceHistoryController implements Initializable {
     private Button invoiceHistoryCancelBtn;
     @FXML
     private Button invoiceHistoryReceivePaymentBtn;
+    @FXML
+    private Button invoiceHistorySavePdfBtn;
 
     private int currentPage = 0;
     private static final int ITEMS_PER_PAGE = 10; // Global rule: 10 records per page
@@ -534,6 +536,43 @@ public class InvoiceHistoryController implements Initializable {
         } else {
             showAlert("No Selection", "Please select an invoice to reprint.");
         }
+    }
+
+    @FXML
+    private void handleExportPdf() {
+        SaleInvoice selected = invoiceTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert("No Selection", "Please select an invoice to export as PDF.");
+            return;
+        }
+        setUIBusy(true);
+        javafx.concurrent.Task<SaleInvoice> fetchTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected SaleInvoice call() throws Exception {
+                return saleDAO.getInvoiceById(selected.getId());
+            }
+
+            @Override
+            protected void succeeded() {
+                setUIBusy(false);
+                SaleInvoice invoice = getValue();
+                PrinterUtil.exportInvoiceToPdf(invoice, success -> {
+                    if (Boolean.TRUE.equals(success)) {
+                        logger.info("PDF exported successfully for invoice {}", invoice.getInvoiceNo());
+                    } else {
+                        logger.warn("PDF export cancelled or failed for invoice {}", invoice.getInvoiceNo());
+                    }
+                });
+            }
+
+            @Override
+            protected void failed() {
+                setUIBusy(false);
+                logger.error("Failed to fetch invoice for PDF export", getException());
+                showAlert("Error", "Could not load invoice data for PDF export.");
+            }
+        };
+        AppExecutor.runTask(fetchTask);
     }
 
     @FXML

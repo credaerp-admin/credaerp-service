@@ -412,13 +412,22 @@ public class PrinterUtil {
             if (file == null) { complete(onComplete, false); return; }
             ExportStatusPopup.Handle status = ExportStatusPopup.showProgress(
                     "Preparing PDF", "Saving " + document.title() + " as PDF…");
+            final File savedFile = file;
             PdfExportRuntime.executeExport(document.title(), () -> {
                 boolean ok = false;
                 try {
-                    generateTransactionPdf(document, cs, file, previewPagesSupplier);
+                    generateTransactionPdf(document, cs, savedFile, previewPagesSupplier);
                     ok = true;
                     javafx.application.Platform.runLater(() ->
-                            status.success("PDF Saved", document.title() + " saved to " + file.getName()));
+                            status.success("PDF Saved", document.title() + " saved to " + savedFile.getName()));
+                    // Auto-open in system PDF viewer (Preview on macOS, Acrobat on Windows, etc.)
+                    try {
+                        if (java.awt.Desktop.isDesktopSupported()) {
+                            java.awt.Desktop.getDesktop().open(savedFile);
+                        }
+                    } catch (Exception openEx) {
+                        log.warn("Could not auto-open PDF in system viewer: {}", openEx.getMessage());
+                    }
                 } catch (Exception e) {
                     log.error("PDF export failed for {}", document.title(), e);
                     javafx.application.Platform.runLater(() ->

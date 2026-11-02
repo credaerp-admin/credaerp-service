@@ -57,6 +57,7 @@
                     <HBox spacing="10">
                         <Button fx:id="invoiceHistoryViewDetailsBtn" text="ℹ️ View Details" onAction="#handleViewDetails" styleClass="secondary-button" style="-fx-text-fill: #3B82F6;"/>
                         <Button fx:id="invoiceHistoryReprintBtn" text="🖨️ Reprint" onAction="#handleReprint" styleClass="secondary-button"/>
+                        <Button fx:id="invoiceHistorySavePdfBtn" text="📄 Save PDF" onAction="#handleExportPdf" styleClass="secondary-button" style="-fx-text-fill: #0EA5E9;"/>
                         <Button fx:id="invoiceHistoryReceivePaymentBtn" text="💵 Receive Payment" onAction="#handleReceivePayment" styleClass="secondary-button" style="-fx-text-fill: #16A34A;"/>
                         <Button fx:id="invoiceHistoryProcessReturnBtn" text="🔄 Process Return" onAction="#handleReturn" styleClass="secondary-button" style="-fx-text-fill: #F59E0B;"/>
                         <Button fx:id="invoiceHistoryEInvoiceBtn" text="⚡ Gen E-Invoice" onAction="#handleGenerateIrn" styleClass="secondary-button" style="-fx-text-fill: #8B5CF6;"/>
