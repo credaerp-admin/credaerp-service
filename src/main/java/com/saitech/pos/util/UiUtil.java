@@ -10,14 +10,21 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.ComboBoxBase;
 import javafx.scene.control.DialogPane;
+import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextInputControl;
+import javafx.scene.control.Labeled;
 import javafx.scene.control.ChoiceBox;
 import javafx.scene.Node;
+import javafx.scene.text.Text;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.stage.Modality;
@@ -120,8 +127,28 @@ public final class UiUtil {
         }
 
         // Programmatically set premium dimensions and enable wrap text on all labels
-        dialogPane.setMinWidth(480);
-        dialogPane.setPrefWidth(520);
+        dialogPane.setMinWidth(520);
+        dialogPane.setPrefWidth(580);
+
+        String contentText = alert.getContentText();
+        if (contentText != null && !contentText.isBlank()) {
+            Label contentLabel = new Label(contentText);
+            contentLabel.setWrapText(true);
+            contentLabel.setMaxWidth(Double.MAX_VALUE);
+            contentLabel.setStyle("-fx-font-size: 13.5px; -fx-line-spacing: 2px; -fx-text-fill: -t-text-primary;");
+
+            if (contentText.lines().count() > 8 || contentText.length() > 300) {
+                ScrollPane scrollPane = new ScrollPane(contentLabel);
+                scrollPane.setFitToWidth(true);
+                scrollPane.setMaxHeight(320);
+                scrollPane.setStyle("-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0;");
+                dialogPane.setContent(scrollPane);
+            } else {
+                dialogPane.setContent(contentLabel);
+            }
+            alert.setContentText(null);
+        }
+
         enableLabelWrapping(dialogPane);
 
         String stylesheet = resolveStylesheet(resourceClass);
@@ -293,6 +320,12 @@ public final class UiUtil {
         }
         scene.getProperties().put(SELECTION_BEHAVIOR_KEY, Boolean.TRUE);
 
+        // Keep the last text-bearing node under the pointer so Ctrl/Cmd+C can
+        // copy static labels and table/list cells, which JavaFX does not make
+        // selectable by default.
+        scene.addEventFilter(MouseEvent.MOUSE_MOVED, event ->
+                scene.getProperties().put(UiUtil.class.getName() + ".copyTarget", event.getPickResult().getIntersectedNode()));
+
         // ── Mouse: clear stale table/list selections on background clicks ──────────
         scene.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
             if (event.isConsumed() || event.getButton() != MouseButton.PRIMARY) {
@@ -329,10 +362,17 @@ public final class UiUtil {
             clearSelectionControls(scene.getRoot());
         });
 
-        // ── Keyboard: Enter / Space opens a focused ComboBox or ChoiceBox dropdown ─
-        scene.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, event -> {
-            if (event.getCode() != javafx.scene.input.KeyCode.ENTER
-                    && event.getCode() != javafx.scene.input.KeyCode.SPACE) {
+        // ── Keyboard: copy support for static text ────────────────────────────
+        scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            boolean commandOrControl = event.isControlDown() || event.isMetaDown();
+            if (commandOrControl && event.getCode() == KeyCode.C
+                    && copyTextFromFocusedOrHoveredNode(scene)) {
+                event.consume();
+                return;
+            }
+
+            // ── Enter / Space opens a focused ComboBox or ChoiceBox dropdown ─
+            if (event.getCode() != KeyCode.ENTER && event.getCode() != KeyCode.SPACE) {
                 return;
             }
             Node focused = scene.getFocusOwner();
@@ -352,6 +392,48 @@ public final class UiUtil {
                 event.consume();
             }
         });
+    }
+
+    private static boolean copyTextFromFocusedOrHoveredNode(Scene scene) {
+        Node focused = scene.getFocusOwner();
+        if (focused instanceof TextInputControl input) {
+            // Preserve native TextField/TextArea copy behavior, including only
+            // copying the selected range rather than the entire field.
+            if (input.getSelectedText() != null && !input.getSelectedText().isEmpty()) {
+                return false;
+            }
+        }
+
+        Node hovered = (Node) scene.getProperties().get(UiUtil.class.getName() + ".copyTarget");
+        String text = copyableText(hovered);
+        if ((text == null || text.isBlank()) && focused != null) {
+            text = copyableText(focused);
+        }
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        ClipboardContent content = new ClipboardContent();
+        content.putString(text);
+        Clipboard.getSystemClipboard().setContent(content);
+        return true;
+    }
+
+    private static String copyableText(Node node) {
+        Node current = node;
+        while (current != null) {
+            if (current instanceof TextInputControl input) {
+                String selected = input.getSelectedText();
+                return selected == null || selected.isEmpty() ? null : selected;
+            }
+            if (current instanceof Text text) {
+                return text.getText();
+            }
+            if (current instanceof Labeled labeled) {
+                return labeled.getText();
+            }
+            current = current.getParent();
+        }
+        return null;
     }
 
     private static boolean isInteractiveTarget(Node target) {

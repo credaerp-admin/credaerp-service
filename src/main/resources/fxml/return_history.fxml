@@ -37,7 +37,7 @@
             <Label text="Return Transactions" styleClass="card-title" HBox.hgrow="ALWAYS"/>
             <Region HBox.hgrow="ALWAYS"/>
             <HBox spacing="10">
-                <Label fx:id="paginationLabel" text="Showing 0-0 of 0 returns" styleClass="details-label"/>
+                <Label fx:id="paginationLabel" text="Showing 0–0 of 0 returns" styleClass="details-label" minWidth="-1" alignment="CENTER_RIGHT"/>
                 <Button fx:id="prevPageBtn" text="Previous" onAction="#handlePreviousPage" styleClass="secondary-button"/>
                 <Button fx:id="nextPageBtn" text="Next" onAction="#handleNextPage" styleClass="secondary-button"/>
                 <Button text="🖨️ Print Credit Note" onAction="#handlePrint" styleClass="secondary-button"/>
@@ -50,6 +50,7 @@
                 <TableColumn fx:id="returnNoCol" text="Return No" prefWidth="140" />
                 <TableColumn fx:id="dateCol" text="Date" prefWidth="130" />
                 <TableColumn fx:id="invoiceNoCol" text="Original Invoice" prefWidth="130" />
+                <TableColumn fx:id="mobileCol" text="Mobile" prefWidth="115" />
                 <TableColumn fx:id="amountCol" text="Return Amount" prefWidth="110" />
                 <TableColumn fx:id="balanceCol" text="Available Bal" prefWidth="110" />
                 <TableColumn fx:id="statusCol" text="Credit Status" prefWidth="110" />

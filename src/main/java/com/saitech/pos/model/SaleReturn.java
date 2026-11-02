@@ -16,6 +16,7 @@ public class SaleReturn {
     private int salesId;
     private String salesInvoiceNo;
     private int customerId;
+    private String customerPhone;
     private LocalDateTime returnDate;
     private BigDecimal totalAmount = BigDecimal.ZERO;
     private BigDecimal taxAmount = BigDecimal.ZERO;

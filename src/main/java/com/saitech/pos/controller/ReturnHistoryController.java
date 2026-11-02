@@ -2,6 +2,7 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.model.SaleReturn;
+import com.saitech.pos.model.SaleReturnItem;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.UiUtil;
 import javafx.animation.PauseTransition;
@@ -10,12 +11,23 @@ import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.application.Platform;
+import javafx.beans.property.SimpleIntegerProperty;
+import javafx.beans.property.SimpleStringProperty;
 import javafx.concurrent.Task;
+import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.geometry.Insets;
+import javafx.geometry.Rectangle2D;
+import javafx.stage.Modality;
+import javafx.stage.Screen;
+import javafx.stage.Stage;
+import javafx.stage.Window;
 import java.math.BigDecimal;
 import java.net.URL;
 import java.time.LocalDateTime;
@@ -54,6 +66,8 @@ public class ReturnHistoryController implements Initializable {
     private TableColumn<SaleReturn, LocalDateTime> dateCol;
     @FXML
     private TableColumn<SaleReturn, String> invoiceNoCol;
+    @FXML
+    private TableColumn<SaleReturn, String> mobileCol;
     @FXML
     private TableColumn<SaleReturn, BigDecimal> amountCol;
     @FXML
@@ -105,6 +119,10 @@ public class ReturnHistoryController implements Initializable {
         returnNoCol.setCellValueFactory(new PropertyValueFactory<>("returnNo"));
         dateCol.setCellValueFactory(new PropertyValueFactory<>("returnDate"));
         invoiceNoCol.setCellValueFactory(new PropertyValueFactory<>("salesInvoiceNo"));
+        mobileCol.setCellValueFactory(cell -> {
+            String phone = cell.getValue().getCustomerPhone();
+            return new SimpleStringProperty(phone == null || phone.isBlank() ? "—" : phone);
+        });
         amountCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
         balanceCol.setCellValueFactory(new PropertyValueFactory<>("redeemableAmount"));
         statusCol.setCellValueFactory(new PropertyValueFactory<>("creditStatus"));
@@ -231,22 +249,17 @@ public class ReturnHistoryController implements Initializable {
 
     private void viewReturnDetails(SaleReturn selected) {
         beginBusy();
-        Task<List<com.saitech.pos.model.SaleReturnItem>> loadTask = new Task<>() {
+        Task<List<SaleReturnItem>> loadTask = new Task<>() {
             @Override
-            protected List<com.saitech.pos.model.SaleReturnItem> call() {
+            protected List<SaleReturnItem> call() {
                 return saleDAO.getReturnItems(selected.getId());
             }
 
             @Override
             protected void succeeded() {
                 endBusy();
-                StringBuilder sb = new StringBuilder("Items in Return: " + selected.getReturnNo() + "\n\n");
-                for (com.saitech.pos.model.SaleReturnItem item : getValue()) {
-                    sb.append(item.getItemName()).append(" (Batch: ").append(item.getBatchNo())
-                            .append(") - Net Qty: ").append(item.getTotalPieces()).append(" pcs")
-                            .append(", Rate: ").append(item.getMrp()).append("\n");
-                }
-                showAlert("Return Details", sb.toString(), Alert.AlertType.INFORMATION);
+                List<SaleReturnItem> items = getValue();
+                showReturnDetailsDialog(selected, items);
             }
 
             @Override
@@ -257,6 +270,214 @@ public class ReturnHistoryController implements Initializable {
             }
         };
         AppExecutor.runTask(loadTask);
+    }
+
+    private void showReturnDetailsDialog(SaleReturn selected, List<SaleReturnItem> items) {
+        if (selected == null) {
+            return;
+        }
+
+        Stage dialogStage = new Stage();
+        dialogStage.setTitle("Sale Return Details - " + selected.getReturnNo());
+        dialogStage.initModality(Modality.WINDOW_MODAL);
+        Window owner = (searchField != null && searchField.getScene() != null)
+                ? searchField.getScene().getWindow()
+                : UiUtil.getActiveWindow();
+        if (owner != null) {
+            dialogStage.initOwner(owner);
+        }
+
+        // Header Card
+        VBox headerCard = new VBox(8);
+        headerCard.setStyle("-fx-background-color: #f8fafc; -fx-padding: 14 16; -fx-background-radius: 8; -fx-border-color: #e2e8f0; -fx-border-radius: 8; -fx-border-width: 1;");
+
+        HBox titleRow = new HBox(12);
+        titleRow.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        Label titleLabel = new Label("Return: " + selected.getReturnNo());
+        titleLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #1e293b;");
+
+        String status = selected.getCreditStatus() != null ? selected.getCreditStatus().toUpperCase() : "AVAILABLE";
+        Label statusBadge = new Label(status);
+        if ("REDEEMED".equalsIgnoreCase(status)) {
+            statusBadge.setStyle("-fx-background-color: #fee2e2; -fx-text-fill: #991b1b; -fx-font-weight: bold; -fx-padding: 3 8; -fx-background-radius: 12; -fx-font-size: 11px;");
+        } else {
+            statusBadge.setStyle("-fx-background-color: #dcfce7; -fx-text-fill: #166534; -fx-font-weight: bold; -fx-padding: 3 8; -fx-background-radius: 12; -fx-font-size: 11px;");
+        }
+
+        Region titleSpacer = new Region();
+        HBox.setHgrow(titleSpacer, Priority.ALWAYS);
+
+        DateTimeFormatter dtf = DateTimeFormatter.ofPattern("dd/MM/yyyy hh:mm a");
+        Label dateLabel = new Label(selected.getReturnDate() != null
+                ? selected.getReturnDate().format(dtf)
+                : "—");
+        dateLabel.setStyle("-fx-text-fill: #64748b; -fx-font-size: 12px;");
+        titleRow.getChildren().addAll(titleLabel, statusBadge, titleSpacer, dateLabel);
+
+        // Details Grid
+        GridPane grid = new GridPane();
+        grid.setHgap(24);
+        grid.setVgap(6);
+
+        Label invLbl = new Label("Original Invoice:");
+        invLbl.setStyle("-fx-text-fill: #64748b; -fx-font-size: 12px;");
+        Label invVal = new Label(selected.getSalesInvoiceNo() != null ? selected.getSalesInvoiceNo() : "—");
+        invVal.setStyle("-fx-text-fill: #1e293b; -fx-font-weight: bold; -fx-font-size: 12px;");
+
+        Label phoneLbl = new Label("Customer Phone:");
+        phoneLbl.setStyle("-fx-text-fill: #64748b; -fx-font-size: 12px;");
+        Label phoneVal = new Label(selected.getCustomerPhone() != null && !selected.getCustomerPhone().isBlank()
+                ? selected.getCustomerPhone()
+                : "Walk-in");
+        phoneVal.setStyle("-fx-text-fill: #1e293b; -fx-font-weight: bold; -fx-font-size: 12px;");
+
+        Label modeLbl = new Label("Refund Mode:");
+        modeLbl.setStyle("-fx-text-fill: #64748b; -fx-font-size: 12px;");
+        Label modeVal = new Label(selected.getRefundMode() != null ? selected.getRefundMode() : "Credit Note");
+        modeVal.setStyle("-fx-text-fill: #1e293b; -fx-font-weight: bold; -fx-font-size: 12px;");
+
+        Label reasonLbl = new Label("Reason:");
+        reasonLbl.setStyle("-fx-text-fill: #64748b; -fx-font-size: 12px;");
+        Label reasonVal = new Label(selected.getReason() != null && !selected.getReason().isBlank()
+                ? selected.getReason()
+                : "—");
+        reasonVal.setStyle("-fx-text-fill: #1e293b; -fx-font-size: 12px;");
+
+        grid.add(invLbl, 0, 0); grid.add(invVal, 1, 0);
+        grid.add(phoneLbl, 2, 0); grid.add(phoneVal, 3, 0);
+        grid.add(modeLbl, 0, 1); grid.add(modeVal, 1, 1);
+        grid.add(reasonLbl, 2, 1); grid.add(reasonVal, 3, 1);
+
+        headerCard.getChildren().addAll(titleRow, grid);
+
+        // Table for items
+        TableView<SaleReturnItem> itemsTable = new TableView<>();
+        itemsTable.setPlaceholder(new Label("No items in this return."));
+        VBox.setVgrow(itemsTable, Priority.ALWAYS);
+
+        TableColumn<SaleReturnItem, Number> idxCol = new TableColumn<>("#");
+        idxCol.setPrefWidth(40);
+        idxCol.setResizable(false);
+        idxCol.setCellValueFactory(column -> new SimpleIntegerProperty(itemsTable.getItems().indexOf(column.getValue()) + 1));
+        idxCol.setStyle("-fx-alignment: CENTER;");
+
+        TableColumn<SaleReturnItem, String> itemCol = new TableColumn<>("Item Name");
+        itemCol.setPrefWidth(260);
+        itemCol.setCellValueFactory(cell -> new SimpleStringProperty(
+                cell.getValue().getItemName() != null ? cell.getValue().getItemName() : "—"));
+        itemCol.setCellFactory(col -> new TableCell<>() {
+            private final Label lbl = new Label();
+            {
+                lbl.setWrapText(true);
+                lbl.setStyle("-fx-font-weight: bold; -fx-text-fill: #1e293b;");
+            }
+            @Override
+            protected void updateItem(String val, boolean empty) {
+                super.updateItem(val, empty);
+                if (empty || val == null) {
+                    setGraphic(null);
+                } else {
+                    lbl.setText(val);
+                    setGraphic(lbl);
+                }
+            }
+        });
+
+        TableColumn<SaleReturnItem, String> batchCol = new TableColumn<>("Batch");
+        batchCol.setPrefWidth(100);
+        batchCol.setCellValueFactory(cell -> new SimpleStringProperty(
+                cell.getValue().getBatchNo() != null ? cell.getValue().getBatchNo() : "—"));
+        batchCol.setStyle("-fx-alignment: CENTER;");
+
+        DateTimeFormatter expFormat = DateTimeFormatter.ofPattern("MM/yy");
+        TableColumn<SaleReturnItem, String> expCol = new TableColumn<>("Expiry");
+        expCol.setPrefWidth(85);
+        expCol.setCellValueFactory(cell -> new SimpleStringProperty(
+                cell.getValue().getExpiryDate() != null
+                        ? cell.getValue().getExpiryDate().format(expFormat)
+                        : "—"));
+        expCol.setStyle("-fx-alignment: CENTER;");
+
+        TableColumn<SaleReturnItem, String> qtyCol = new TableColumn<>("Return Qty");
+        qtyCol.setPrefWidth(95);
+        qtyCol.setCellValueFactory(cell -> {
+            SaleReturnItem item = cell.getValue();
+            int pieces = item.getTotalPieces();
+            if (pieces > 0) {
+                return new SimpleStringProperty(pieces + " pcs");
+            } else if (item.getQuantity() > 0) {
+                return new SimpleStringProperty(item.getQuantity() + " pack");
+            }
+            return new SimpleStringProperty("0");
+        });
+        qtyCol.setStyle("-fx-alignment: CENTER-RIGHT;");
+
+        TableColumn<SaleReturnItem, String> rateCol = new TableColumn<>("Rate (MRP)");
+        rateCol.setPrefWidth(95);
+        rateCol.setCellValueFactory(cell -> new SimpleStringProperty(
+                cell.getValue().getMrp() != null ? String.format("₹%.2f", cell.getValue().getMrp()) : "₹0.00"));
+        rateCol.setStyle("-fx-alignment: CENTER-RIGHT;");
+
+        TableColumn<SaleReturnItem, String> amtCol = new TableColumn<>("Amount");
+        amtCol.setPrefWidth(105);
+        amtCol.setCellValueFactory(cell -> new SimpleStringProperty(
+                cell.getValue().getNetAmount() != null ? String.format("₹%.2f", cell.getValue().getNetAmount()) : "₹0.00"));
+        amtCol.setStyle("-fx-alignment: CENTER-RIGHT; -fx-font-weight: bold;");
+
+        itemsTable.getColumns().addAll(List.of(idxCol, itemCol, batchCol, expCol, qtyCol, rateCol, amtCol));
+        if (items != null) {
+            itemsTable.setItems(FXCollections.observableArrayList(items));
+        }
+
+        // Summary Card at bottom
+        HBox summaryCard = new HBox(20);
+        summaryCard.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
+        summaryCard.setPadding(new Insets(10, 16, 10, 16));
+        summaryCard.setStyle("-fx-background-color: #f1f5f9; -fx-background-radius: 6;");
+
+        int totalPcs = items != null ? items.stream().mapToInt(SaleReturnItem::getTotalPieces).sum() : 0;
+        Label countLabel = new Label((items != null ? items.size() : 0) + " Item(s), " + totalPcs + " Pcs");
+        countLabel.setStyle("-fx-text-fill: #475569; -fx-font-size: 13px;");
+
+        Region sumSpacer = new Region();
+        HBox.setHgrow(sumSpacer, Priority.ALWAYS);
+
+        Label netLabel = new Label("Total Return Amount: ");
+        netLabel.setStyle("-fx-font-size: 13px; -fx-text-fill: #334155;");
+
+        Label netValLabel = new Label(String.format("₹%.2f", selected.getNetAmount() != null ? selected.getNetAmount() : BigDecimal.ZERO));
+        netValLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #0f766e;");
+
+        summaryCard.getChildren().addAll(countLabel, sumSpacer, netLabel, netValLabel);
+
+        // Action Buttons
+        Button printBtn = new Button("🖨️ Print Credit Note");
+        printBtn.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 13px; -fx-font-weight: bold; -fx-padding: 8 18; -fx-cursor: hand; -fx-background-radius: 4;");
+        printBtn.setOnAction(e -> printCreditNote(selected));
+
+        Button closeBtn = new Button("Close");
+        closeBtn.setStyle("-fx-background-color: #64748b; -fx-text-fill: white; -fx-font-size: 13px; -fx-font-weight: bold; -fx-padding: 8 18; -fx-cursor: hand; -fx-background-radius: 4;");
+        closeBtn.setOnAction(e -> dialogStage.close());
+
+        HBox buttonBar = new HBox(12, printBtn, closeBtn);
+        buttonBar.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
+        buttonBar.setPadding(new Insets(8, 0, 0, 0));
+
+        VBox layout = new VBox(12, headerCard, itemsTable, summaryCard, buttonBar);
+        layout.setPadding(new Insets(16));
+        layout.setStyle("-fx-background-color: #ffffff;");
+
+        Screen screen = UiUtil.getScreenForWindow(dialogStage.getOwner());
+        Rectangle2D bounds = screen.getVisualBounds();
+        double targetWidth = Math.min(840, bounds.getWidth() * 0.90);
+        double targetHeight = Math.min(560, bounds.getHeight() * 0.82);
+
+        Scene scene = new Scene(layout, targetWidth, targetHeight);
+        UiUtil.applyAppStyles(getClass(), scene);
+        dialogStage.setScene(scene);
+        dialogStage.setMinWidth(650);
+        dialogStage.setMinHeight(400);
+        dialogStage.showAndWait();
     }
 
     private void loadReturns() {
@@ -337,8 +558,8 @@ public class ReturnHistoryController implements Initializable {
         int end = Math.min((currentPage + 1) * ITEMS_PER_PAGE, totalReturns);
         if (paginationLabel != null) {
             paginationLabel.setText(totalReturns == 0
-                    ? "Showing 0-0 of 0 returns"
-                    : String.format("Showing %d-%d of %d returns", start, end, totalReturns));
+                    ? "Showing 0–0 of 0 returns"
+                    : String.format("Showing %d–%d of %d returns", start, end, totalReturns));
         }
         if (prevPageBtn != null) {
             prevPageBtn.setDisable(currentPage == 0);
@@ -359,7 +580,7 @@ public class ReturnHistoryController implements Initializable {
     }
 
     private void printCreditNote(SaleReturn selected) {
-        record PrintContext(List<com.saitech.pos.model.SaleReturnItem> items,
+        record PrintContext(List<SaleReturnItem> items,
                             com.saitech.pos.model.SaleInvoice invoice) {}
 
         beginBusy();
@@ -379,20 +600,26 @@ public class ReturnHistoryController implements Initializable {
                 String customerName = (context.invoice() != null && context.invoice().getCustomerName() != null)
                         ? context.invoice().getCustomerName()
                         : "Walk-in Patient";
+                String customerPhone = (context.invoice() != null && context.invoice().getCustomerPhone() != null)
+                        ? context.invoice().getCustomerPhone()
+                        : selected.getCustomerPhone();
 
                 try {
-                    javafx.stage.Stage previewStage = new javafx.stage.Stage();
-                    previewStage.setTitle("Print Preview - Credit Note");
-                    previewStage.initModality(javafx.stage.Modality.WINDOW_MODAL);
-                    previewStage.initOwner(searchField.getScene().getWindow());
+                    Stage previewStage = new Stage();
+                    previewStage.setTitle("Print Preview - Credit Note " + selected.getReturnNo());
+                    previewStage.initModality(Modality.WINDOW_MODAL);
+                    Window ownerWindow = (searchField != null && searchField.getScene() != null)
+                            ? searchField.getScene().getWindow()
+                            : UiUtil.getActiveWindow();
+                    if (ownerWindow != null) {
+                        previewStage.initOwner(ownerWindow);
+                    }
 
                     VBox previewContent = (VBox) com.saitech.pos.util.PrinterUtil.createCreditNoteContent(selected, customerName);
 
                     ScrollPane scrollPane = new ScrollPane(previewContent);
                     scrollPane.setFitToWidth(true);
                     scrollPane.setStyle("-fx-background-color: white;");
-                    scrollPane.setPrefViewportWidth(820);
-                    scrollPane.setPrefViewportHeight(900);
 
                     Button printButton = new Button("🖨️ Print Credit Note");
                     printButton.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
@@ -411,19 +638,28 @@ public class ReturnHistoryController implements Initializable {
                                 exported -> savePdfButton.setDisable(false));
                     });
 
+                    Button whatsappButton = new Button("Send to WhatsApp");
+                    whatsappButton.setStyle("-fx-background-color: #25D366; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
+                    whatsappButton.setOnAction(e -> com.saitech.pos.util.WhatsAppUtil.sendCreditNoteViaWhatsApp(
+                            selected,
+                            customerName,
+                            customerPhone));
+
                     Button closeButton = new Button("Close");
                     closeButton.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
                     closeButton.setOnAction(e -> previewStage.close());
 
-                    HBox buttonBar = new HBox(15, printButton, savePdfButton, closeButton);
+                    HBox buttonBar = new HBox(15, printButton, savePdfButton, whatsappButton, closeButton);
                     buttonBar.setAlignment(javafx.geometry.Pos.CENTER);
                     buttonBar.setPadding(new Insets(10));
                     buttonBar.setStyle("-fx-background-color: #f5f5f5;");
 
-                    VBox root = new VBox(0, scrollPane, buttonBar);
-                    javafx.scene.Scene scene = new javafx.scene.Scene(root, 900, 980);
-                    UiUtil.applyAppStyles(getClass(), scene);
-                    previewStage.setScene(scene);
+                    UiUtil.showResponsivePreviewModal(
+                            previewStage,
+                            ownerWindow,
+                            scrollPane,
+                            buttonBar,
+                            "Print Preview - Credit Note " + selected.getReturnNo());
                     previewStage.showAndWait();
                 } catch (Exception e) {
                     logger.error("Could not load credit note preview for return {}", selected.getReturnNo(), e);

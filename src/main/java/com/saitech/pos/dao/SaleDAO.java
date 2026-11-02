@@ -1809,8 +1809,9 @@ public class SaleDAO {
 
     public List<SaleReturn> getAllReturns() {
         List<SaleReturn> returns = new ArrayList<>();
-        String sql = "SELECT sr.*, si.invoice_no as sales_invoice_no, u.username as created_by_username FROM sales_return sr " +
+        String sql = "SELECT sr.*, si.invoice_no as sales_invoice_no, si.customer_id as customer_id, c.phone as customer_phone, u.username as created_by_username FROM sales_return sr " +
                         "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                        "LEFT JOIN customer c ON c.id = si.customer_id AND c.tenant_id = si.tenant_id " +
                         "LEFT JOIN app_user u ON sr.created_by = u.id AND u.tenant_id = sr.tenant_id " +
                 "WHERE sr.tenant_id = ? " +
                 "ORDER BY sr.return_date DESC";
@@ -1824,6 +1825,8 @@ public class SaleDAO {
                 r.setReturnNo(rs.getString("return_no"));
                 r.setSalesId(rs.getInt("sales_id"));
                 r.setSalesInvoiceNo(rs.getString("sales_invoice_no"));
+                r.setCustomerId(JdbcUtil.safeGetInt(rs, "customer_id"));
+                r.setCustomerPhone(JdbcUtil.safeGetString(rs, "customer_phone"));
                 r.setReturnDate(JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
                 r.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
                 r.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
@@ -1849,8 +1852,9 @@ public class SaleDAO {
     public List<SaleReturn> getReturnsPage(String query, int offset, int limit) {
         List<SaleReturn> returns = new ArrayList<>();
         StringBuilder sql = new StringBuilder(
-                "SELECT sr.*, si.invoice_no as sales_invoice_no, u.username as created_by_username FROM sales_return sr " +
+                "SELECT sr.*, si.invoice_no as sales_invoice_no, si.customer_id as customer_id, c.phone as customer_phone, u.username as created_by_username FROM sales_return sr " +
                         "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                        "LEFT JOIN customer c ON c.id = si.customer_id AND c.tenant_id = si.tenant_id " +
                         "LEFT JOIN app_user u ON sr.created_by = u.id AND u.tenant_id = sr.tenant_id " +
                         "WHERE sr.tenant_id = ? ");
 
@@ -1915,8 +1919,9 @@ public class SaleDAO {
     }
 
     public SaleReturn getCreditNoteByNo(String returnNo) {
-        String sql = "SELECT sr.*, si.invoice_no AS sales_invoice_no, si.customer_id AS customer_id, u.username AS created_by_username FROM sales_return sr " +
+        String sql = "SELECT sr.*, si.invoice_no AS sales_invoice_no, si.customer_id AS customer_id, c.phone AS customer_phone, u.username AS created_by_username FROM sales_return sr " +
                 "LEFT JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                "LEFT JOIN customer c ON c.id = si.customer_id AND c.tenant_id = si.tenant_id " +
                 "LEFT JOIN app_user u ON sr.created_by = u.id AND u.tenant_id = sr.tenant_id " +
                 "WHERE sr.return_no = ? AND sr.credit_status = 'Available' AND sr.redeemable_amount > 0 AND sr.tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
@@ -1931,6 +1936,7 @@ public class SaleDAO {
                     r.setSalesId(rs.getInt("sales_id"));
                     r.setSalesInvoiceNo(rs.getString("sales_invoice_no"));
                     r.setCustomerId(JdbcUtil.safeGetInt(rs, "customer_id"));
+                    r.setCustomerPhone(JdbcUtil.safeGetString(rs, "customer_phone"));
                     r.setReturnDate(JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
                     r.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
                     r.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
@@ -1958,6 +1964,8 @@ public class SaleDAO {
         r.setReturnNo(rs.getString("return_no"));
         r.setSalesId(rs.getInt("sales_id"));
         r.setSalesInvoiceNo(rs.getString("sales_invoice_no"));
+        r.setCustomerId(JdbcUtil.safeGetInt(rs, "customer_id"));
+        r.setCustomerPhone(JdbcUtil.safeGetString(rs, "customer_phone"));
         r.setReturnDate(JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
         r.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
         r.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
