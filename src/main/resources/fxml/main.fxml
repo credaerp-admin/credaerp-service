@@ -203,7 +203,9 @@
             <Separator orientation="VERTICAL" prefHeight="14" />
             <Label fx:id="environmentLabel" text="Environment: Production" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px; -fx-font-weight: 500;" />
             <Region HBox.hgrow="ALWAYS" />
-            <Label fx:id="licenseStatusLabel" style="-fx-font-weight: 700; -fx-font-size: 11px;" />
+            <Label fx:id="licenseStatusLabel" styleClass="license-status-label" />
+            <Button fx:id="licenseRenewalBtn" text="🔑  Renew License" onAction="#openLicenseRenewal"
+                    styleClass="license-renewal-button" />
             <Separator orientation="VERTICAL" prefHeight="14" />
             <Label text="F1=POS | F2=Purchase | F3=Advance Orders | F5=Customers | F8=Reports | F9=Inventory | Ctrl+L=Logout" style="-fx-text-fill: -t-text-muted; -fx-font-size: 10px;" />
             <Separator orientation="VERTICAL" prefHeight="14" />

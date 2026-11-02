@@ -3011,3 +3011,46 @@
     -fx-text-fill: #cbd5e1;
     -fx-font-weight: 500;
 }
+
+/* ===== LICENSE STATUS / RENEWAL ACTION ===== */
+.license-status-label {
+    -fx-padding: 5 10;
+    -fx-background-color: #fff7ed;
+    -fx-background-radius: 7;
+    -fx-border-color: #fed7aa;
+    -fx-border-width: 1;
+    -fx-border-radius: 7;
+    -fx-font-size: 11px;
+    -fx-font-weight: 800;
+    -fx-text-fill: #b45309;
+    -fx-cursor: hand;
+}
+
+.license-renewal-button {
+    -fx-background-color: linear-gradient(to bottom, #2563eb, #1d4ed8);
+    -fx-background-radius: 7;
+    -fx-border-color: #1d4ed8;
+    -fx-border-radius: 7;
+    -fx-border-width: 1;
+    -fx-text-fill: white;
+    -fx-font-size: 10px;
+    -fx-font-weight: 800;
+    -fx-padding: 5 10;
+    -fx-cursor: hand;
+    -fx-effect: dropshadow(gaussian, rgba(37, 99, 235, 0.22), 5, 0, 0, 1);
+}
+
+.license-renewal-button:hover {
+    -fx-background-color: linear-gradient(to bottom, #3b82f6, #2563eb);
+    -fx-border-color: #1e40af;
+}
+
+.license-renewal-button:pressed {
+    -fx-background-color: #1e40af;
+    -fx-effect: none;
+}
+
+.license-renewal-button:focused {
+    -fx-border-color: #93c5fd;
+    -fx-border-width: 2;
+}

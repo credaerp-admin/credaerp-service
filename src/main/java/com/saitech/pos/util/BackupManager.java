@@ -259,7 +259,10 @@ public class BackupManager {
     private static java.util.List<java.util.Map<String, Object>> saveLicenseRows() {
         java.util.List<java.util.Map<String, Object>> rows = new java.util.ArrayList<>();
         String sql = "SELECT license_key, pharmacy_name, activation_date, expiry_date, hardware_fingerprint, " +
-                     "license_type, max_users, last_validated_at, tenant_id, last_notified_milestone FROM license_info";
+                     "license_type, max_users, last_validated_at, tenant_id, last_notified_milestone, " +
+                     "pending_license_key, pending_pharmacy_name, pending_activation_date, pending_expiry_date, " +
+                     "pending_hardware_fingerprint, pending_license_type, pending_max_users, pending_product_profile, " +
+                     "pending_created_at FROM license_info";
         try (java.sql.Connection conn = DatabaseUtil.getConnection();
              java.sql.PreparedStatement ps = conn.prepareStatement(sql);
              java.sql.ResultSet rs = ps.executeQuery()) {
@@ -275,6 +278,15 @@ public class BackupManager {
                 row.put("last_validated_at",        rs.getTimestamp("last_validated_at"));
                 row.put("tenant_id",                rs.getInt("tenant_id"));
                 row.put("last_notified_milestone",  rs.getInt("last_notified_milestone"));
+                row.put("pending_license_key",       rs.getString("pending_license_key"));
+                row.put("pending_pharmacy_name",      rs.getString("pending_pharmacy_name"));
+                row.put("pending_activation_date",    rs.getDate("pending_activation_date"));
+                row.put("pending_expiry_date",        rs.getDate("pending_expiry_date"));
+                row.put("pending_hardware_fingerprint", rs.getString("pending_hardware_fingerprint"));
+                row.put("pending_license_type",       rs.getString("pending_license_type"));
+                row.put("pending_max_users",          rs.getObject("pending_max_users"));
+                row.put("pending_product_profile",    rs.getString("pending_product_profile"));
+                row.put("pending_created_at",         rs.getTimestamp("pending_created_at"));
                 rows.add(row);
             }
         } catch (Exception e) {
@@ -287,8 +299,10 @@ public class BackupManager {
     private static void reinsertLicenseRows(java.util.List<java.util.Map<String, Object>> rows) {
         String deleteSql = "DELETE FROM license_info";
         String insertSql = "INSERT INTO license_info (license_key, pharmacy_name, activation_date, expiry_date, " +
-                           "hardware_fingerprint, license_type, max_users, last_validated_at, tenant_id, last_notified_milestone) " +
-                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                           "hardware_fingerprint, license_type, max_users, last_validated_at, tenant_id, last_notified_milestone, " +
+                           "pending_license_key, pending_pharmacy_name, pending_activation_date, pending_expiry_date, " +
+                           "pending_hardware_fingerprint, pending_license_type, pending_max_users, pending_product_profile, pending_created_at) " +
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         try (java.sql.Connection conn = DatabaseUtil.getConnection()) {
             conn.setAutoCommit(false);
             try {
@@ -312,6 +326,15 @@ public class BackupManager {
                         ps.setTimestamp(8, (java.sql.Timestamp) row.get("last_validated_at"));
                         ps.setInt(9, (int) row.get("tenant_id"));
                         ps.setObject(10, row.get("last_notified_milestone"));
+                        ps.setString(11, (String) row.get("pending_license_key"));
+                        ps.setString(12, (String) row.get("pending_pharmacy_name"));
+                        ps.setDate(13, (java.sql.Date) row.get("pending_activation_date"));
+                        ps.setDate(14, (java.sql.Date) row.get("pending_expiry_date"));
+                        ps.setString(15, (String) row.get("pending_hardware_fingerprint"));
+                        ps.setString(16, (String) row.get("pending_license_type"));
+                        ps.setObject(17, row.get("pending_max_users"));
+                        ps.setString(18, (String) row.get("pending_product_profile"));
+                        ps.setTimestamp(19, (java.sql.Timestamp) row.get("pending_created_at"));
                         ps.addBatch();
                     }
                     ps.executeBatch();

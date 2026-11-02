@@ -35,6 +35,7 @@ public class LicenseActivationController implements Initializable {
     @FXML private Label pharmacyNameLabel;
     @FXML private Label expiryLabel;
     @FXML private Label licenseTypeLabel;
+    @FXML private Label pendingRenewalLabel;
     @FXML private VBox licenseInfoBox;
     @FXML private Button activateButton;
     @FXML private Button continueButton;
@@ -44,7 +45,8 @@ public class LicenseActivationController implements Initializable {
     static record LicenseScreenState(
         String fingerprint,
         String branding,
-        LicenseInfo existingLicense
+        LicenseInfo existingLicense,
+        LicenseInfo pendingLicense
     ) {}
 
     private boolean activated = false;
@@ -66,7 +68,8 @@ public class LicenseActivationController implements Initializable {
                 String fingerprint = LicenseManager.getHardwareFingerprint();
                 com.saitech.pos.model.CompanySettings cs = settingsDAO.getSettings();
                 String branding = cs != null && cs.getPharmacyName() != null ? cs.getPharmacyName() : com.saitech.pos.util.FeatureFlags.getBrandName();
-                return new LicenseScreenState(fingerprint, branding, LicenseManager.getLicenseInfo());
+                return new LicenseScreenState(fingerprint, branding,
+                        LicenseManager.getLicenseInfo(), LicenseManager.getPendingLicense());
             }
 
             @Override
@@ -77,12 +80,14 @@ public class LicenseActivationController implements Initializable {
                 if (screenState.existingLicense() != null) {
                     currentLicense = screenState.existingLicense();
                     showLicenseStatus(screenState.existingLicense());
+                    showPendingStatus(screenState.pendingLicense());
                     statusLabel.setText("Existing license detected.");
                     statusLabel.setStyle("-fx-text-fill: #dfe6e9; -fx-font-weight: bold;");
                 } else {
                     currentLicense = null;
                     licenseInfoBox.setVisible(false);
                     licenseInfoBox.setManaged(false);
+                    showPendingStatus(null);
                     statusLabel.setText("");
                 }
                 setBusy(false);
@@ -130,10 +135,14 @@ public class LicenseActivationController implements Initializable {
                 if (result != null) {
                     activated = true;
                     currentLicense = result;
-                    statusLabel.setText("License activated successfully.");
+                    LicenseInfo pending = LicenseManager.getPendingLicense();
+                    statusLabel.setText(pending != null
+                            ? "Renewal saved. The current license remains active until it expires."
+                            : "License activated successfully.");
                     statusLabel.setStyle("-fx-text-fill: #27ae60; -fx-font-weight: bold;");
                     showLicenseStatus(result);
-                    activateButton.setText("Activated");
+                    showPendingStatus(pending);
+                    activateButton.setText(pending != null ? "Renewal Saved" : "Activated");
                 } else {
                     statusLabel.setText("Invalid license key. Please check and try again.");
                     statusLabel.setStyle("-fx-text-fill: #e74c3c; -fx-font-weight: bold;");
@@ -213,6 +222,23 @@ public class LicenseActivationController implements Initializable {
         }
         licenseTypeLabel.setText("Plan: " + license.getPlanDisplayName() +
                 " | Max Users: " + license.getMaxUsers());
+    }
+
+    private void showPendingStatus(LicenseInfo pending) {
+        if (pendingRenewalLabel == null) {
+            return;
+        }
+        if (pending == null) {
+            pendingRenewalLabel.setText("");
+            pendingRenewalLabel.setVisible(false);
+            pendingRenewalLabel.setManaged(false);
+            return;
+        }
+        pendingRenewalLabel.setText("Renewal scheduled: starts " + pending.getActivationDate()
+                + " · expires " + pending.getExpiryDate()
+                + " · " + pending.getPlanDisplayName());
+        pendingRenewalLabel.setVisible(true);
+        pendingRenewalLabel.setManaged(true);
     }
 
     public boolean isActivated() {

@@ -131,16 +131,41 @@ public class LicenseManager {
                 return null;
             }
             
-            // Save to database
+            LicenseInfo current = getLicenseInfo();
+            if (current != null && !current.isExpired()) {
+                LocalDate scheduledStart = current.getExpiryDate().plusDays(1);
+                if (!info.getExpiryDate().isAfter(current.getExpiryDate())) {
+                    logger.warn("Renewal expiry {} is not after current expiry {}",
+                            info.getExpiryDate(), current.getExpiryDate());
+                    return null;
+                }
+                if (!info.getExpiryDate().isAfter(scheduledStart.minusDays(1))) {
+                    logger.warn("Renewal expiry {} is before its scheduled start {}",
+                            info.getExpiryDate(), scheduledStart);
+                    return null;
+                }
+                info.setActivationDate(scheduledStart);
+                info.setLastValidatedAt(LocalDateTime.now());
+                if (!licenseDAO.stagePendingLicense(info, scheduledStart)) {
+                    logger.error("License validation passed but renewal staging failed.");
+                    return null;
+                }
+                logger.info("License renewal staged for '{}' from {}. Expires: {}",
+                        info.getPharmacyName(), scheduledStart, info.getExpiryDate());
+                return info;
+            }
+
+            // No live license remains: activate immediately. This also clears
+            // any older pending renewal through saveLicense's replacement.
             info.setActivationDate(LocalDate.now());
             info.setLastValidatedAt(LocalDateTime.now());
             if (!licenseDAO.saveLicense(info)) {
                 logger.error("License validation passed but persistence failed.");
                 return null;
             }
-            
+
             cachedLicense = info;
-            logger.info("License activated successfully for '{}'. Expires: {}", 
+            logger.info("License activated successfully for '{}'. Expires: {}",
                 info.getPharmacyName(), info.getExpiryDate());
             return info;
             
@@ -209,9 +234,20 @@ public class LicenseManager {
      * Get cached or DB-loaded license info.
      */
     public static LicenseInfo getLicenseInfo() {
-        if (cachedLicense != null) return cachedLicense;
+        // Reload after the date boundary so DAO promotion can atomically move
+        // a staged renewal into the active license slot.
+        if (cachedLicense != null && !cachedLicense.isExpired()) return cachedLicense;
         cachedLicense = licenseDAO.getActiveLicense();
         return cachedLicense;
+    }
+
+    /** Return the replacement license waiting for the current one to expire. */
+    public static LicenseInfo getPendingLicense() {
+        return licenseDAO.getPendingLicense();
+    }
+
+    public static boolean hasPendingRenewal() {
+        return getPendingLicense() != null;
     }
 
     /**

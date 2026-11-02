@@ -35,6 +35,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.Cursor;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import java.nio.file.Path;
@@ -68,6 +69,7 @@ public class MainController implements Initializable {
     @FXML private Label vendorsLabel;
     @FXML private Label pharmacyNameLabel;
     @FXML private Label licenseStatusLabel;
+    @FXML private Button licenseRenewalBtn;
     @FXML private Label sidebarBrandLabel;
     @FXML private Label sidebarIconLabel;
     @FXML private ImageView sidebarBrandLogo;
@@ -142,6 +144,7 @@ public class MainController implements Initializable {
         updateEnvironmentIndicators();
         javafx.application.Platform.runLater(this::loadPharmacyBranding);
         checkLicenseStatus();
+        installLicenseRenewalEntryPoint();
         applyRoleBasedAccess();
         applyFeatureGuards();
         showDashboard();
@@ -455,25 +458,77 @@ public class MainController implements Initializable {
 
             String plan = license.getPlanDisplayName() != null ? license.getPlanDisplayName() : (license.getLicenseType() != null ? license.getLicenseType() : "UNKNOWN");
             String expiry = license.getExpiryDate() != null ? license.getExpiryDate().format(df) : "Unknown";
+            LicenseInfo pending = LicenseManager.getPendingLicense();
+            String renewalSuffix = pending != null
+                    ? " · Renewal " + pending.getActivationDate().format(df)
+                    : "";
 
             // Always display plan and expiry date in footer
             if (license.isExpired()) {
-                licenseStatusLabel.setText("❌ " + plan + " · Expired " + expiry);
+                licenseStatusLabel.setText("❌ " + plan + " · Expired " + expiry + renewalSuffix);
                 licenseStatusLabel.setStyle("-fx-text-fill: -t-danger;");
             } else if (license.isExpiresToday()) {
-                licenseStatusLabel.setText("⌛ " + plan + " · Expires Today (" + expiry + ")");
+                licenseStatusLabel.setText("⌛ " + plan + " · Expires Today (" + expiry + ")" + renewalSuffix);
                 licenseStatusLabel.setStyle("-fx-text-fill: -t-warning;");
             } else if (license.isExpiringSoon()) {
                 long days = license.getDaysRemaining();
-                licenseStatusLabel.setText("⌛ " + plan + " · Expires " + expiry + " (" + days + " days)");
+                licenseStatusLabel.setText("⌛ " + plan + " · Expires " + expiry + " (" + days + " days)" + renewalSuffix);
                 licenseStatusLabel.setStyle("-fx-text-fill: -t-warning;");
             } else {
-                licenseStatusLabel.setText("✅ " + plan + " · Expires " + expiry);
+                licenseStatusLabel.setText("✅ " + plan + " · Expires " + expiry + renewalSuffix);
                 licenseStatusLabel.setStyle("-fx-text-fill: -color-primary;");
             }
+            // Re-evaluate feature access after every refresh. This matters on
+            // the first refresh after a staged renewal is promoted at expiry.
+            applyLicenseBasedAccess();
         });
 
         AppExecutor.runTask(licenseTask);
+    }
+
+    /**
+     * The footer license indicator is also the renewal entry point. This lets
+     * an operator install a replacement before expiry without interrupting
+     * the currently valid license.
+     */
+    private void installLicenseRenewalEntryPoint() {
+        if (licenseStatusLabel == null) {
+            return;
+        }
+        licenseStatusLabel.setCursor(Cursor.HAND);
+        licenseStatusLabel.setTooltip(new javafx.scene.control.Tooltip(
+                "Click to view license details or install a renewal"));
+        licenseStatusLabel.setOnMouseClicked(event -> showLicenseRenewalDialog());
+    }
+
+    @FXML
+    private void openLicenseRenewal() {
+        showLicenseRenewalDialog();
+    }
+
+    private void showLicenseRenewalDialog() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/license_activation.fxml"));
+            loader.setClassLoader(getClass().getClassLoader());
+            Parent root = loader.load();
+            Stage renewalStage = new Stage();
+            renewalStage.setTitle(FeatureFlags.getBrandName() + " — License Renewal");
+            Window owner = licenseStatusLabel.getScene() != null
+                    ? licenseStatusLabel.getScene().getWindow() : null;
+            if (owner != null) {
+                renewalStage.initOwner(owner);
+            }
+            renewalStage.initModality(Modality.WINDOW_MODAL);
+            renewalStage.setScene(UiUtil.createStyledScene(getClass(), root));
+            renewalStage.setResizable(false);
+            renewalStage.showAndWait();
+            LicenseManager.invalidateCache();
+            checkLicenseStatus();
+            applyLicenseBasedAccess();
+        } catch (Exception e) {
+            logger.error("Could not open license renewal screen", e);
+            AlertUtil.showError("License Renewal", "Could not open the license renewal screen.");
+        }
     }
 
     /**
