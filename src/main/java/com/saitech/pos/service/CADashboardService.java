@@ -254,7 +254,9 @@ public class CADashboardService {
                 "JOIN gl_voucher v ON v.id = l.voucher_id AND v.tenant_id = a.tenant_id " +
                 "WHERE a.tenant_id = ? AND a.account_type IN ('EXPENSE','INCOME') " +
                 "  AND v.status = 'POSTED' AND v.voucher_date >= ? AND v.voucher_date <= ? " +
-                "  AND v.voucher_type NOT IN ('YEAR_END_CLOSING','OPENING_BALANCE','PURCHASES') " +
+                // Inventory purchase postings must not be treated as operating
+                // expenses. Both spellings exist in older voucher data.
+                "  AND UPPER(COALESCE(v.voucher_type, '')) NOT IN ('YEAR_END_CLOSING','OPENING_BALANCE','PURCHASE','PURCHASES','PURCHASE_RETURN','PURCHASE_RETURNS') " +
                 "GROUP BY a.code, a.account_type HAVING COALESCE(SUM(l.debit - l.credit), 0) <> 0";
 
             Map<String, BigDecimal> expByCode = new LinkedHashMap<>();
