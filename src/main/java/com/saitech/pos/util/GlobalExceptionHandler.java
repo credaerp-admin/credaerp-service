@@ -15,6 +15,14 @@ public class GlobalExceptionHandler implements Thread.UncaughtExceptionHandler {
 
     @Override
     public void uncaughtException(Thread t, Throwable e) {
+        // During JavaFX shutdown, Prism can dispose its graphics pipeline
+        // before a final Glass input/layout callback runs. Do not log that
+        // framework teardown race as a CredaERP failure or open a dialog after
+        // the JavaFX toolkit has already started stopping.
+        if ("true".equals(System.getProperty("pos.shutting.down"))) {
+            return;
+        }
+
         AppLogger.logCritical("UncaughtException", "Uncaught exception in thread: " + t.getName(), e);
 
         // Always defer the dialog until the current JavaFX pulse has finished.

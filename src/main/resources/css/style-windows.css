@@ -100,3 +100,48 @@
 .action-button:hover {
     -fx-background-color: linear-gradient(to bottom, #2080e0, #1068cc);
 }
+
+/* Secondary & toolbar buttons: give them a crisp white surface on Windows so they don't look transparent/gray */
+.secondary-button,
+.action-button.secondary {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #cbd5e1;
+    -fx-border-width: 1.2px;
+    -fx-text-fill: -t-text-primary;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.05), 4, 0, 0, 1);
+}
+
+.secondary-button:hover,
+.action-button.secondary:hover {
+    -fx-background-color: -t-primary-light;
+    -fx-border-color: -t-primary;
+    -fx-text-fill: -t-primary;
+}
+
+/* Table header contrast on Windows */
+.table-view .column-header-background,
+.reports-table .column-header-background {
+    -fx-background-color: #e8edf3;
+}
+
+.table-view .column-header .label,
+.reports-table .column-header .label {
+    -fx-text-fill: #0f172a;
+    -fx-font-weight: 800;
+}
+
+/* Text inputs: clear white background and distinct border */
+.text-field,
+.text-area,
+.combo-box-base {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #cbd5e1;
+}
+
+.text-field:focused,
+.text-area:focused,
+.combo-box-base:focused {
+    -fx-border-color: -t-primary;
+    -fx-effect: dropshadow(gaussian, rgba(13, 94, 192, 0.20), 4, 0, 0, 1);
+}
+

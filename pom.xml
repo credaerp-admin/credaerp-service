@@ -270,6 +270,9 @@
                         <option>--enable-native-access=ALL-UNNAMED</option>
                         <option>-XX:+UseZGC</option>
                         <option>-Xmx1G</option>
+                        <option>-Dprism.order=d3d,sw</option>
+                        <option>-Dprism.forceGPU=true</option>
+                        <option>-Dprism.text=t2k</option>
                     </options>
                 </configuration>
             </plugin>

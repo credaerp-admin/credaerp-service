@@ -22,7 +22,7 @@ import javafx.stage.Stage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ch.qos.logback.classic.LoggerContext;
-import ch.qos.logback.core.util.StatusPrinter;
+import ch.qos.logback.core.util.StatusPrinter2;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -50,7 +50,7 @@ public class App extends Application {
             LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
             if (context.getStatusManager().getCount() > 0) {
                 System.err.println(">>> [DIAGNOSTIC] Logback configuration issues detected:");
-                StatusPrinter.printInCaseOfErrorsOrWarnings(context);
+                new StatusPrinter2().printInCaseOfErrorsOrWarnings(context);
             }
         }
         
@@ -224,6 +224,12 @@ public class App extends Application {
 
     @Override
     public void stop() {
+        // JavaFX may deliver one last input/layout callback while Prism is
+        // disposing its graphics pipeline. Mark shutdown before releasing
+        // application resources so the global handler does not report that
+        // internal teardown race as an application failure.
+        System.setProperty("pos.shutting.down", "true");
+
         if (!"true".equals(System.getProperty("pos.test.mode"))) {
             ProductionMonitoringInitializer.shutdown();
         }
