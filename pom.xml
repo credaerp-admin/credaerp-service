@@ -273,6 +273,7 @@
                         <option>-Dprism.order=d3d,sw</option>
                         <option>-Dprism.forceGPU=true</option>
                         <option>-Dprism.text=t2k</option>
+                        <option>-Dprism.allowhidpi=true</option>
                     </options>
                 </configuration>
             </plugin>

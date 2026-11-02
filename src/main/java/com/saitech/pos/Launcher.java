@@ -15,6 +15,9 @@ public class Launcher {
             if (System.getProperty("prism.lcdtext") == null) {
                 System.setProperty("prism.lcdtext", "true");
             }
+            if (System.getProperty("prism.allowhidpi") == null) {
+                System.setProperty("prism.allowhidpi", "true");
+            }
         }
         App.main(args);
     }
