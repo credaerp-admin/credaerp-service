@@ -350,7 +350,7 @@ public class PrinterUtil {
         CompanySettings cs = getSettings();
         try {
             File tmpFile = File.createTempFile("Report_" + (document.title() != null ? document.title().replaceAll("[^a-zA-Z0-9_-]", "") : "Doc") + "_", ".pdf");
-            exportPreviewPagesToPdf(() -> ReportPrintLayout.buildPages(document, cs), tmpFile);
+            exportPreviewPagesToPdf(() -> ReportPrintLayout.buildPages(document, cs), tmpFile, cs);
             return tmpFile;
         } catch (Exception e) {
             log.error("Failed to generate temp PDF for Report", e);
@@ -371,7 +371,7 @@ public class PrinterUtil {
         CompanySettings cs = getSettings();
         try {
             File tmpFile = File.createTempFile("PO_" + orderRef.replaceAll("[^a-zA-Z0-9_-]", "") + "_", ".pdf");
-            exportPreviewPagesToPdf(() -> PurchaseOrderPrintLayout.buildPages(orderRef, items, vendor, createdBy, cs), tmpFile);
+            exportPreviewPagesToPdf(() -> PurchaseOrderPrintLayout.buildPages(orderRef, items, vendor, createdBy, cs), tmpFile, cs);
             return tmpFile;
         } catch (Exception e) {
             log.error("Failed to generate temp PDF for purchase order", e);
@@ -439,7 +439,7 @@ public class PrinterUtil {
             PdfExportRuntime.executeExport(document.title(), () -> {
                 boolean ok = false;
                 try {
-                    exportPreviewPagesToPdf(() -> ReportPrintLayout.buildPages(document, cs), file);
+                    exportPreviewPagesToPdf(() -> ReportPrintLayout.buildPages(document, cs), file, cs);
                     ok = true;
                     javafx.application.Platform.runLater(() ->
                             status.success("PDF Saved", document.title() + " saved to " + file.getName()));
@@ -521,7 +521,7 @@ public class PrinterUtil {
             File tmp = null;
             try {
                 tmp = File.createTempFile("credaerp_report_", ".pdf");
-                exportPreviewPagesToPdf(previewPagesSupplier, tmp);
+                exportPreviewPagesToPdf(previewPagesSupplier, tmp, cs);
                 if (hasPrinters()) {
                     sendToPrinter(tmp, cs, jobName);
                     complete(onComplete, true);
@@ -537,7 +537,7 @@ public class PrinterUtil {
                     if (file != null) {
                         PdfExportRuntime.executeExport(jobName, () -> {
                             try {
-                                exportPreviewPagesToPdf(previewPagesSupplier, file);
+                                exportPreviewPagesToPdf(previewPagesSupplier, file, cs);
                                 complete(onComplete, true);
                             }
                             catch (IOException ex) { log.error("Save fallback failed", ex); complete(onComplete, false); }
@@ -557,10 +557,10 @@ public class PrinterUtil {
                                                CompanySettings cs,
                                                File out,
                                                PreviewPagesSupplier previewPagesSupplier) throws IOException {
-        if (previewPagesSupplier != null) {
-            exportPreviewPagesToPdf(previewPagesSupplier, out);
-        } else if (isThermal(cs)) {
+        if (isThermal(cs)) {
             ThermalPdfExporter.export(doc, cs, out);
+        } else if (previewPagesSupplier != null) {
+            exportPreviewPagesToPdf(previewPagesSupplier, out, cs);
         } else {
             TransactionPdfExporter.export(doc, cs, out);
         }
@@ -698,7 +698,7 @@ public class PrinterUtil {
                 "Saving PDF", "Saving " + jobName + " as PDF…");
         PdfExportRuntime.executeExport(jobName, () -> {
             try {
-                exportPreviewPagesToPdf(previewPagesSupplier, file);
+                exportPreviewPagesToPdf(previewPagesSupplier, file, cs);
                 javafx.application.Platform.runLater(() ->
                         status.success("PDF Saved", jobName + " saved to " + file.getName()));
                 complete(onComplete, true);
@@ -713,6 +713,12 @@ public class PrinterUtil {
 
     private static void exportPreviewPagesToPdf(PreviewPagesSupplier previewPagesSupplier,
                                                 File out) throws IOException {
+        exportPreviewPagesToPdf(previewPagesSupplier, out, getSettings());
+    }
+
+    private static void exportPreviewPagesToPdf(PreviewPagesSupplier previewPagesSupplier,
+                                                File out,
+                                                CompanySettings cs) throws IOException {
         if (previewPagesSupplier == null) {
             throw new IOException("Preview pages are not available for PDF export.");
         }
@@ -732,7 +738,7 @@ public class PrinterUtil {
                     } catch (InterruptedException ignored) {}
                 }
                 BufferedImage pageImage = capturePageImage(page);
-                addImagePage(pdf, pageImage);
+                addImagePage(pdf, pageImage, cs);
             }
             pdf.save(out);
         }
@@ -867,12 +873,76 @@ public class PrinterUtil {
     }
 
     private static void addImagePage(PDDocument pdf, BufferedImage pageImage) throws IOException {
-        float pageWidth = PDF_PAGE_WIDTH;
-        float pageHeight = pageWidth * pageImage.getHeight() / pageImage.getWidth();
-        PDPage page = new PDPage(new PDRectangle(pageWidth, pageHeight));
-        pdf.addPage(page);
-        try (PDPageContentStream content = new PDPageContentStream(pdf, page)) {
-            content.drawImage(LosslessFactory.createFromImage(pdf, pageImage), 0, 0, pageWidth, pageHeight);
+        addImagePage(pdf, pageImage, getSettings());
+    }
+
+    private static void addImagePage(PDDocument pdf, BufferedImage pageImage, CompanySettings cs) throws IOException {
+        float imgWidth = pageImage.getWidth();
+        float imgHeight = pageImage.getHeight();
+        if (imgWidth <= 0 || imgHeight <= 0) {
+            return;
+        }
+        float imgAspect = imgHeight / imgWidth;
+
+        String paperSize = cs != null && cs.getPaperSize() != null ? cs.getPaperSize().trim() : "A4";
+
+        if ("A5".equalsIgnoreCase(paperSize)) {
+            // A5 Landscape (210mm wide x 148.5mm high = 595.28pt x 420.95pt)
+            float targetW = PDRectangle.A4.getWidth();
+            float targetH = PDRectangle.A4.getHeight() / 2.0f;
+            PDPage page = new PDPage(new PDRectangle(targetW, targetH));
+            pdf.addPage(page);
+
+            float drawW = targetW;
+            float drawH = drawW * imgAspect;
+            if (drawH > targetH) {
+                drawH = targetH;
+                drawW = drawH / imgAspect;
+            }
+            float x = (targetW - drawW) / 2.0f;
+            float y = targetH - drawH; // top-aligned
+            try (PDPageContentStream content = new PDPageContentStream(pdf, page)) {
+                content.drawImage(LosslessFactory.createFromImage(pdf, pageImage), x, y, drawW, drawH);
+            }
+        } else {
+            // Standard A4 Portrait (595.28pt x 841.89pt)
+            float targetW = PDRectangle.A4.getWidth();
+            float targetH = PDRectangle.A4.getHeight();
+            PDPage page = new PDPage(PDRectangle.A4);
+            pdf.addPage(page);
+
+            // An A4 sheet aspect ratio is 841.89 / 595.28 = 1.414.
+            // Half-A4 sheet (top half) aspect ratio is (841.89 / 2) / 595.28 = 0.707.
+            // If the image aspect ratio is < 0.9, it is designed for half of an A4 sheet.
+            if (imgAspect < 0.9f) {
+                float halfPageH = targetH / 2.0f; // 420.9449 pt
+                float drawW = targetW;
+                float drawH = drawW * imgAspect;
+                if (drawH > halfPageH) {
+                    drawH = halfPageH;
+                    drawW = drawH / imgAspect;
+                }
+                float x = (targetW - drawW) / 2.0f;
+                // PDF coordinates: (0,0) is bottom-left, y=targetH is top-left.
+                // To position on the top half of the A4 page:
+                float y = targetH - drawH;
+                try (PDPageContentStream content = new PDPageContentStream(pdf, page)) {
+                    content.drawImage(LosslessFactory.createFromImage(pdf, pageImage), x, y, drawW, drawH);
+                }
+            } else {
+                // Full page document (like multi-row reports)
+                float drawW = targetW;
+                float drawH = drawW * imgAspect;
+                if (drawH > targetH) {
+                    drawH = targetH;
+                    drawW = drawH / imgAspect;
+                }
+                float x = (targetW - drawW) / 2.0f;
+                float y = targetH - drawH;
+                try (PDPageContentStream content = new PDPageContentStream(pdf, page)) {
+                    content.drawImage(LosslessFactory.createFromImage(pdf, pageImage), x, y, drawW, drawH);
+                }
+            }
         }
     }
 

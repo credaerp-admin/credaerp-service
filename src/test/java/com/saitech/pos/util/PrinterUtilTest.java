@@ -108,4 +108,37 @@ public class PrinterUtilTest {
         assertEquals("QTY.", doc.columns().get(7).title());
         assertEquals("15", firstRow.get(7), "Credit note quantity should be numerical only, without 'pcs' suffix");
     }
+
+    @Test
+    public void testGenerateInvoicePdfTempFileIsA4Portrait() throws Exception {
+        SaleInvoice invoice = new SaleInvoice();
+        invoice.setInvoiceNo("INV-TEST-002");
+        invoice.setInvoiceDate(LocalDateTime.now());
+        invoice.setTotalAmount(new BigDecimal("100.00"));
+        invoice.setNetAmount(new BigDecimal("100.00"));
+        invoice.setTaxAmount(BigDecimal.ZERO);
+        invoice.setDiscountAmount(BigDecimal.ZERO);
+
+        SaleItem item = new SaleItem();
+        item.setItemName("Paracetamol 650");
+        item.setQuantity(10);
+        item.setUnitRatio(BigDecimal.ONE);
+        item.setMrp(new BigDecimal("20.00"));
+        item.setNetAmount(new BigDecimal("100.00"));
+        invoice.setItems(Collections.singletonList(item));
+
+        java.io.File pdfFile = PrinterUtil.generateInvoicePdfTempFile(invoice);
+        assertNotNull(pdfFile);
+        assertTrue(pdfFile.exists());
+        assertTrue(pdfFile.length() > 0);
+
+        try (org.apache.pdfbox.pdmodel.PDDocument doc = org.apache.pdfbox.pdmodel.PDDocument.load(pdfFile)) {
+            assertEquals(1, doc.getNumberOfPages());
+            org.apache.pdfbox.pdmodel.common.PDRectangle mediaBox = doc.getPage(0).getMediaBox();
+            assertEquals(org.apache.pdfbox.pdmodel.common.PDRectangle.A4.getWidth(), mediaBox.getWidth(), 0.1f);
+            assertEquals(org.apache.pdfbox.pdmodel.common.PDRectangle.A4.getHeight(), mediaBox.getHeight(), 0.1f);
+        } finally {
+            pdfFile.delete();
+        }
+    }
 }
