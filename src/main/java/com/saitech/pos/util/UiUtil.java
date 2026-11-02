@@ -35,6 +35,10 @@ public final class UiUtil {
     private static final String APP_STYLESHEET = "/css/style.css";
     private static final String SELECTION_BEHAVIOR_KEY = UiUtil.class.getName() + ".selectionBehaviorInstalled";
 
+    private static final String WINDOWS_STYLESHEET = "/css/style-windows.css";
+    private static final boolean IS_WINDOWS =
+            System.getProperty("os.name", "").toLowerCase().contains("windows");
+
     private UiUtil() {
     }
 
@@ -53,8 +57,22 @@ public final class UiUtil {
         if (stylesheet != null && !scene.getStylesheets().contains(stylesheet)) {
             scene.getStylesheets().add(stylesheet);
         }
+
+        // On Windows, inject a vibrancy-boost stylesheet to compensate for
+        // Direct3D/ClearType rendering being less saturated than macOS Metal/Quartz.
+        if (IS_WINDOWS) {
+            URL winCss = UiUtil.class.getResource(WINDOWS_STYLESHEET);
+            if (winCss != null) {
+                String winSheet = winCss.toExternalForm();
+                if (!scene.getStylesheets().contains(winSheet)) {
+                    scene.getStylesheets().add(winSheet);
+                }
+            }
+        }
+
         installSelectionBehavior(scene);
     }
+
 
     public static void styleAlert(Class<?> resourceClass, Alert alert) {
         if (alert == null) {
@@ -84,7 +102,18 @@ public final class UiUtil {
         if (stylesheet != null && !dialogPane.getStylesheets().contains(stylesheet)) {
             dialogPane.getStylesheets().add(stylesheet);
         }
+        // Apply Windows vibrancy boost to dialogs as well
+        if (IS_WINDOWS) {
+            URL winCss = UiUtil.class.getResource(WINDOWS_STYLESHEET);
+            if (winCss != null) {
+                String winSheet = winCss.toExternalForm();
+                if (!dialogPane.getStylesheets().contains(winSheet)) {
+                    dialogPane.getStylesheets().add(winSheet);
+                }
+            }
+        }
     }
+
 
     private static void enableLabelWrapping(Node node) {
         if (node instanceof javafx.scene.control.Label label) {

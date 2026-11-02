@@ -1,0 +1,102 @@
+/*
+ * CredaERP — Windows Vibrancy Boost
+ * ===================================
+ * Applied automatically on Windows to compensate for:
+ *   1. Windows Direct3D / Prism rendering producing slightly desaturated colors vs macOS Metal
+ *   2. ClearType font rendering looking lighter/thinner than macOS Quartz antialiasing
+ *   3. Most Windows monitors lacking the wide-gamut calibration of Mac Retina displays
+ *
+ * Strategy: push primary blues ~10% more saturated, darken backgrounds slightly
+ * so cards "pop" more, and increase shadow depth so the UI feels dimensional.
+ */
+
+.root {
+    /* More saturated primary blue */
+    -t-primary:            #0d5ec0;
+    -t-primary-dark:       #0a4a99;
+    -t-primary-light:      #dbeeff;
+
+    /* Richer teal secondary */
+    -t-secondary:          #009688;
+    -t-secondary-dark:     #007a70;
+
+    /* Slightly cooler/crisper background so cards contrast more */
+    -t-bg:                 #f0f4f8;
+    -t-bg-alt:             #e8edf3;
+
+    /* Stronger text contrast */
+    -t-text-primary:       #0f172a;
+    -t-text-secondary:     #334155;
+    -t-text-muted:         #536270;
+
+    /* Deeper borders for more definition */
+    -t-border:             #c8d4e0;
+    -t-border-light:       #dde6ef;
+
+    /* Richer semantic colors */
+    -t-danger:             #dc2626;
+    -t-success:            #059669;
+    -t-warning:            #d97706;
+    -t-info:               #2563eb;
+
+    /* Deeper sidebar for contrast */
+    -t-sidebar-bg:         #f8fafc;
+    -t-sidebar-text:       #334155;
+    -t-sidebar-text-active:#0d5ec0;
+    -t-sidebar-hover:      #e8edf3;
+
+    /* Stronger shadows so cards feel elevated */
+    -t-shadow-sm: dropshadow(gaussian, rgba(0, 0, 0, 0.08),  8,  0, 0, 2);
+    -t-shadow-md: dropshadow(gaussian, rgba(0, 0, 0, 0.14), 16,  0, 0, 5);
+    -t-shadow-lg: dropshadow(gaussian, rgba(0, 0, 0, 0.20), 26,  0, 0, 9);
+
+    /* Legacy compat aliases */
+    -color-primary:       -t-primary;
+    -color-primary-dark:  -t-primary-dark;
+    -color-primary-light: -t-primary-light;
+    -color-secondary:     -t-secondary;
+    -color-bg:            -t-bg;
+    -color-surface:       -t-surface;
+    -color-text:          -t-text-primary;
+    -color-text-muted:    -t-text-secondary;
+    -color-border:        -t-border;
+    -color-border-muted:  -t-border-light;
+    -color-danger:        -t-danger;
+    -color-success:       -t-success;
+    -color-warning:       -t-warning;
+    -primary-color:       -t-primary;
+    -primary-dark:        -t-primary-dark;
+    -surface-color:       -t-surface;
+    -text-primary:        -t-text-primary;
+    -text-secondary:      -t-text-secondary;
+    -success-color:       -t-success;
+    -danger-color:        -t-danger;
+    -warning-color:       -t-warning;
+    -background-color:    -t-bg;
+    -border-color:        -t-border;
+}
+
+/* Bolder base font weight on Windows because ClearType renders thinner */
+.label {
+    -fx-font-weight: 500;
+}
+
+/* Slightly higher contrast cards */
+.card {
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.09), 12, 0, 0, 3);
+    -fx-border-color: -t-border;
+}
+
+/* KPI values more vivid */
+.kpi-value {
+    -fx-text-fill: -t-primary;
+}
+
+/* Action button: richer blue gradient for Windows */
+.action-button {
+    -fx-background-color: linear-gradient(to bottom, #1a72d6, #0d5ec0);
+}
+
+.action-button:hover {
+    -fx-background-color: linear-gradient(to bottom, #2080e0, #1068cc);
+}

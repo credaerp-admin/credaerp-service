@@ -84,7 +84,7 @@ set JPACKAGE_TEMP=%RUNNER_TEMP%\credaerp-jpackage
 if "%JPACKAGE_TEMP%"=="\credaerp-jpackage" set JPACKAGE_TEMP=%TEMP%\credaerp-jpackage
 if exist "%JPACKAGE_TEMP%" rmdir /s /q "%JPACKAGE_TEMP%"
 mkdir "%JPACKAGE_TEMP%"
-"%JAVA_HOME%\bin\jpackage" --type exe --dest "%OUTPUT_DIR%" --temp "%JPACKAGE_TEMP%" --verbose --name "%APP_NAME%" --icon "%APP_ICON%" --input target --main-jar "%FAT_JAR%" --main-class "%MAIN_CLASS%" --runtime-image "%OUTPUT_DIR%\custom-jre" --app-content "reset-admin.bat" --app-content "recover-license.bat" --app-version "%APP_VERSION%" --java-options "-XX:+UseZGC" --java-options "-XX:+ZGenerational" --java-options "-Xmx1G" --java-options "-Dcreda.product=%PRODUCT_PROFILE%" --java-options "--enable-native-access=ALL-UNNAMED" --win-dir-chooser --win-shortcut --win-menu
+"%JAVA_HOME%\bin\jpackage" --type exe --dest "%OUTPUT_DIR%" --temp "%JPACKAGE_TEMP%" --verbose --name "%APP_NAME%" --icon "%APP_ICON%" --input target --main-jar "%FAT_JAR%" --main-class "%MAIN_CLASS%" --runtime-image "%OUTPUT_DIR%\custom-jre" --app-content "reset-admin.bat" --app-content "recover-license.bat" --app-version "%APP_VERSION%" --java-options "-XX:+UseZGC" --java-options "-XX:+ZGenerational" --java-options "-Xmx1G" --java-options "-Dcreda.product=%PRODUCT_PROFILE%" --java-options "--enable-native-access=ALL-UNNAMED" --java-options "-Dprism.order=d3d,sw" --java-options "-Dprism.forceGPU=true" --java-options "-Dprism.text=t2k" --win-dir-chooser --win-shortcut --win-menu
 if errorlevel 1 (
     echo jpackage failed!
     exit /b %errorlevel%
