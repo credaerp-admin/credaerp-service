@@ -165,14 +165,22 @@ public final class TransactionPrintLayout {
         root.getChildren().add(spacer);
 
         if (lastPage) {
-            VBox compliance = PrintDesignSupport.createFooterPanel("Compliance", List.of(document.noticeBody()));
-            VBox notes = PrintDesignSupport.createFooterPanel(document.notesTitle(), document.noteLines());
+            List<String> noteLines = new ArrayList<>();
+            if (document.noteLines() != null && !document.noteLines().isEmpty()) {
+                noteLines.addAll(document.noteLines());
+            } else if (document.noticeBody() != null && !document.noticeBody().isBlank()) {
+                noteLines.add(document.noticeBody());
+            }
+            VBox notes = PrintDesignSupport.createFooterPanel(document.notesTitle() != null ? document.notesTitle() : "Return Notes", noteLines);
+            VBox taxBox = PrintDesignSupport.createFooterPanel("Tax Summary", document.totals().stream()
+                    .map(line -> line.label() + "    " + PrintDesignSupport.formatCurrency(line.amount()))
+                    .toList());
             VBox credited = PrintDesignSupport.createTotalsCard(List.of(), "Total Credited",
                     document.emphasisValue(), document.accentColor());
-            compliance.setPrefWidth(270);
             notes.setPrefWidth(270);
-            credited.setPrefWidth(230);
-            HBox summary = new HBox(0, compliance, notes, credited);
+            taxBox.setPrefWidth(260);
+            credited.setPrefWidth(240);
+            HBox summary = new HBox(0, notes, taxBox, credited);
             root.getChildren().add(summary);
         } else {
             root.getChildren().add(PrintDesignSupport.createFooterPanel(
