@@ -73,6 +73,27 @@ public final class UiUtil {
         installSelectionBehavior(scene);
     }
 
+    public static void applyAppStyles(Class<?> resourceClass, Parent parent) {
+        if (parent == null) {
+            return;
+        }
+
+        String stylesheet = resolveStylesheet(resourceClass);
+        if (stylesheet != null && !parent.getStylesheets().contains(stylesheet)) {
+            parent.getStylesheets().add(stylesheet);
+        }
+
+        if (IS_WINDOWS) {
+            URL winCss = UiUtil.class.getResource(WINDOWS_STYLESHEET);
+            if (winCss != null) {
+                String winSheet = winCss.toExternalForm();
+                if (!parent.getStylesheets().contains(winSheet)) {
+                    parent.getStylesheets().add(winSheet);
+                }
+            }
+        }
+    }
+
 
     public static void styleAlert(Class<?> resourceClass, Alert alert) {
         if (alert == null) {

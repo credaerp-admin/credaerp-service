@@ -1,54 +1,61 @@
 /*
- * CredaERP — Windows Vibrancy Boost
+ * CredaERP — Windows Vibrancy System
  * ===================================
- * Applied automatically on Windows to compensate for:
- *   1. Windows Direct3D / Prism rendering producing slightly desaturated colors vs macOS Metal
- *   2. ClearType font rendering looking lighter/thinner than macOS Quartz antialiasing
- *   3. Most Windows monitors lacking the wide-gamut calibration of Mac Retina displays
- *
- * Strategy: push primary blues ~10% more saturated, darken backgrounds slightly
- * so cards "pop" more, and increase shadow depth so the UI feels dimensional.
+ * Delivers identical ("Ditto") visual richness and vibrancy on Windows
+ * to match macOS Retina displays:
+ *   1. Cool, clean container background (#eef2f6) so pure white cards pop
+ *   2. Distinct borders (#cbd5e1) and multi-layered shadows on cards
+ *   3. Saturated primary blues, greens, teals, oranges, and reds
+ *   4. Bolder typography to counteract Windows ClearType thinning
+ *   5. Vivid action buttons, colorful pie charts, and clean table headers
  */
 
 .root {
-    /* More saturated primary blue */
-    -t-primary:            #0d5ec0;
-    -t-primary-dark:       #0a4a99;
+    /* Primary Palette */
+    -t-primary:            #1066c2;
+    -t-primary-dark:       #0b4f99;
     -t-primary-light:      #dbeeff;
 
-    /* Richer teal secondary */
-    -t-secondary:          #009688;
-    -t-secondary-dark:     #007a70;
+    /* Secondary / Teal */
+    -t-secondary:          #00A699;
+    -t-secondary-dark:     #008a7f;
 
-    /* Slightly cooler/crisper background so cards contrast more */
-    -t-bg:                 #f0f4f8;
-    -t-bg-alt:             #e8edf3;
+    /* Surfaces: Clean cool contrast background */
+    -t-bg:                 #eef2f6;
+    -t-bg-alt:             #e2e8f0;
+    -t-surface:            #ffffff;
+    -t-surface-elevated:   #ffffff;
 
-    /* Stronger text contrast */
+    /* Text Contrast */
     -t-text-primary:       #0f172a;
     -t-text-secondary:     #334155;
-    -t-text-muted:         #536270;
+    -t-text-muted:         #64748b;
 
-    /* Deeper borders for more definition */
-    -t-border:             #c8d4e0;
-    -t-border-light:       #dde6ef;
+    /* Defined Borders */
+    -t-border:             #cbd5e1;
+    -t-border-light:       #e2e8f0;
 
-    /* Richer semantic colors */
-    -t-danger:             #dc2626;
-    -t-success:            #059669;
-    -t-warning:            #d97706;
-    -t-info:               #2563eb;
+    /* Semantic Accent Colors */
+    -t-danger:             #ef4444;
+    -t-danger-light:       #fee2e2;
+    -t-warning:            #f59e0b;
+    -t-warning-light:      #fef3c7;
+    -t-success:            #10b981;
+    -t-success-light:      #d1fae5;
+    -t-info:               #3b82f6;
+    -t-info-light:         #eff6ff;
 
-    /* Deeper sidebar for contrast */
-    -t-sidebar-bg:         #f8fafc;
+    /* Sidebar */
+    -t-sidebar-bg:         #ffffff;
     -t-sidebar-text:       #334155;
-    -t-sidebar-text-active:#0d5ec0;
-    -t-sidebar-hover:      #e8edf3;
+    -t-sidebar-text-active:#1066c2;
+    -t-sidebar-hover:      #f1f5f9;
+    -t-sidebar-active:     #eff6ff;
 
-    /* Stronger shadows so cards feel elevated */
+    /* Shadows: slightly higher opacity for Windows monitors */
     -t-shadow-sm: dropshadow(gaussian, rgba(0, 0, 0, 0.08),  8,  0, 0, 2);
-    -t-shadow-md: dropshadow(gaussian, rgba(0, 0, 0, 0.14), 16,  0, 0, 5);
-    -t-shadow-lg: dropshadow(gaussian, rgba(0, 0, 0, 0.20), 26,  0, 0, 9);
+    -t-shadow-md: dropshadow(gaussian, rgba(0, 0, 0, 0.12), 16,  0, 0, 4);
+    -t-shadow-lg: dropshadow(gaussian, rgba(0, 0, 0, 0.18), 24,  0, 0, 8);
 
     /* Legacy compat aliases */
     -color-primary:       -t-primary;
@@ -76,38 +83,112 @@
     -border-color:        -t-border;
 }
 
-/* Bolder base font weight on Windows because ClearType renders thinner */
+/* Backgrounds */
+.main-container,
+.form-container,
+.dashboard-root,
+.dashboard-root > .viewport,
+.dashboard-vbox {
+    -fx-background-color: -t-bg;
+    -fx-background: -t-bg;
+}
+
+/* Typography boost for ClearType */
 .label {
     -fx-font-weight: 500;
 }
 
-/* Slightly higher contrast cards */
-.card {
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.09), 12, 0, 0, 3);
-    -fx-border-color: -t-border;
+/* Shell Headers & Sidebars */
+.topbar {
+    -fx-background-color: #ffffff;
+    -fx-border-color: transparent transparent #cbd5e1 transparent;
+    -fx-border-width: 0 0 1.2 0;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.04), 8, 0, 0, 2);
 }
 
-/* KPI values more vivid */
-.kpi-value {
+.sidebar {
+    -fx-background-color: #ffffff;
+    -fx-border-color: transparent #cbd5e1 transparent transparent;
+    -fx-border-width: 0 1.2 0 0;
+}
+
+.nav-button {
+    -fx-text-fill: -t-sidebar-text;
+    -fx-font-weight: 700;
+}
+
+.nav-button:hover {
+    -fx-background-color: -t-sidebar-hover;
     -fx-text-fill: -t-primary;
 }
 
-/* Action button: richer blue gradient for Windows */
+/* High-Contrast Vibrant Cards */
+.card,
+.kpi-card {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 14;
+    -fx-border-radius: 14;
+    -fx-border-color: #cbd5e1;
+    -fx-border-width: 1.2px;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.08), 12, 0, 0, 3);
+}
+
+.card:hover,
+.kpi-card:hover {
+    -fx-border-color: #94a3b8;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.12), 16, 0, 0, 4);
+}
+
+.kpi-card-accent-blue {
+    -fx-border-color: -t-primary #cbd5e1 #cbd5e1 #cbd5e1;
+    -fx-border-width: 3.5 1.2 1.2 1.2;
+}
+
+.kpi-card-accent-green {
+    -fx-border-color: -t-success #cbd5e1 #cbd5e1 #cbd5e1;
+    -fx-border-width: 3.5 1.2 1.2 1.2;
+}
+
+.kpi-card-accent-orange {
+    -fx-border-color: -t-warning #cbd5e1 #cbd5e1 #cbd5e1;
+    -fx-border-width: 3.5 1.2 1.2 1.2;
+}
+
+.kpi-card-accent-red {
+    -fx-border-color: -t-danger #cbd5e1 #cbd5e1 #cbd5e1;
+    -fx-border-width: 3.5 1.2 1.2 1.2;
+}
+
+/* Primary Action Buttons */
 .action-button {
-    -fx-background-color: linear-gradient(to bottom, #1a72d6, #0d5ec0);
+    -fx-background-color: linear-gradient(to bottom, #1066c2, #0b4f99);
+    -fx-text-fill: white;
+    -fx-font-weight: 700;
+    -fx-font-size: 13px;
+    -fx-background-radius: 8;
+    -fx-cursor: hand;
+    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.35), 8, 0, 0, 2);
 }
 
 .action-button:hover {
-    -fx-background-color: linear-gradient(to bottom, #2080e0, #1068cc);
+    -fx-background-color: linear-gradient(to bottom, #1577dd, #0d5ec0);
+    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.45), 12, 0, 0, 3);
 }
 
-/* Secondary & toolbar buttons: give them a crisp white surface on Windows so they don't look transparent/gray */
+.action-button:pressed {
+    -fx-background-color: #083d73;
+}
+
+/* Secondary Buttons */
 .secondary-button,
 .action-button.secondary {
     -fx-background-color: #ffffff;
     -fx-border-color: #cbd5e1;
     -fx-border-width: 1.2px;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
     -fx-text-fill: -t-text-primary;
+    -fx-font-weight: 700;
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.05), 4, 0, 0, 1);
 }
 
@@ -118,10 +199,24 @@
     -fx-text-fill: -t-primary;
 }
 
-/* Table header contrast on Windows */
+/* Table Header & Grid Contrast */
+.table-view,
+.reports-table {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #cbd5e1;
+    -fx-border-width: 1.2px;
+    -fx-border-radius: 10;
+}
+
 .table-view .column-header-background,
 .reports-table .column-header-background {
-    -fx-background-color: #e8edf3;
+    -fx-background-color: #e2e8f0;
+}
+
+.table-view .column-header,
+.reports-table .column-header {
+    -fx-border-color: transparent transparent #cbd5e1 transparent;
+    -fx-border-width: 0 0 1.2 0;
 }
 
 .table-view .column-header .label,
@@ -130,18 +225,41 @@
     -fx-font-weight: 800;
 }
 
-/* Text inputs: clear white background and distinct border */
+/* Form Inputs */
 .text-field,
 .text-area,
 .combo-box-base {
     -fx-background-color: #ffffff;
     -fx-border-color: #cbd5e1;
+    -fx-border-width: 1.2px;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
 }
 
 .text-field:focused,
 .text-area:focused,
 .combo-box-base:focused {
     -fx-border-color: -t-primary;
-    -fx-effect: dropshadow(gaussian, rgba(13, 94, 192, 0.20), 4, 0, 0, 1);
+    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.25), 6, 0, 0, 1);
 }
 
+/* Vibrant Chart Palettes */
+.default-color0.chart-pie {
+    -fx-pie-color: #1066c2;
+}
+
+.default-color1.chart-pie {
+    -fx-pie-color: #00A699;
+}
+
+.default-color2.chart-pie {
+    -fx-pie-color: #f59e0b;
+}
+
+.default-color3.chart-pie {
+    -fx-pie-color: #ef4444;
+}
+
+.default-color4.chart-pie {
+    -fx-pie-color: #8b5cf6;
+}

@@ -5,7 +5,7 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<ScrollPane fx:id="dashboardRoot" fitToWidth="true" styleClass="dashboard-root" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.DashboardController">
+<ScrollPane fx:id="dashboardRoot" fitToWidth="true" styleClass="dashboard-root" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.DashboardController">
     <VBox spacing="15" styleClass="dashboard-vbox">
         <padding><Insets top="10" right="20" bottom="20" left="20"/></padding>
 

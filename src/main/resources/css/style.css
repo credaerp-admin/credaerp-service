@@ -328,10 +328,14 @@
     -fx-line-spacing: 1.1;
 }
 
-/* Legacy screen compatibility */
+/* Main container & dashboard backgrounds */
 .main-container,
-.form-container {
+.form-container,
+.dashboard-root,
+.dashboard-root > .viewport,
+.dashboard-vbox {
     -fx-background-color: -t-bg;
+    -fx-background: -t-bg;
 }
 
 .card {

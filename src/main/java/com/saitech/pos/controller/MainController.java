@@ -20,6 +20,7 @@ import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.TenantContext;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.DatabaseInitializer;
+import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.model.BusinessProfile;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
@@ -361,8 +362,22 @@ public class MainController implements Initializable {
             String icon = bp.getEffectiveIcon();
             String tagline = bp.getEffectiveTagline();
 
-            if (pharmacyNameLabel != null) pharmacyNameLabel.setText(businessName);
-            if (sidebarBrandLabel != null) sidebarBrandLabel.setText(businessName);
+            if (pharmacyNameLabel != null) {
+                pharmacyNameLabel.setText(businessName);
+                pharmacyNameLabel.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+            }
+            if (sidebarBrandLabel != null) {
+                sidebarBrandLabel.setText(businessName);
+                sidebarBrandLabel.setWrapText(true);
+                sidebarBrandLabel.setMaxWidth(206);
+                sidebarBrandLabel.setAlignment(javafx.geometry.Pos.CENTER);
+                sidebarBrandLabel.setTextAlignment(javafx.scene.text.TextAlignment.CENTER);
+                if (businessName != null && businessName.length() > 16) {
+                    sidebarBrandLabel.setStyle("-fx-text-fill: -t-primary; -fx-font-size: 15px; -fx-font-weight: 800; -fx-text-alignment: center;");
+                } else {
+                    sidebarBrandLabel.setStyle("-fx-text-fill: -t-primary; -fx-font-size: 17px; -fx-font-weight: 800; -fx-text-alignment: center;");
+                }
+            }
             if (sidebarIconLabel != null) sidebarIconLabel.setText(icon);
             // Training uses a separate database and may still contain the
             // legacy/shared CREDERP profile. Resolve the product from the
@@ -817,6 +832,7 @@ public class MainController implements Initializable {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/" + fxml));
             loader.setClassLoader(getClass().getClassLoader());
             Parent view = loader.load();
+            UiUtil.applyAppStyles(getClass(), view);
             contentArea.getChildren().setAll(view);
             resetContentScroll();
         } catch (IOException e) {
