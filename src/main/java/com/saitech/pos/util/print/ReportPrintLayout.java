@@ -7,6 +7,7 @@ import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
@@ -18,9 +19,14 @@ import java.util.List;
 
 public final class ReportPrintLayout {
     private static final double PAGE_WIDTH = 794;
+    private static final double A4_PAGE_HEIGHT = PAGE_WIDTH * (841.89 / 595.28);
+    private static final double REPORT_PAGE_HEIGHT = 560;
     private static final double CONTENT_WIDTH = PAGE_WIDTH - 24;
-    private static final double FIRST_PAGE_ROW_BUDGET = 520;
-    private static final double CONTINUATION_ROW_BUDGET = 700;
+    // Report headers, review panels, table headings, and audit footers all
+    // share the upper half of the sheet. Keep row budgets conservative so
+    // none of that content spills into the blank lower half.
+    private static final double FIRST_PAGE_ROW_BUDGET = 200;
+    private static final double CONTINUATION_ROW_BUDGET = 240;
     private static final String COLOR_TEXT = "#111111";
     private static final String COLOR_MUTED = "#111111";
     private static final String COLOR_BORDER = "#111111";
@@ -65,9 +71,25 @@ public final class ReportPrintLayout {
         }
 
         for (Node page : pages) {
-            StackPane wrapper = new StackPane(page);
-            wrapper.setStyle("-fx-background-color: transparent;");
-            stack.getChildren().add(wrapper);
+            // Reports use the same physical A4 sheet as transaction
+            // documents. Keep the rendered report at its natural height and
+            // place it at the top of a full A4 frame so any remaining lower
+            // half is visibly blank instead of being filled by stretch space.
+            StackPane pageFrame = new StackPane();
+            pageFrame.setAlignment(Pos.TOP_CENTER);
+            pageFrame.setMinSize(PAGE_WIDTH, A4_PAGE_HEIGHT);
+            pageFrame.setPrefSize(PAGE_WIDTH, A4_PAGE_HEIGHT);
+            pageFrame.setMaxSize(PAGE_WIDTH, A4_PAGE_HEIGHT);
+            pageFrame.setStyle("-fx-background-color: white; -fx-border-color: #777; -fx-border-width: 1;");
+            if (page instanceof Region region) {
+                double naturalHeight = region.prefHeight(PAGE_WIDTH);
+                if (Double.isFinite(naturalHeight) && naturalHeight > 0d) {
+                    region.setMaxHeight(Math.min(REPORT_PAGE_HEIGHT, naturalHeight));
+                }
+            }
+            pageFrame.getChildren().add(page);
+            StackPane.setAlignment(page, Pos.TOP_CENTER);
+            stack.getChildren().add(pageFrame);
         }
         return stack;
     }
@@ -81,6 +103,9 @@ public final class ReportPrintLayout {
                                   int startRow,
                                   int endRow) {
         VBox root = PrintDesignSupport.createDocumentRoot(PAGE_WIDTH);
+        root.setMinHeight(REPORT_PAGE_HEIGHT);
+        root.setPrefHeight(REPORT_PAGE_HEIGHT);
+        root.setMaxHeight(REPORT_PAGE_HEIGHT);
         root.getChildren().add(PrintDesignSupport.createHeader(
                 settings,
                 PrintDesignSupport.safe(document.title(), "Operational Report"),

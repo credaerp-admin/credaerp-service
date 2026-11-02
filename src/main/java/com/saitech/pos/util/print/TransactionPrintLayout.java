@@ -22,6 +22,7 @@ import java.util.Map;
 
 public final class TransactionPrintLayout {
     private static final double PAGE_WIDTH = 794;
+    private static final double A4_PAGE_HEIGHT = PAGE_WIDTH * (841.89 / 595.28);
     /**
      * Transaction documents are designed for the upper half of an A4 sheet.
      * Keeping one shared height is important: invoice-like documents must
@@ -438,9 +439,24 @@ public final class TransactionPrintLayout {
         VBox stack = new VBox(18);
         stack.setStyle("-fx-background-color: #efefef; -fx-padding: 18;");
         for (Node page : pages) {
-            StackPane wrapper = new StackPane(page);
-            wrapper.setStyle("-fx-background-color: transparent;");
-            stack.getChildren().add(wrapper);
+            // The transaction node intentionally contains only the upper half
+            // of the document. The preview must still show the complete A4
+            // sheet, including the blank lower half used by the printer.
+            StackPane pageFrame = new StackPane();
+            pageFrame.setAlignment(Pos.TOP_CENTER);
+            pageFrame.setMinSize(PAGE_WIDTH, A4_PAGE_HEIGHT);
+            pageFrame.setPrefSize(PAGE_WIDTH, A4_PAGE_HEIGHT);
+            pageFrame.setMaxSize(PAGE_WIDTH, A4_PAGE_HEIGHT);
+            pageFrame.setStyle("-fx-background-color: white; -fx-border-color: #777; -fx-border-width: 1;");
+            if (page instanceof Region region) {
+                // Prevent StackPane from stretching the compact transaction
+                // node to the full A4 frame. Its flexible spacer must resolve
+                // within the upper half, otherwise totals move to the bottom.
+                region.setMaxHeight(TRANSACTION_PAGE_HEIGHT);
+            }
+            pageFrame.getChildren().add(page);
+            StackPane.setAlignment(page, Pos.TOP_CENTER);
+            stack.getChildren().add(pageFrame);
         }
         return stack;
     }

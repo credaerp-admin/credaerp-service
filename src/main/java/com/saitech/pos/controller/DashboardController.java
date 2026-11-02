@@ -681,6 +681,7 @@ public class DashboardController implements Initializable {
             protected FooterAlertState call() {
                 return new FooterAlertState(
                         com.saitech.pos.util.LicenseManager.getLicenseInfo(),
+                        com.saitech.pos.util.LicenseManager.getPendingLicense(),
                         BackupManager.getLastSuccessfulBackupTime(),
                         BackupSettings.isAutoBackupEnabled(),
                         BackupSettings.computeNextRunTime());
@@ -712,7 +713,10 @@ public class DashboardController implements Initializable {
         List<String> alerts = new ArrayList<>();
 
         if (state.license != null) {
-            if (state.license.isExpired()) {
+            if (state.pendingRenewal != null && state.pendingRenewal.getActivationDate() != null) {
+                alerts.add("✅ License renewal scheduled; it will activate automatically on "
+                        + state.pendingRenewal.getActivationDate() + ".");
+            } else if (state.license.isExpired()) {
                 alerts.add("❌ License EXPIRED on " + state.license.getExpiryDate() + ". Access will be blocked on next startup.");
             } else if (state.license.isExpiresToday()) {
                 alerts.add("⚠️ License EXPIRES TODAY. Please renew to avoid interruption.");
@@ -763,6 +767,7 @@ public class DashboardController implements Initializable {
 
     private record FooterAlertState(
             com.saitech.pos.model.LicenseInfo license,
+            com.saitech.pos.model.LicenseInfo pendingRenewal,
             LocalDateTime lastSuccessfulBackup,
             boolean autoBackupEnabled,
             LocalDateTime nextScheduledBackup) {

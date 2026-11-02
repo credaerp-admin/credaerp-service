@@ -277,6 +277,20 @@ public class LicenseManager {
         LicenseInfo license = getLicenseInfo();
         if (license == null) return;
 
+        // A staged renewal has already been validated and is promoted
+        // automatically after the current license expires. Do not show the
+        // urgent "contact your vendor" dialog in that case; it is misleading
+        // and makes the user think another action is required.
+        LicenseInfo pendingRenewal = getPendingLicense();
+        if (pendingRenewal != null
+                && pendingRenewal.getActivationDate() != null
+                && pendingRenewal.getExpiryDate() != null
+                && !pendingRenewal.getExpiryDate().isBefore(pendingRenewal.getActivationDate())) {
+            logger.info("Suppressing expiry warning because a renewal is scheduled from {}.",
+                    pendingRenewal.getActivationDate());
+            return;
+        }
+
         long days = license.getDaysRemaining();
         int milestone = -1;
 
