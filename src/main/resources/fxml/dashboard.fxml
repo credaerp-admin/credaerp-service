@@ -178,7 +178,7 @@
             <!-- Pie Chart (Payment Split) -->
             <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card" prefWidth="380">
                 <Label text="Payment Collection Split" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
-                <PieChart fx:id="paymentPieChart" animated="false" HBox.hgrow="ALWAYS" prefHeight="300" />
+                <PieChart fx:id="paymentPieChart" animated="false" HBox.hgrow="ALWAYS" prefHeight="300" labelsVisible="false" />
             </VBox>
         </HBox>
 

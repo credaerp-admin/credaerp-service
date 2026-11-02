@@ -709,6 +709,20 @@ public class TaxReportDAO {
         return 5;
     }
 
+    public void invalidateGstr1Cache(LocalDate start, LocalDate end) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String deleteSql = "DELETE FROM gstr1_materialized_cache WHERE tenant_id = ? AND period_start = ? AND period_end = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(deleteSql)) {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, java.sql.Date.valueOf(start));
+            ps.setDate(3, java.sql.Date.valueOf(end));
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Error clearing GSTR-1 cache", e);
+        }
+    }
+
     private void prepareGstr1CacheIfNeeded(LocalDate start, LocalDate end) {
         int tenantId = TenantContext.getCurrentTenantId();
 
@@ -729,16 +743,7 @@ public class TaxReportDAO {
             logger.warn("Error checking GSTR-1 cache, will regenerate", e);
         }
 
-        String deleteSql = "DELETE FROM gstr1_materialized_cache WHERE tenant_id = ? AND period_start = ? AND period_end = ?";
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(deleteSql)) {
-            ps.setInt(1, tenantId);
-            ps.setDate(2, java.sql.Date.valueOf(start));
-            ps.setDate(3, java.sql.Date.valueOf(end));
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            logger.error("Error clearing GSTR-1 cache", e);
-        }
+        invalidateGstr1Cache(start, end);
 
         String insertSql = "INSERT INTO gstr1_materialized_cache (tenant_id, period_start, period_end, " +
                 "section, invoice_no, invoice_date, gstin, recipient_name, pos_state_code, supply_nature, rate, " +

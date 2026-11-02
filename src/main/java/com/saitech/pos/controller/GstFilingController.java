@@ -2069,7 +2069,8 @@ public class GstFilingController implements Initializable {
         if (periodStart == null)
             return;
         AppExecutor.execute(() -> {
-            // Books Sales
+            // Books Sales: extendedReportDAO.getSalesSummary() already accounts for sales returns
+            // (net taxable revenue). Do NOT subtract sales returns again, as that causes double deduction.
             BigDecimal booksSales = BigDecimal.ZERO;
             List<Map<String, Object>> sales = extendedReportDAO.getSalesSummary(periodStart, periodEnd);
             if (sales != null) {
@@ -2077,17 +2078,11 @@ public class GstFilingController implements Initializable {
                     booksSales = booksSales.add((BigDecimal) r.getOrDefault("total_taxable", BigDecimal.ZERO));
                 }
             }
-            List<Map<String, Object>> salesRet = extendedReportDAO.getSalesReturnSummary(periodStart, periodEnd);
-            if (salesRet != null) {
-                for (Map<String, Object> r : salesRet) {
-                    booksSales = booksSales.subtract((BigDecimal) r.getOrDefault("total_taxable", BigDecimal.ZERO));
-                }
-            }
 
-            // Portal GSTR-1 — FIX: Credit notes (CDNR/CDNUR) must be SUBTRACTED from gross sales.
-            // Previously ALL taxable_value rows were added, causing CDNR to inflate the total:
-            //   ₹420 (B2CS) + ₹210 (CDNR) = ₹630  ← OLD BUG
-            //   ₹420 (B2CS) - ₹210 (CDNR) = ₹210  ← CORRECT (net outward supply)
+            // Invalidate GSTR-1 materialized cache on refresh so latest sales/returns are reflected immediately
+            taxReportDAO.invalidateGstr1Cache(periodStart, periodEnd);
+
+            // Portal GSTR-1 — Credit notes (CDNR/CDNUR) must be SUBTRACTED from gross sales.
             BigDecimal portalGstr1 = BigDecimal.ZERO;
             List<Map<String, Object>> gstr1 = taxReportDAO.getGSTR1Report(periodStart, periodEnd);
             if (gstr1 != null) {
@@ -2110,19 +2105,13 @@ public class GstFilingController implements Initializable {
                 }
             }
 
-            // Books Purchase
+            // Books Purchase: extendedReportDAO.getPurchaseSummary() already includes purchase returns
+            // (negated via UNION ALL). Do NOT subtract purchase returns again.
             BigDecimal booksPurchase = BigDecimal.ZERO;
             List<Map<String, Object>> purchases = extendedReportDAO.getPurchaseSummary(periodStart, periodEnd);
             if (purchases != null) {
                 for (Map<String, Object> r : purchases) {
                     booksPurchase = booksPurchase.add((BigDecimal) r.getOrDefault("total_taxable", BigDecimal.ZERO));
-                }
-            }
-            List<Map<String, Object>> purchaseRet = extendedReportDAO.getPurchaseReturnSummary(periodStart, periodEnd);
-            if (purchaseRet != null) {
-                for (Map<String, Object> r : purchaseRet) {
-                    booksPurchase = booksPurchase
-                            .subtract((BigDecimal) r.getOrDefault("total_taxable", BigDecimal.ZERO));
                 }
             }
 
