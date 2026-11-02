@@ -245,10 +245,13 @@ public class WhatsAppUtil {
             }
 
             final String phone = cleanPhone;
+            final com.saitech.pos.model.CompanySettings finalSettings = cs;
             Platform.runLater(() -> {
                 try {
-                    String businessName = cs != null && cs.getPharmacyName() != null && !cs.getPharmacyName().isBlank()
-                            ? cs.getPharmacyName() : "Our Store";
+                    String businessName = finalSettings != null
+                            && finalSettings.getPharmacyName() != null
+                            && !finalSettings.getPharmacyName().isBlank()
+                            ? finalSettings.getPharmacyName() : "Our Store";
                     String text = "Dear " + (vendor.getName() != null ? vendor.getName() : "Vendor")
                             + ",\n\nPlease find attached our Purchase Order (" + orderRef + ").\n\nRegards,\n" + businessName;
                     offerWhatsAppShare(pdfFile, phone, text, "Purchase Order " + orderRef);
