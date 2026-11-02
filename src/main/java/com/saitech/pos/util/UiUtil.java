@@ -25,6 +25,11 @@ import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import javafx.geometry.Rectangle2D;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -207,6 +212,54 @@ public final class UiUtil {
     public static void configureResponsiveModal(Stage stage, Window owner) {
         configureResponsiveModal(stage, owner, -1, -1);
     }
+
+    /**
+     * Shows a print preview dialog in a responsive modal stage.
+     * Automatically sizes the stage to fit comfortably within the current screen's
+     * visual bounds (avoiding taskbar overlap on Windows laptops/tablets), ensures
+     * footer buttons (Print, Save PDF, WhatsApp, Close) remain pinned and visible,
+     * and enables scrolling on the invoice preview content.
+     */
+    public static void showResponsivePreviewModal(Stage stage, Window owner, ScrollPane scrollPane, HBox buttonBar, String title) {
+        if (owner != null) {
+            stage.initOwner(owner);
+            stage.initModality(Modality.WINDOW_MODAL);
+        } else {
+            Window active = getActiveWindow();
+            if (active != null) {
+                stage.initOwner(active);
+                stage.initModality(Modality.WINDOW_MODAL);
+            } else {
+                stage.initModality(Modality.APPLICATION_MODAL);
+            }
+        }
+
+        stage.setTitle(title);
+
+        VBox.setVgrow(scrollPane, Priority.ALWAYS);
+        scrollPane.setFitToWidth(true);
+        scrollPane.setPrefViewportHeight(-1);
+        buttonBar.setMinHeight(Region.USE_PREF_SIZE);
+
+        VBox root = new VBox(10, scrollPane, buttonBar);
+        root.setStyle("-fx-background-color: #f0f0f0; -fx-padding: 10;");
+
+        Screen screen = getScreenForWindow(stage.getOwner());
+        Rectangle2D bounds = screen.getVisualBounds();
+        double targetWidth = Math.min(920, bounds.getWidth() * 0.94);
+        double targetHeight = Math.min(800, bounds.getHeight() * 0.88);
+
+        Scene scene = new Scene(root, targetWidth, targetHeight);
+        applyAppStyles(UiUtil.class, scene);
+        stage.setScene(scene);
+
+        stage.setMaxWidth(bounds.getWidth() * 0.96);
+        stage.setMaxHeight(bounds.getHeight() * 0.92);
+        stage.setWidth(targetWidth);
+        stage.setHeight(targetHeight);
+        stage.centerOnScreen();
+    }
+
 
     public static Window getActiveWindow() {
         return Window.getWindows().stream()

@@ -707,8 +707,6 @@ public class CustomerPaymentController implements Initializable {
             ScrollPane scrollPane = new ScrollPane(previewContent);
             scrollPane.setFitToWidth(true);
             scrollPane.setStyle("-fx-background-color: white;");
-            scrollPane.setPrefViewportWidth(800);
-            scrollPane.setPrefViewportHeight(900);
 
             Button printButton = new Button("🖨️ Print");
             printButton.setStyle(
@@ -741,11 +739,8 @@ public class CustomerPaymentController implements Initializable {
             buttonBar.setPadding(new Insets(15));
             buttonBar.setStyle("-fx-background-color: #f5f5f5;");
 
-            VBox root = new VBox(10, scrollPane, buttonBar);
-            root.setStyle("-fx-background-color: #f0f0f0; -fx-padding: 10;");
-
-            Scene scene = new Scene(root, 900, 1000);
-            previewStage.setScene(scene);
+            UiUtil.showResponsivePreviewModal(previewStage, ownerWindow, scrollPane, buttonBar,
+                    "Print Preview - Invoice " + invoice.getInvoiceNo());
             previewStage.show();
         } catch (Exception e) {
             logger.error("Failed to show invoice print preview for {}", invoice.getInvoiceNo(), e);

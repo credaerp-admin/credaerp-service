@@ -3050,8 +3050,6 @@ public class POSController implements Initializable {
             ScrollPane scrollPane = new ScrollPane(previewContent);
             scrollPane.setFitToWidth(true);
             scrollPane.setStyle("-fx-background-color: white;");
-            scrollPane.setPrefViewportWidth(800);
-            scrollPane.setPrefViewportHeight(900);
 
             Button printButton = new Button("🖨️ Print");
             printButton.setStyle(
@@ -3084,11 +3082,9 @@ public class POSController implements Initializable {
             buttonBar.setPadding(new Insets(15));
             buttonBar.setStyle("-fx-background-color: #f5f5f5;");
 
-            VBox root = new VBox(10, scrollPane, buttonBar);
-            root.setStyle("-fx-background-color: #f0f0f0; -fx-padding: 10;");
+            UiUtil.showResponsivePreviewModal(previewStage, ownerWindow, scrollPane, buttonBar,
+                    "Print Preview - Invoice " + invoice.getInvoiceNo());
 
-            Scene scene = new Scene(root, 900, 1000);
-            previewStage.setScene(scene);
             if (activeRemoteCheckoutDeviceId != null
                     && activeRemoteInvoiceNo != null
                     && activeRemoteInvoiceNo.equals(invoice.getInvoiceNo())) {
@@ -3109,17 +3105,14 @@ public class POSController implements Initializable {
     private void showCreditNotePreview(SaleReturn creditNote, String customerName, String customerPhone) {
         try {
             Stage previewStage = new Stage();
-            previewStage.setTitle("Print Preview - Credit Note " + creditNote.getReturnNo());
-            previewStage.initModality(Modality.WINDOW_MODAL);
-            previewStage.initOwner(searchField.getScene().getWindow());
+            Window ownerWindow = searchField != null && searchField.getScene() != null
+                    ? searchField.getScene().getWindow() : null;
 
             VBox previewContent = (VBox) PrinterUtil.createCreditNoteContent(creditNote, null);
 
             ScrollPane scrollPane = new ScrollPane(previewContent);
             scrollPane.setFitToWidth(true);
             scrollPane.setStyle("-fx-background-color: white;");
-            scrollPane.setPrefViewportWidth(800);
-            scrollPane.setPrefViewportHeight(900);
 
             Button printButton = new Button("🖨️ Print Credit Note");
             printButton.setStyle(
@@ -3155,11 +3148,8 @@ public class POSController implements Initializable {
             buttonBar.setPadding(new Insets(15));
             buttonBar.setStyle("-fx-background-color: #f5f5f5;");
 
-            VBox root = new VBox(10, scrollPane, buttonBar);
-            root.setStyle("-fx-background-color: #f0f0f0; -fx-padding: 10;");
-
-            Scene scene = new Scene(root, 900, 1000);
-            previewStage.setScene(scene);
+            UiUtil.showResponsivePreviewModal(previewStage, ownerWindow, scrollPane, buttonBar,
+                    "Print Preview - Credit Note " + creditNote.getReturnNo());
             previewStage.show();
         } catch (Exception e) {
             logger.error("Error showing credit note preview", e);

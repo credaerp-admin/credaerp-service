@@ -820,8 +820,6 @@ public class SalesReturnController implements Initializable {
             ScrollPane scrollPane = new ScrollPane(previewContent);
             scrollPane.setFitToWidth(true);
             scrollPane.setStyle("-fx-background-color: white;");
-            scrollPane.setPrefViewportWidth(820);
-            scrollPane.setPrefViewportHeight(900);
 
             Button printButton = new Button("🖨️ Print Credit Note");
             printButton.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
@@ -854,10 +852,10 @@ public class SalesReturnController implements Initializable {
             buttonBar.setPadding(new Insets(10));
             buttonBar.setStyle("-fx-background-color: #f5f5f5;");
 
-            VBox root = new VBox(0, scrollPane, buttonBar);
-            javafx.scene.Scene scene = new javafx.scene.Scene(root, 900, 980);
-            UiUtil.applyAppStyles(getClass(), scene);
-            previewStage.setScene(scene);
+            javafx.stage.Window ownerWindow = invoiceSearchField != null && invoiceSearchField.getScene() != null
+                    ? invoiceSearchField.getScene().getWindow() : null;
+            UiUtil.showResponsivePreviewModal(previewStage, ownerWindow, scrollPane, buttonBar,
+                    "Print Preview - Credit Note");
             previewStage.showAndWait();
         } catch (Exception e) {
             logger.error("Could not load credit note preview for invoice {}", sr.getSalesInvoiceNo(), e);

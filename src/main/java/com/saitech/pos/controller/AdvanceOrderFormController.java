@@ -10,6 +10,7 @@ import com.saitech.pos.model.Item;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.PrinterUtil;
+import com.saitech.pos.util.UiUtil;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
@@ -674,8 +675,6 @@ public class AdvanceOrderFormController implements Initializable {
             ScrollPane scrollPane = new ScrollPane(previewContent);
             scrollPane.setFitToWidth(true);
             scrollPane.setStyle("-fx-background-color: white;");
-            scrollPane.setPrefViewportWidth(800);
-            scrollPane.setPrefViewportHeight(900);
 
             javafx.scene.control.Button printButton = new javafx.scene.control.Button("🖨️ Print");
             printButton.setStyle(
@@ -708,11 +707,9 @@ public class AdvanceOrderFormController implements Initializable {
             buttonBar.setPadding(new Insets(15));
             buttonBar.setStyle("-fx-background-color: #f5f5f5;");
 
-            javafx.scene.layout.VBox root = new javafx.scene.layout.VBox(10, scrollPane, buttonBar);
-            root.setStyle("-fx-background-color: #f0f0f0; -fx-padding: 10;");
-
-            Scene scene = new Scene(root, 900, 1000);
-            previewStage.setScene(scene);
+            javafx.stage.Window ownerWindow = saveBtn != null && saveBtn.getScene() != null ? saveBtn.getScene().getWindow() : null;
+            UiUtil.showResponsivePreviewModal(previewStage, ownerWindow, scrollPane, buttonBar,
+                    "Print Preview - Advance Order " + order.getOrderNo());
             previewStage.show();
         } catch (Exception e) {
             logger.error("Error showing print preview for Advance Order", e);
