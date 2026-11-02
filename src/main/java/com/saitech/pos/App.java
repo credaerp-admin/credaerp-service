@@ -161,11 +161,17 @@ public class App extends Application {
 
         stage.setTitle(businessName + " — " + com.saitech.pos.util.FeatureFlags.getBrandName());
         try {
-            String logoLocation = com.saitech.pos.util.BrandingLogoService.effectiveLogoLocation();
-            javafx.scene.image.Image appIcon = logoLocation.startsWith("/")
-                    ? new javafx.scene.image.Image(getClass().getResourceAsStream(logoLocation))
-                    : new javafx.scene.image.Image(java.nio.file.Path.of(logoLocation).toUri().toString());
-            stage.getIcons().add(appIcon);
+            String iconLocation = com.saitech.pos.util.BrandingLogoService.effectiveAppIconLocation();
+            int[] iconSizes = { 16, 24, 32, 48, 64, 128, 256 };
+            for (int size : iconSizes) {
+                java.io.InputStream stream = getClass().getResourceAsStream(iconLocation);
+                if (stream != null) {
+                    stage.getIcons().add(new javafx.scene.image.Image(stream, size, size, true, true));
+                }
+            }
+            if (stage.getIcons().isEmpty()) {
+                stage.getIcons().add(new javafx.scene.image.Image(getClass().getResourceAsStream(iconLocation)));
+            }
         } catch (Exception e) {
             logger.warn("Could not load application icon: {}", e.getMessage());
         }

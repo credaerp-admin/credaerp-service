@@ -30,6 +30,15 @@ public final class BrandingLogoService {
         return "/images/"+(p==null?ProductProfile.CREDERP.getLogoResource():p.getLogoResource());
     }
 
+    /** Returns the packaged square application icon for OS window and taskbar. */
+    public static String effectiveAppIconLocation() {
+        ProductProfile p = FeatureFlags.getProductProfile();
+        if (p == null || p == ProductProfile.CREDERP) {
+            p = FeatureFlags.isPharmacy() ? ProductProfile.CREDARX : ProductProfile.CREDARetail;
+        }
+        return "/images/" + (p == null ? "credaerp_icon.png" : p.getIconAsset() + ".png");
+    }
+
     /**
      * Loads either a packaged classpath logo or a tenant-owned file logo.
      * Keeping this in one place prevents the settings preview and application
