@@ -5,7 +5,7 @@
 <?import javafx.scene.layout.*?>
 <?import javafx.scene.text.Font?>
 
-<VBox alignment="CENTER" spacing="20" prefWidth="600" prefHeight="550"
+<VBox alignment="CENTER" spacing="20" prefWidth="620"
       xmlns:fx="http://javafx.com/fxml"
       fx:controller="com.saitech.pos.controller.LicenseActivationController"
       style="-fx-background-color: linear-gradient(to bottom right, #1a1a2e, #16213e, #0f3460); -fx-padding: 40;">
@@ -29,6 +29,7 @@
                style="-fx-font-size: 11px; -fx-text-fill: #aab2bd; -fx-font-family: 'Courier New';" />
 
         <Label text="Enter a new license key below. If the current license is still active, the new license will start automatically after it expires:"
+               wrapText="true" maxWidth="520"
                style="-fx-font-size: 13px; -fx-text-fill: #dfe6e9;" />
 
         <TextArea fx:id="licenseKeyField" promptText="Paste your license key here..."

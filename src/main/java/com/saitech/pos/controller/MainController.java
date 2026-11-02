@@ -459,12 +459,16 @@ public class MainController implements Initializable {
             String plan = license.getPlanDisplayName() != null ? license.getPlanDisplayName() : (license.getLicenseType() != null ? license.getLicenseType() : "UNKNOWN");
             String expiry = license.getExpiryDate() != null ? license.getExpiryDate().format(df) : "Unknown";
             LicenseInfo pending = LicenseManager.getPendingLicense();
-            String renewalSuffix = pending != null
+            String renewalSuffix = pending != null && pending.getActivationDate() != null
                     ? " · Renewal " + pending.getActivationDate().format(df)
                     : "";
 
             // Always display plan and expiry date in footer
-            if (license.isExpired()) {
+            if (pending != null && pending.getActivationDate() != null) {
+                licenseStatusLabel.setText("✅ " + plan + " · Renewal scheduled (activates "
+                        + pending.getActivationDate().format(df) + ")");
+                licenseStatusLabel.setStyle("-fx-text-fill: -color-primary;");
+            } else if (license.isExpired()) {
                 licenseStatusLabel.setText("❌ " + plan + " · Expired " + expiry + renewalSuffix);
                 licenseStatusLabel.setStyle("-fx-text-fill: -t-danger;");
             } else if (license.isExpiresToday()) {
@@ -520,7 +524,7 @@ public class MainController implements Initializable {
             }
             renewalStage.initModality(Modality.WINDOW_MODAL);
             renewalStage.setScene(UiUtil.createStyledScene(getClass(), root));
-            renewalStage.setResizable(false);
+            renewalStage.setResizable(true);
             renewalStage.showAndWait();
             LicenseManager.invalidateCache();
             checkLicenseStatus();

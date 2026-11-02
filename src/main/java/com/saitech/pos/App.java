@@ -406,7 +406,7 @@ public class App extends Application {
             licenseStage.initModality(Modality.APPLICATION_MODAL);
             Scene scene = UiUtil.createStyledScene(getClass(), root);
             licenseStage.setScene(scene);
-            licenseStage.setResizable(false);
+            licenseStage.setResizable(true);
             licenseStage.showAndWait();
         } catch (Exception e) {
             logger.error("Error showing license activation screen", e);
