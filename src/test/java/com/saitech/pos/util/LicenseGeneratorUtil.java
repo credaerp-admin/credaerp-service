@@ -19,9 +19,9 @@ public class LicenseGeneratorUtil {
 
     public static void main(String[] args) throws Exception {
         System.setProperty("pos.license.allowFallback", "true");
-        String pharmacyName = "Arogya Pharmacy";
-        String hardwareFingerprint = /*"94d69d562ed6da996ed35f85b5507125"*/"a3fd5b6dbd2d13b218c176a34937a219";
-        LocalDate expiryDate = LocalDate.now().plusDays(7);
+        String pharmacyName = "BOSE MEDS PHARMACY";
+        String hardwareFingerprint = /*"94d69d562ed6da996ed35f85b5507125"*/"adc9ac2fcd5c7fe9d92cb839f109a067";
+        LocalDate expiryDate = LocalDate.now().plusDays(365);
         String licenseType = "PREMIUM";
         int maxUsers = 1;
         String productProfile = "CREDARX";

@@ -1,9 +1,11 @@
 name: 1mg Medicine Catalog SSOT Sync
 
 on:
-  schedule:
-    - cron: '0 0 5 * *'
   workflow_dispatch:
+
+concurrency:
+  group: medicine-catalog-sync
+  cancel-in-progress: true
 
 permissions:
   contents: read
