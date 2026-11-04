@@ -13,10 +13,10 @@
         <Label text="🧠" style="-fx-font-size: 28px;" />
         <VBox>
             <Label text="Predictive Inventory Intelligence" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
-            <Label text="ADS-based stock forecasting and automated reorder suggestions" style="-fx-text-fill: -color-text-muted; -fx-font-size: 13px;" />
+            <Label text="Net-quantity forecasting using the last 90 days of sales and returns" style="-fx-text-fill: -color-text-muted; -fx-font-size: 13px;" />
         </VBox>
         <Region HBox.hgrow="ALWAYS" />
-        <Button fx:id="runAdsBtn" text="🔄 Run ADS Engine" onAction="#refreshData" styleClass="action-button" style="-fx-background-color: -color-success; -fx-text-fill: white;" />
+        <Button fx:id="runAdsBtn" text="🔄 Refresh 90-Day Forecast" onAction="#refreshData" styleClass="action-button" style="-fx-background-color: -color-success; -fx-text-fill: white;" />
     </HBox>
 
     <!-- Summary Stats -->
@@ -26,7 +26,7 @@
             <Label fx:id="riskCountLabel" text="0" style="-fx-font-size: 24px; -fx-font-weight: 800; -fx-text-fill: #ef4444;" />
         </VBox>
         <VBox styleClass="kpi-card" prefWidth="250" style="-fx-border-color: #3b82f6; -fx-border-width: 0 0 0 4;">
-            <Label text="Reorder Suggested" style="-fx-text-fill: -color-text-muted; -fx-font-size: 12px;" />
+            <Label text="Items Needing Reorder" style="-fx-text-fill: -color-text-muted; -fx-font-size: 12px;" />
             <Label fx:id="reorderCountLabel" text="0" style="-fx-font-size: 24px; -fx-font-weight: 800; -fx-text-fill: #3b82f6;" />
         </VBox>
     </HBox>
@@ -42,11 +42,11 @@
         <TableView fx:id="intelligenceTable" VBox.vgrow="ALWAYS">
             <columns>
                 <TableColumn fx:id="nameColumn" text="Medicine Name" prefWidth="250" />
-                <TableColumn fx:id="stockColumn" text="Current Stock" prefWidth="120" />
-                <TableColumn fx:id="adsColumn" text="Avg Daily Sales" prefWidth="120" />
-                <TableColumn fx:id="docColumn" text="Days of Cover" prefWidth="120" />
+                <TableColumn fx:id="stockColumn" text="Stock (net qty)" prefWidth="135" />
+                <TableColumn fx:id="adsColumn" text="Net Avg/Day (net qty)" prefWidth="165" />
+                <TableColumn fx:id="docColumn" text="Stock Cover (days)" prefWidth="140" />
                 <TableColumn fx:id="riskColumn" text="Risk Level" prefWidth="120" />
-                <TableColumn fx:id="suggestionColumn" text="Suggest Reorder" prefWidth="150" />
+                <TableColumn fx:id="suggestionColumn" text="Order Qty (net qty)" prefWidth="155" />
             </columns>
             <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
         </TableView>

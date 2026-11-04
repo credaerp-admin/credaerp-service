@@ -317,8 +317,8 @@ public class InvoiceHistoryController implements Initializable {
         }
         sb.append("Payment Mode   : ").append(invoice.getPaymentSummary()).append("\n");
         sb.append("Payment Status : ").append(invoice.getPaymentStatus()).append("\n");
-        sb.append("Paid Amount    : Rs. ").append(invoice.getPaidAmount() != null ? invoice.getPaidAmount() : 0).append("\n");
-        sb.append("Balance Due    : Rs. ").append(invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : 0).append("\n\n");
+        sb.append("Paid Amount    : Rs. ").append(formatMoney(invoice.getPaidAmount())).append("\n");
+        sb.append("Balance Due    : Rs. ").append(formatMoney(invoice.getBalanceAmount())).append("\n\n");
         
         sb.append("=== SPLIT PAYMENT HISTORY ===\n");
         BigDecimal paidOnInvoice = invoice.getPaidAmount() != null ? invoice.getPaidAmount() : BigDecimal.ZERO;
@@ -330,7 +330,7 @@ public class InvoiceHistoryController implements Initializable {
             for (CustomerPayment p : payments) {
                 sb.append(String.format("%-12s | Rs. %-8s | %-15s | %s\n",
                         p.getPaymentDate() != null ? p.getPaymentDate() : "Unknown",
-                        p.getAmount() != null ? p.getAmount() : BigDecimal.ZERO,
+                        formatMoney(p.getAmount()),
                         p.getPaymentMode() != null ? p.getPaymentMode() : "Unknown",
                         p.getNotes() != null ? p.getNotes() : ""));
                 totalCustomerPayments = totalCustomerPayments.add(p.getAmount() != null ? p.getAmount() : BigDecimal.ZERO);
@@ -341,7 +341,7 @@ public class InvoiceHistoryController implements Initializable {
                  BigDecimal diff = paidOnInvoice.subtract(totalCustomerPayments);
                  sb.append(String.format("%-12s | Rs. %-8s | %-15s | %s\n",
                         invoice.getInvoiceDate() != null ? invoice.getInvoiceDate().format(DateTimeFormatter.ofPattern("yyyy-MM-dd")) : "Unknown Date",
-                        diff,
+                        formatMoney(diff),
                         invoice.getPaymentSummary() != null && !invoice.getPaymentSummary().isEmpty() ? invoice.getPaymentSummary() : "Unknown",
                         "Initial Payment at Invoice Creation"));
             }
@@ -351,7 +351,7 @@ public class InvoiceHistoryController implements Initializable {
                  sb.append("-".repeat(80)).append("\n");
                  sb.append(String.format("%-12s | Rs. %-8s | %-15s | %s\n",
                         invoice.getInvoiceDate() != null ? invoice.getInvoiceDate().format(DateTimeFormatter.ofPattern("yyyy-MM-dd")) : "Unknown Date",
-                        paidOnInvoice,
+                        formatMoney(paidOnInvoice),
                         invoice.getPaymentSummary() != null && !invoice.getPaymentSummary().isEmpty() ? invoice.getPaymentSummary() : "Unknown",
                         "Initial Payment at Invoice Creation"));
             } else {
@@ -361,10 +361,10 @@ public class InvoiceHistoryController implements Initializable {
         sb.append("\n");
 
         sb.append("=== FINANCIALS ===\n");
-        sb.append("Total Amount   : Rs. ").append(invoice.getTotalAmount()).append("\n");
-        sb.append("Tax Amount     : Rs. ").append(invoice.getTaxAmount()).append("\n");
-        sb.append("Discount       : Rs. ").append(invoice.getDiscountAmount()).append("\n");
-        sb.append("Net Amount     : Rs. ").append(invoice.getNetAmount()).append("\n\n");
+        sb.append("Total Amount   : Rs. ").append(formatMoney(invoice.getTotalAmount())).append("\n");
+        sb.append("Tax Amount     : Rs. ").append(formatMoney(invoice.getTaxAmount())).append("\n");
+        sb.append("Discount       : Rs. ").append(formatMoney(invoice.getDiscountAmount())).append("\n");
+        sb.append("Net Amount     : Rs. ").append(formatMoney(invoice.getNetAmount())).append("\n\n");
 
         sb.append("=== ITEMS (").append(invoice.getItems() != null ? invoice.getItems().size() : 0).append(") ===\n");
         sb.append(String.format("%-30s | %-12s | %-8s | %-8s | %-10s\n", 
@@ -381,8 +381,8 @@ public class InvoiceHistoryController implements Initializable {
                         displayName != null ? (displayName.length() > 28 ? displayName.substring(0, 28) + ".." : displayName) : "Unknown",
                         item.getBatchNo(),
                         item.getQuantity(),
-                        item.getItemPrice(), // Rate
-                        item.getNetAmount()
+                        formatMoney(item.getItemPrice()), // Rate
+                        formatMoney(item.getNetAmount())
                 ));
             }
         }
@@ -795,5 +795,12 @@ public class InvoiceHistoryController implements Initializable {
             alert.setContentText(content);
             alert.showAndWait();
         });
+    }
+
+    /** Display monetary values consistently without changing stored values. */
+    private String formatMoney(BigDecimal amount) {
+        return (amount == null ? BigDecimal.ZERO : amount)
+                .setScale(2, RoundingMode.HALF_UP)
+                .toPlainString();
     }
 }

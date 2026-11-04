@@ -25,7 +25,6 @@ import java.util.Map;
 public class AnalyticsDAO {
     private static final Logger logger = LoggerFactory.getLogger(AnalyticsDAO.class);
 
-
     public List<Map<String, Object>> getFastMovingItems(int days, int limit) {
         List<Map<String, Object>> items = new ArrayList<>();
         int effectiveDays = positiveOrDefault(days, 30);
@@ -37,7 +36,7 @@ public class AnalyticsDAO {
                      "    JOIN item i ON si.item_id = i.id " +
                      "    LEFT JOIN item_variant iv ON si.variant_id = iv.id AND iv.tenant_id = si.tenant_id " +
                      "    JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
-                     "    WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    WHERE sinv.invoice_date >= (CURRENT_DATE - ((? - 1) * INTERVAL '1 day')) " +
                      "    AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "    UNION ALL " +
@@ -46,7 +45,7 @@ public class AnalyticsDAO {
                      "    JOIN item i ON sri.item_id = i.id " +
                      "    LEFT JOIN item_variant iv ON sri.variant_id = iv.id AND iv.tenant_id = sri.tenant_id " +
                      "    JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
-                     "    WHERE sr.return_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    WHERE sr.return_date >= (CURRENT_DATE - ((? - 1) * INTERVAL '1 day')) " +
                      "    AND i.tenant_id = ? AND sri.tenant_id = ? " +
                      ") net_sales " +
                      "GROUP BY display_name " +
@@ -89,7 +88,7 @@ public class AnalyticsDAO {
                      "    JOIN item i ON si.item_id = i.id " +
                      "    LEFT JOIN item_variant iv ON si.variant_id = iv.id AND iv.tenant_id = si.tenant_id " +
                      "    JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
-                     "    WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    WHERE sinv.invoice_date >= (CURRENT_DATE - ((? - 1) * INTERVAL '1 day')) " +
                      "    AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "    UNION ALL " +
@@ -98,7 +97,7 @@ public class AnalyticsDAO {
                      "    JOIN item i ON sri.item_id = i.id " +
                      "    LEFT JOIN item_variant iv ON sri.variant_id = iv.id AND iv.tenant_id = sri.tenant_id " +
                      "    JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
-                     "    WHERE sr.return_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    WHERE sr.return_date >= (CURRENT_DATE - ((? - 1) * INTERVAL '1 day')) " +
                      "    AND i.tenant_id = ? AND sri.tenant_id = ? " +
                      ") net_sales " +
                      "GROUP BY display_name " +
@@ -194,7 +193,7 @@ public class AnalyticsDAO {
                      "    FROM sales_item si " +
                      "    JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "    JOIN item i ON si.item_id = i.id " +
-                     "    WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    WHERE sinv.invoice_date >= (CURRENT_DATE - ((? - 1) * INTERVAL '1 day')) " +
                      "    AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "    UNION ALL " +
@@ -202,7 +201,7 @@ public class AnalyticsDAO {
                      "    FROM sales_return_item sri " +
                      "    JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                      "    JOIN item i ON sri.item_id = i.id " +
-                     "    WHERE sr.return_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    WHERE sr.return_date >= (CURRENT_DATE - ((? - 1) * INTERVAL '1 day')) " +
                      "    AND sr.tenant_id = ? AND sri.tenant_id = ? " +
                      ") net_sales " +
                      "GROUP BY item_id";
@@ -236,10 +235,11 @@ public class AnalyticsDAO {
         List<Map<String, Object>> data = new ArrayList<>();
         int tenantId = TenantContext.getCurrentTenantId();
         
-        String sql = "SELECT i.id, i.name, (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) as current_stock, i.reorder_level, " +
+        String sql = "SELECT i.id, i.name, COALESCE(i.current_stock, 0)::numeric as current_stock, " +
+                     "COALESCE(i.reorder_level, 0)::numeric as reorder_level, " +
                      "ia.average_daily_sales as ads, ia.days_of_cover as doc, ia.inventory_risk as risk, ia.suggested_reorder as suggestion " +
                      "FROM item i " +
-                     "LEFT JOIN item_analytics ia ON i.id = ia.item_id " +
+                     "LEFT JOIN item_analytics ia ON i.id = ia.item_id AND ia.tenant_id = i.tenant_id " +
                      "WHERE i.is_active = true AND i.tenant_id = ? " +
                      "ORDER BY CASE ia.inventory_risk " +
                      "  WHEN 'Out of Stock' THEN 0 WHEN 'CRITICAL' THEN 1 WHEN 'High' THEN 2 " +
@@ -413,10 +413,10 @@ public class AnalyticsDAO {
 
         StringBuilder sql = new StringBuilder(
                 "WITH combined_stock AS (" +
-                "    SELECT i.id, i.name, i.net_content, i.current_stock, i.reorder_level, i.is_active, i.tenant_id, i.ratio " +
+                "    SELECT i.id, i.name, i.net_content, i.pack_size, i.current_stock, i.reorder_level, i.is_active, i.tenant_id, i.ratio " +
                 "    FROM item i WHERE NOT EXISTS (SELECT 1 FROM item_variant iv WHERE iv.item_id = i.id) " +
                 "    UNION ALL " +
-                "    SELECT i.id, i.name || ' [' || iv.variant_name || ']' as name, i.net_content, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id, i.ratio " +
+                "    SELECT i.id, i.name || ' [' || iv.variant_name || ']' as name, i.net_content, i.pack_size, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id, i.ratio " +
                 "    FROM item_variant iv JOIN item i ON iv.item_id = i.id" +
                 ") " +
                 "SELECT i.id, i.name, i.net_content, COALESCE(i.ratio, 1) as ratio, COALESCE(i.current_stock, 0) as current_stock, " +
@@ -493,16 +493,16 @@ public class AnalyticsDAO {
 
     private InventoryIntelligenceSummary getInventoryIntelligenceColdSummary(Connection conn) {
         String sql = "WITH combined_stock AS (" +
-                "    SELECT i.id, i.current_stock, i.reorder_level, i.is_active, i.tenant_id, i.ratio " +
+                "    SELECT i.id, i.net_content, i.pack_size, i.current_stock, i.reorder_level, i.is_active, i.tenant_id, i.ratio " +
                 "    FROM item i WHERE NOT EXISTS (SELECT 1 FROM item_variant iv WHERE iv.item_id = i.id) " +
                 "    UNION ALL " +
-                "    SELECT iv.id, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id, i.ratio " +
+                "    SELECT iv.id, i.net_content, i.pack_size, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id, i.ratio " +
                 "    FROM item_variant iv JOIN item i ON iv.item_id = i.id" +
                 ") " +
                 "SELECT " +
-                "COUNT(*) FILTER (WHERE COALESCE(i.current_stock, 0) <= 0 " +
-                "    OR ((COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) <= COALESCE(i.reorder_level, 0) AND COALESCE(i.reorder_level, 0) > 0)) AS risk_count, " +
-                "COUNT(*) FILTER (WHERE (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) <= COALESCE(i.reorder_level, 0) AND COALESCE(i.reorder_level, 0) > 0) AS reorder_count " +
+                "COUNT(*) FILTER (WHERE COALESCE(i.current_stock, 0)::numeric <= 0 " +
+                "    OR (COALESCE(i.current_stock, 0)::numeric <= COALESCE(i.reorder_level, 0)::numeric AND COALESCE(i.reorder_level, 0) > 0)) AS risk_count, " +
+                "COUNT(*) FILTER (WHERE COALESCE(i.current_stock, 0)::numeric <= COALESCE(i.reorder_level, 0)::numeric AND COALESCE(i.reorder_level, 0) > 0) AS reorder_count " +
                 "FROM combined_stock i WHERE i.is_active = true AND i.tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
@@ -612,22 +612,22 @@ public class AnalyticsDAO {
 
     private String inventoryIntelligenceColdRiskExpression(String alias) {
         return "CASE " +
-                "WHEN COALESCE(" + alias + ".current_stock, 0) <= 0 THEN 'Out of Stock' " +
-                "WHEN COALESCE(" + alias + ".current_stock, 0) <= COALESCE(" + alias + ".reorder_level, 0) " +
+                "WHEN COALESCE(" + alias + ".stock, 0) <= 0 THEN 'Out of Stock' " +
+                "WHEN COALESCE(" + alias + ".stock, 0) <= COALESCE(" + alias + ".reorder_level, 0) " +
                 "     AND COALESCE(" + alias + ".reorder_level, 0) > 0 THEN 'High' " +
                 "ELSE 'No Movement' END";
     }
 
     private String inventoryIntelligenceColdRiskSortExpression(String alias) {
         return "CASE " +
-                "WHEN COALESCE(" + alias + ".current_stock, 0) <= 0 THEN 0 " +
-                "WHEN COALESCE(" + alias + ".current_stock, 0) <= COALESCE(" + alias + ".reorder_level, 0) " +
+                "WHEN COALESCE(" + alias + ".stock, 0) <= 0 THEN 0 " +
+                "WHEN COALESCE(" + alias + ".stock, 0) <= COALESCE(" + alias + ".reorder_level, 0) " +
                 "     AND COALESCE(" + alias + ".reorder_level, 0) > 0 THEN 2 " +
                 "ELSE 4 END";
     }
 
     private String inventoryIntelligenceColdSuggestionExpression(String alias) {
-        return "GREATEST(COALESCE(" + alias + ".reorder_level, 0)::numeric - COALESCE(" + alias + ".current_stock, 0)::numeric, 0)";
+        return "GREATEST(COALESCE(" + alias + ".reorder_level, 0)::numeric - COALESCE(" + alias + ".stock, 0)::numeric, 0)";
     }
 
     private int bindInventoryIntelligenceBase(PreparedStatement ps, String trimmedQuery, InventoryIntelligenceSearchMode searchMode) throws SQLException {
@@ -711,28 +711,30 @@ public class AnalyticsDAO {
     }
 
     private List<Map<String, Object>> calculateLiveAnalytics() {
-        // This is the original logic moved to a private method for cache population
         List<Map<String, Object>> data = new ArrayList<>();
         int tenantId = TenantContext.getCurrentTenantId();
         String sql = "SELECT i.id, i.name, i.net_content, COALESCE(i.current_stock, 0) as current_stock, COALESCE(i.reorder_level, 0) as reorder_level, " +
-                     "COALESCE(i.ratio, 1) as ratio, COALESCE(s.ads_pieces, 0) as ads_pieces " +
+                     "COALESCE(s.ads_net_qty, 0) as ads_net_qty, " +
+                     "COALESCE(i.current_stock, 0)::numeric as stock_net_qty, " +
+                     "COALESCE(i.reorder_level, 0)::numeric as reorder_level_net_qty " +
                      "FROM item i " +
                      "LEFT JOIN (" +
-                     "    SELECT item_id, GREATEST(SUM(net_pieces) / 30.0, 0) as ads_pieces " +
+                     "    SELECT item_id, GREATEST(SUM(net_qty) / 90.0, 0) as ads_net_qty " +
                      "    FROM (" +
-                     "        SELECT si.item_id, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces " +
+                     "        SELECT si.item_id, (((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, i.ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric as net_qty " +
                      "        FROM sales_item si " +
                      "        JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
-                     "        JOIN item i ON si.item_id = i.id " +
-                     "        WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days') " +
+                     "        JOIN item i ON si.item_id = i.id AND i.tenant_id = si.tenant_id " +
+                     "        WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '89 days') " +
                      "        AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "        AND i.tenant_id = ? AND si.tenant_id = ? AND sinv.tenant_id = ? " +
                      "        UNION ALL " +
-                     "        SELECT sri.item_id, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces " +
+                     "        SELECT sri.item_id, -((((COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, i.ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric) as net_qty " +
                      "        FROM sales_return_item sri " +
                      "        JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
-                     "        JOIN item i ON sri.item_id = i.id " +
-                     "        WHERE sr.return_date >= (CURRENT_DATE - INTERVAL '30 days') AND sri.tenant_id = ? " +
+                     "        LEFT JOIN sales_item si ON si.id = sri.sales_item_id AND si.tenant_id = sri.tenant_id " +
+                     "        JOIN item i ON sri.item_id = i.id AND i.tenant_id = sri.tenant_id " +
+                     "        WHERE sr.return_date >= (CURRENT_DATE - INTERVAL '89 days') AND sri.tenant_id = ? " +
                      "    ) combined " +
                      "    GROUP BY item_id" +
                      ") s ON i.id = s.item_id " +
@@ -747,24 +749,19 @@ public class AnalyticsDAO {
             ps.setInt(5, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    BigDecimal multiplier = calculateMultiplier(rs.getBigDecimal("ratio"), rs.getString("net_content"));
-                    BigDecimal stock = JdbcUtil.safeGetBigDecimal(rs, "current_stock");
-                    BigDecimal ads_pieces = JdbcUtil.safeGetBigDecimal(rs, "ads_pieces");
-                    BigDecimal reorderLevel = JdbcUtil.safeGetBigDecimal(rs, "reorder_level");
-
-                    // Standardize all units to NET QTY (PIECES) for intelligence calculations
-                    BigDecimal ads = ads_pieces;
-                    BigDecimal currentStockInPacks = stock;
+                    BigDecimal stock = JdbcUtil.safeGetBigDecimal(rs, "stock_net_qty");
+                    BigDecimal ads = JdbcUtil.safeGetBigDecimal(rs, "ads_net_qty");
+                    BigDecimal reorderLevel = JdbcUtil.safeGetBigDecimal(rs, "reorder_level_net_qty");
 
                     BigDecimal doc = ads.compareTo(BigDecimal.ZERO) > 0 ? 
-                                     currentStockInPacks.divide(ads, 1, RoundingMode.HALF_UP) : BigDecimal.valueOf(999);
+                                     stock.divide(ads, 1, RoundingMode.HALF_UP) : BigDecimal.valueOf(999);
                 
                     Map<String, Object> map = new HashMap<>();
                     map.put("id", JdbcUtil.safeGetInt(rs, "id"));
                     map.put("ads", ads);
                     map.put("doc", doc);
-                    map.put("risk", classifyInventoryRisk(currentStockInPacks, ads, reorderLevel, doc));
-                    map.put("suggestion", calculateSuggestedReorder(currentStockInPacks, ads, reorderLevel));
+                    map.put("risk", classifyInventoryRisk(stock, ads, reorderLevel, doc));
+                    map.put("suggestion", calculateSuggestedReorder(stock, ads, reorderLevel));
                     data.add(map);
                 }
             }

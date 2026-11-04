@@ -412,6 +412,7 @@ public final class ReportPrintLayout {
                 || normalized.contains("vendor")
                 || normalized.contains("customer")
                 || normalized.contains("doctor")
+                || normalized.contains("category")
                 || normalized.contains("description")
                 || normalized.contains("generic")
                 || normalized.contains("invoice");

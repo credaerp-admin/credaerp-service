@@ -17,6 +17,7 @@ import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
 import javafx.util.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -101,11 +102,10 @@ public class InventoryIntelligenceController implements Initializable {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
+                    setTooltip(null);
                 } else {
-                    Map<String, Object> rowData = getTableView().getItems().get(getIndex());
-                    int stock = (int) rowData.getOrDefault("current_stock", 0);
-                    
-                    setText(String.valueOf(stock));
+                    setText(formatNumber(item));
+                    setTooltip(new Tooltip("Current available stock in the item's net/base quantity."));
                     setAlignment(Pos.CENTER);
                     setStyle("-fx-font-weight: bold;");
                 }
@@ -118,10 +118,13 @@ public class InventoryIntelligenceController implements Initializable {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
+                    setTooltip(null);
                 } else if (item.compareTo(new BigDecimal("999")) >= 0) {
                     setText("NA");
+                    setTooltip(new Tooltip("No sales were recorded in the 90-day analysis period."));
                 } else {
                     setText(String.format("%.1f days", item));
+                    setTooltip(new Tooltip("Estimated days current stock will last at the recent net sales rate."));
                 }
                 setAlignment(Pos.CENTER);
             }
@@ -132,6 +135,9 @@ public class InventoryIntelligenceController implements Initializable {
             protected void updateItem(BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
                 setText(empty || item == null ? null : String.format("%.2f", item));
+                setTooltip(empty || item == null
+                        ? null
+                        : new Tooltip("Net average sales per day over the last 90 days, in the item's net/base quantity."));
                 setAlignment(Pos.CENTER);
             }
         });
@@ -142,8 +148,10 @@ public class InventoryIntelligenceController implements Initializable {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
+                    setTooltip(null);
                 } else {
                     setText(formatNumber(item));
+                    setTooltip(new Tooltip("Net quantity to order to reach the higher of the configured reorder level or 21 days of net demand."));
                 }
                 setAlignment(Pos.CENTER);
             }

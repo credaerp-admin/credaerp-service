@@ -1843,22 +1843,42 @@ public class ExtendedReportDAO {
 
     /**
      * Fast/Slow/Non-Moving Analysis
-     * Categorizes items based on sales velocity (last 90 days) vs Current Stock.
+     * Categorizes items using net quantity movement (sales less returns)
+     * over the last 90 days. Stock, reorder levels, sold quantity, velocity,
+     * and suggested reorder use the application's base/net quantity unit.
      */
     public List<Map<String, Object>> getInventoryMovementAnalysis() {
         List<Map<String, Object>> rows = new ArrayList<>();
-        String sql = 
-            "WITH SalesVelocity AS (" +
-            "    SELECT " +
-            "        si.item_id, " +
-            "        SUM(si.quantity + (si.loose_quantity / NULLIF(si.unit_ratio, 0))) AS sold_qty_90d, " +
-            "        COUNT(DISTINCT s.id) AS bill_count_90d, " +
-            "        COUNT(DISTINCT s.invoice_date) AS selling_days_90d " +
+        String sql =
+            "WITH MovementByDay AS (" +
+            "    SELECT si.item_id, s.invoice_date::date AS movement_date, " +
+            "           (((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, i.ratio, 1)) " +
+            "             + COALESCE(si.loose_quantity, 0))::numeric AS net_qty " +
             "    FROM sales_item si " +
-            "    JOIN sales_invoice s ON si.sales_id = s.id " +
-            "    WHERE s.invoice_date >= CURRENT_DATE - INTERVAL '90' DAY " +
-            "    AND s.tenant_id = ? " +
-            "    GROUP BY si.item_id " +
+            "    JOIN sales_invoice s ON si.sales_id = s.id AND si.tenant_id = s.tenant_id " +
+            "    JOIN item i ON i.id = si.item_id AND i.tenant_id = si.tenant_id " +
+            "    WHERE s.invoice_date >= CURRENT_DATE - INTERVAL '89 days' " +
+            "      AND s.tenant_id = ? " +
+            "      AND COALESCE(s.status, '') <> 'Cancelled' " +
+            "    UNION ALL " +
+            "    SELECT sri.item_id, sr.return_date::date AS movement_date, " +
+            "           -((((COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, i.ratio, 1)) " +
+            "             + COALESCE(sri.loose_quantity, 0))::numeric) AS net_qty " +
+            "    FROM sales_return_item sri " +
+            "    JOIN sales_return sr ON sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id " +
+            "    LEFT JOIN sales_item si ON si.id = sri.sales_item_id AND si.tenant_id = sri.tenant_id " +
+            "    JOIN item i ON i.id = sri.item_id AND i.tenant_id = sri.tenant_id " +
+            "    WHERE sr.return_date >= CURRENT_DATE - INTERVAL '89 days' " +
+            "      AND sr.tenant_id = ? " +
+            "), NetMovementByDay AS (" +
+            "    SELECT item_id, movement_date, SUM(net_qty) AS net_qty " +
+            "    FROM MovementByDay " +
+            "    GROUP BY item_id, movement_date " +
+            "), SalesVelocity AS (" +
+            "    SELECT item_id, GREATEST(SUM(net_qty), 0) AS sold_qty_90d, " +
+            "           COUNT(*) FILTER (WHERE net_qty > 0) AS selling_days_90d " +
+            "    FROM NetMovementByDay " +
+            "    GROUP BY item_id " +
             "), " +
             "CurrentStock AS (" +
             "    SELECT " +
@@ -1866,32 +1886,33 @@ public class ExtendedReportDAO {
             "        i.name AS item_name, " +
             "        i.net_content, " +
             "        c.name AS category_name, " +
-            "        COALESCE(SUM(ib.quantity::numeric / " + EFFECTIVE_PACK_SIZE_SQL + "), 0) AS total_stock_packs, " +
+            "        COALESCE(i.reorder_level, 0)::numeric AS reorder_level, " +
+            "        COALESCE(SUM(ib.quantity), 0) AS total_stock_net_qty, " +
             "        COALESCE(SUM((ib.quantity::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * ib.purchase_rate), 0) AS total_stock_value, " +
             "        MIN(ib.created_at) AS oldest_stock_date " +
             "    FROM item i " +
-            "    LEFT JOIN item_batch ib ON i.id = ib.item_id " +
+            "    LEFT JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
             "    LEFT JOIN category c ON i.category_id = c.id " +
-            "    WHERE i.tenant_id = ? " +
-            "    GROUP BY i.id, i.name, i.net_content, c.name, i.pack_size, i.ratio " +
+            "    WHERE i.tenant_id = ? AND i.is_active = true " +
+            "    GROUP BY i.id, i.name, i.net_content, c.name, i.reorder_level, i.pack_size, i.ratio " +
             ") " +
             "SELECT " +
             "    cs.*, " +
             "    COALESCE(sv.sold_qty_90d, 0) AS sold_qty, " +
-            "    COALESCE(sv.bill_count_90d, 0) AS bill_count, " +
             "    COALESCE(sv.selling_days_90d, 0) AS selling_days, " +
-            "    CASE WHEN COALESCE(sv.selling_days_90d, 0) > 0 THEN ROUND(COALESCE(sv.sold_qty_90d, 0) / sv.selling_days_90d, 2) ELSE 0 END AS velocity, " +
+            "    ROUND(COALESCE(sv.sold_qty_90d, 0) / 90.0, 2) AS velocity, " +
             "    CASE " +
-            "        WHEN COALESCE(sv.bill_count_90d, 0) >= 10 THEN 'FAST MOVING' " +
-            "        WHEN COALESCE(sv.bill_count_90d, 0) BETWEEN 1 AND 9 THEN 'SLOW MOVING' " +
+            "        WHEN COALESCE(sv.sold_qty_90d, 0) / 90.0 >= 1 THEN 'FAST MOVING' " +
+            "        WHEN COALESCE(sv.sold_qty_90d, 0) > 0 THEN 'SLOW MOVING' " +
             "        ELSE 'NON-MOVING' " +
             "    END AS movement_type, " +
             "    CASE " +
-            "        WHEN COALESCE(sv.bill_count_90d, 0) = 0 AND cs.total_stock_value > 5000 THEN 'CASH DRAIN' " +
-            "        WHEN cs.total_stock_packs > (COALESCE(sv.sold_qty_90d, 0) * 2) AND sv.sold_qty_90d > 0 THEN 'OVERSTOCKED' " +
+            "        WHEN COALESCE(sv.sold_qty_90d, 0) = 0 AND cs.total_stock_value > 5000 THEN 'CASH DRAIN' " +
+            "        WHEN cs.total_stock_net_qty > GREATEST(cs.reorder_level, CEIL((COALESCE(sv.sold_qty_90d, 0) / 90.0) * 21)) " +
+            "             AND COALESCE(sv.sold_qty_90d, 0) > 0 THEN 'OVERSTOCKED' " +
             "        ELSE 'HEALTHY' " +
             "    END AS status_flag, " +
-            "    (SELECT COUNT(*) FROM sales_item si2 WHERE si2.item_id = cs.item_id) AS lifetime_bill_count " +
+            "    GREATEST(CEIL(GREATEST(COALESCE(sv.sold_qty_90d, 0) / 90.0, 0) * 21), cs.reorder_level) AS target_stock_net_qty " +
             "FROM CurrentStock cs " +
             "LEFT JOIN SalesVelocity sv ON cs.item_id = sv.item_id " +
             "ORDER BY cs.total_stock_value DESC";
@@ -1901,23 +1922,22 @@ public class ExtendedReportDAO {
             int tenantId = TenantContext.getCurrentTenantId();
             ps.setInt(1, tenantId);
             ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> row = new LinkedHashMap<>();
                     row.put("Item Name", JdbcUtil.safeGetString(rs, "item_name"));
                     row.put("Net Content", JdbcUtil.safeGetString(rs, "net_content"));
                     row.put("Category", JdbcUtil.safeGetString(rs, "category_name"));
-                    row.put("Stock Packs", JdbcUtil.safeGetBigDecimal(rs, "total_stock_packs"));
+                    row.put("Stock Net Qty", JdbcUtil.safeGetBigDecimal(rs, "total_stock_net_qty"));
                     row.put("Stock Value", JdbcUtil.safeGetBigDecimal(rs, "total_stock_value"));
                     row.put("Sold (90d)", JdbcUtil.safeGetBigDecimal(rs, "sold_qty"));
-                    row.put("Bills (90d)", JdbcUtil.safeGetInt(rs, "bill_count"));
                     row.put("Selling Days", JdbcUtil.safeGetInt(rs, "selling_days"));
                     row.put("Velocity", JdbcUtil.safeGetBigDecimal(rs, "velocity"));
                     
-                    // Smart Reorder logic calculation: Velocity * 10
-                    BigDecimal velocity = JdbcUtil.safeGetBigDecimal(rs, "velocity");
-                    BigDecimal smartReorder = velocity.multiply(new BigDecimal(10)).setScale(0, java.math.RoundingMode.UP);
-                    row.put("Suggested Reorder", smartReorder);
+                    BigDecimal targetStock = JdbcUtil.safeGetBigDecimal(rs, "target_stock_net_qty");
+                    BigDecimal stockNetQty = JdbcUtil.safeGetBigDecimal(rs, "total_stock_net_qty");
+                    row.put("Suggested Reorder", targetStock.subtract(stockNetQty).max(BigDecimal.ZERO).setScale(0, RoundingMode.CEILING));
 
                     row.put("Movement", JdbcUtil.safeGetString(rs, "movement_type"));
                     row.put("Health Status", JdbcUtil.safeGetString(rs, "status_flag"));
