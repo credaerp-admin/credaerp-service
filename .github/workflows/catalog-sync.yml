@@ -1,143 +1,88 @@
-name: 1mg Medicine Catalog SSOT Sync
+name: Monthly Medicine Catalog Sync
 
 on:
+  schedule:
+    # 1st of every month at 00:00 UTC
+    - cron: '0 0 1 * *'
   workflow_dispatch:
 
-concurrency:
-  group: medicine-catalog-sync
-  cancel-in-progress: true
-
-permissions:
-  contents: read
-
 jobs:
-  detail-scrape:
-    name: Scrape 1mg ${{ matrix.kind }} shard ${{ matrix.shard }}
+  harvest:
+    name: Bulk Harvest Prices
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        kind: [drugs, otc]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        alphabets: ["a b c d e", "f g h i j", "k l m n o", "p q r s t", "u v w x y z"]
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - name: Install scraper dependencies
-        run: python -m pip install --disable-pip-version-check requests beautifulsoup4
-      - name: Scrape detail pages
-        run: |
-          mkdir -p output
-          python3 scripts/scrape_1mg_details.py \
-            "output/${{ matrix.kind }}-${{ matrix.shard }}.csv" \
-            --kind "${{ matrix.kind }}" \
-            --shard-index "${{ matrix.shard }}" \
-            --shard-count 8 \
-            --workers 4 \
-            --delay 0.5 \
-            --timeout 30 \
-            --retries 3 \
-            --retry-failed \
-            --retry-partial
-      - name: Upload detail shard
+          python-version: '3.10'
+      - name: Install Dependencies
+        run: pip install aiohttp
+      - name: Harvest Targets
+        run: python3 scripts/harvest_prices_bulk.py ${{ matrix.alphabets }}
+      - name: Upload Harvest
         uses: actions/upload-artifact@v4
         with:
-          name: 1mg-detail-${{ matrix.kind }}-${{ matrix.shard }}
-          path: output/${{ matrix.kind }}-${{ matrix.shard }}.csv
-          retention-days: 7
+          name: mrp_harvest_${{ strategy.job-index }}
+          path: mrp_harvest.json
+          retention-days: 1
 
-  build-catalog:
-    name: Validate and build SSOT catalog
-    needs: detail-scrape
+  merge-and-enrich:
+    name: Merge and Enrich Catalog
+    needs: harvest
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - name: Install scraper dependencies
-        run: python -m pip install --disable-pip-version-check requests beautifulsoup4
-      - name: Download detail shards
+          python-version: '3.10'
+      - name: Download Harvests
         uses: actions/download-artifact@v4
         with:
-          pattern: 1mg-detail-*
-          path: output/shards
-          merge-multiple: true
-      - name: Inspect and prepare shards
-        run: |
-          mkdir -p output/shards
-          # Flatten any nested directories in output/shards so all CSVs sit directly in output/shards/
-          find output/shards -mindepth 2 -type f -name "*.csv" -exec mv -f {} output/shards/ \;
-          echo "Downloaded shard files:"
-          ls -la output/shards/
-      - name: Calculate authoritative sitemap coverage
-        id: coverage
-        run: |
-          EXPECTED=$(python3 - <<'PY'
-          import requests
-          from scripts.scrape_1mg_details import sitemap_urls
-          session = requests.Session()
-          print(len(sitemap_urls(session, 'drugs', 30)) + len(sitemap_urls(session, 'otc', 30)))
-          PY
-          )
-          echo "expected=$EXPECTED" >> "$GITHUB_OUTPUT"
-          echo "1mg sitemap URLs expected: $EXPECTED"
-      - name: Fail-closed merge and validation
+          path: harvests
+      - name: Install Dependencies
+        run: pip install requests
+      - name: Merge JSON and Scrape New OTC
         run: |
           mkdir -p output
-          python3 scripts/build_1mg_catalog.py output/shards \
-            --output output/medicines_latest.csv \
-            --exceptions output/medicines_1mg_exceptions.csv \
-            --expected-count "${{ steps.coverage.outputs.expected }}"
-          python3 scripts/validate_1mg_catalog.py output/medicines_latest.csv
-      - name: Write catalog manifest
-        run: |
-          python3 - <<'PY'
-          import csv, hashlib, json, pathlib
-          root = pathlib.Path('output')
-          catalog = root / 'medicines_latest.csv'
-          exceptions = root / 'medicines_1mg_exceptions.csv'
-          def count(path):
-              with path.open(newline='', encoding='utf-8') as f:
-                  return max(0, sum(1 for _ in csv.DictReader(f)))
-          manifest = {
-              'source': 'https://www.1mg.com/sitemap.xml',
-              'source_policy': 'detail-page-only; no cross-product fallback or guessed values',
-              'catalog_file': catalog.name,
-              'exception_file': exceptions.name,
-              'published_rows': count(catalog),
-              'source_exceptions': count(exceptions),
-              'sha256': hashlib.sha256(catalog.read_bytes()).hexdigest(),
-          }
-          (root / 'medicines_1mg_manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
-          PY
-      - name: Upload audit artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: 1mg-catalog-audit
-          path: |
-            output/medicines_latest.csv
-            output/medicines_1mg_exceptions.csv
-            output/medicines_1mg_manifest.json
-          retention-days: 30
-      - name: Publish SSOT catalog repository
+          echo "Running OTC Scraper (New names)..."
+          python3 scripts/scrape_1mg_otc.py scripts/medicines_master.csv
+
+          echo "Merging JSON harvests..."
+          python3 -c "
+          import json, os, glob
+          results = []
+          for f in glob.glob('harvests/**/*.json', recursive=True):
+              try:
+                  results.extend(json.load(open(f)))
+              except Exception as e:
+                  print(f'Error reading {f}: {e}')
+          print(f'Total items harvested: {len(results)}')
+          with open('scripts/mrp_harvest_clean.json', 'w') as out:
+              json.dump(results, out)
+          "
+
+          echo "Running Enrichment Pipeline..."
+          python3 scripts/enrich_all_600k.py scripts/medicines_master.csv scripts/mrp_harvest_clean.json output/medicines_latest.csv
+
+      - name: Push to Catalog Repository
         env:
           API_TOKEN_GITHUB: ${{ secrets.CATALOG_PUSH_TOKEN }}
         run: |
-          git config --global user.name "CredaERP-1mg-Sync-Bot"
+          git config --global user.name "Arogya-Sync-Bot"
           git config --global user.email "bot@saitech-systems.com"
-          git clone "https://${API_TOKEN_GITHUB}@github.com/credaerp-admin/medicines-catalog.git" dest_repo
-          cp output/medicines_latest.csv dest_repo/medicines_latest.csv
-          cp output/medicines_1mg_exceptions.csv dest_repo/medicines_1mg_exceptions.csv
-          cp output/medicines_1mg_manifest.json dest_repo/medicines_1mg_manifest.json
+          git clone https://${API_TOKEN_GITHUB}@github.com/SAdhikari2/medicines-catalog.git dest_repo
+          mv output/medicines_latest.csv dest_repo/medicines_latest.csv
           cd dest_repo
-          git add medicines_latest.csv medicines_1mg_exceptions.csv medicines_1mg_manifest.json
+          git add medicines_latest.csv
           if git diff --staged --quiet; then
-            echo "No catalog changes."
+            echo "No changes in catalog."
           else
-            git commit -m "Automated 1mg detail catalog update: $(date -u +%F)"
+            git commit -m "Automated catalog update: $(date -u)"
             git push origin main
           fi
