@@ -1,11 +1,13 @@
 package com.saitech.pos.service;
 
-import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.dao.ExtendedReportDAO;
 import com.saitech.pos.model.LicenseFeature;
+import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.LicenseManager;
 import com.saitech.pos.util.TenantContext;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -15,9 +17,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -44,12 +48,20 @@ public final class BusinessChatService {
         String question = normalize(rawQuestion);
         if (question.isBlank()) return new ChatResponse("Please type a business question.", "empty", false);
         if (isGreeting(question)) {
-            return new ChatResponse("Hello. I can help with sales, profit, stock, medicine location, fast-moving/dead stock, reorder quantity, customers, suppliers, expiry, invoices, GST, collections, and POS workflow. Try: ‘yesterday profit’, ‘last 7 days sale’, ‘customer pending amount’, or ‘what medicine should I order?’.", "greeting", false);
+            return new ChatResponse("👋 Welcome to Creda Business Assistant!\nI can assist you across all key roles in your store:\n\n"
+                    + "• 👑 Owner: 'business overview', 'today profit', 'this month sales'\n"
+                    + "• 💳 Cashier: 'Paracetamol stock', 'substitute of Dolo 650', 'where is Januvia'\n"
+                    + "• 📦 Manager: 'low stock items', 'reorder list', 'fast moving medicines', 'near expiry'\n"
+                    + "• 📑 CA / Accounts: 'this month gst', 'customer pending amount', 'today day closure'\n\n"
+                    + "Type in English, Hinglish, or Banglish (e.g. 'ajker bikri koto', 'kal ka profit', 'vendor baki').", "greeting", false);
         }
 
         try (Connection connection = DatabaseUtil.getConnection()) {
             int tenantId = TenantContext.getCurrentTenantId();
             DateRange requestedPeriod = parsePeriod(question);
+            if (isSubstituteQuestion(question)) {
+                return substituteResponse(connection, tenantId, rawQuestion);
+            }
             if (requestedPeriod != null) {
                 if (containsAny(question, "profit", "margin", "munafa", "munapha", "labh", "gross profit", "net profit")) {
                     return profitResponse(connection, tenantId, requestedPeriod);
@@ -65,7 +77,7 @@ public final class BusinessChatService {
                 YearMonth month = YearMonth.now();
                 return amountResponse(connection, tenantId, month.atDay(1), month.atEndOfMonth(), "This month’s sales");
             }
-            if (containsAny(question, "today sale", "today sales", "today collection", "ajker sale", "ajker bikri", "aaj ka bikri", "aaj ki bikri", "aaj ki sales", "ajker total", "aaj total", "becha koto")) {
+            if (containsAny(question, "today sale", "today sales", "today's sale", "today's sales", "today collection", "ajker sale", "ajker bikri", "aaj ka bikri", "aaj ki bikri", "aaj ki sales", "ajker total", "aaj total", "becha koto")) {
                 return amountResponse(connection, tenantId, LocalDate.now(), LocalDate.now(), "Today’s sales");
             }
             if (containsAny(question, "purchase", "procurement", "kena", "kroy", "koto kinechi", "koto purchase", "purchase koto", "inward koto")) {
@@ -213,21 +225,55 @@ public final class BusinessChatService {
 
     private ChatResponse amountResponse(Connection c, int tenant, LocalDate start, LocalDate end,
                                         String label) throws SQLException {
-        // Match the dashboard definition: active invoices minus the return register.
-        // The dashboard includes the original invoice and subtracts the separate
-        // return register. Keep the two sides identical to avoid double counting.
         String sql = "SELECT "
-                + "COALESCE((SELECT SUM(net_amount) FROM sales_invoice "
-                + "WHERE tenant_id=? AND invoice_date::date BETWEEN ? AND ? "
-                + "AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID')),0) "
-                + "- COALESCE((SELECT SUM(net_amount) FROM sales_return "
-                + "WHERE tenant_id=? AND return_date::date BETWEEN ? AND ?),0)";
+                + "COALESCE(COUNT(CASE WHEN UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID') THEN 1 END),0), "
+                + "COALESCE(SUM(CASE WHEN UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID') THEN net_amount ELSE 0 END),0), "
+                + "COALESCE(SUM(CASE WHEN UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID') THEN discount_amount ELSE 0 END),0), "
+                + "COALESCE(SUM(CASE WHEN UPPER(COALESCE(payment_mode,''))='CASH' AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID') THEN net_amount ELSE 0 END),0), "
+                + "COALESCE(SUM(CASE WHEN UPPER(COALESCE(payment_mode,'')) IN ('UPI','CARD') AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID') THEN net_amount ELSE 0 END),0), "
+                + "COALESCE(SUM(CASE WHEN UPPER(COALESCE(payment_mode,''))='CREDIT' AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID') THEN balance_amount ELSE 0 END),0), "
+                + "COALESCE((SELECT COUNT(*) FROM sales_return WHERE tenant_id=? AND return_date::date BETWEEN ? AND ?),0), "
+                + "COALESCE((SELECT SUM(net_amount) FROM sales_return WHERE tenant_id=? AND return_date::date BETWEEN ? AND ?),0) "
+                + "FROM sales_invoice WHERE tenant_id=? AND invoice_date::date BETWEEN ? AND ?";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant); ps.setObject(2, start); ps.setObject(3, end);
             ps.setInt(4, tenant); ps.setObject(5, start); ps.setObject(6, end);
+            ps.setInt(7, tenant); ps.setObject(8, start); ps.setObject(9, end);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                return new ChatResponse(label + ": " + money(rs.getBigDecimal(1)), "sales", false);
+                int billCount = rs.getInt(1);
+                BigDecimal grossSales = rs.getBigDecimal(2);
+                BigDecimal totalDiscount = rs.getBigDecimal(3);
+                BigDecimal cashSales = rs.getBigDecimal(4);
+                BigDecimal digitalSales = rs.getBigDecimal(5);
+                BigDecimal creditGiven = rs.getBigDecimal(6);
+                int returnCount = rs.getInt(7);
+                BigDecimal returnAmount = rs.getBigDecimal(8);
+                BigDecimal netRevenue = grossSales.subtract(returnAmount);
+
+                BigDecimal avgTicket = (billCount > 0)
+                        ? grossSales.divide(BigDecimal.valueOf(billCount), 2, java.math.RoundingMode.HALF_UP)
+                        : BigDecimal.ZERO;
+
+                StringBuilder sb = new StringBuilder();
+                sb.append("📊 ").append(label).append(" Report:\n\n");
+                sb.append("• Net Realized Revenue : ").append(money(netRevenue)).append("\n");
+                sb.append("• Total Invoices Billed : ").append(billCount).append(" bills\n");
+                sb.append("• Average Ticket Size  : ").append(money(avgTicket)).append(" / bill\n");
+                if (totalDiscount.compareTo(BigDecimal.ZERO) > 0) {
+                    sb.append("• Customer Discounts   : ").append(money(totalDiscount)).append("\n");
+                }
+                sb.append("\n💳 Payment Channels:\n");
+                sb.append("  - Cash Received      : ").append(money(cashSales)).append("\n");
+                sb.append("  - UPI / Cards        : ").append(money(digitalSales)).append("\n");
+                if (creditGiven.compareTo(BigDecimal.ZERO) > 0) {
+                    sb.append("  - Customer Udhar/Due : ").append(money(creditGiven)).append("\n");
+                }
+                if (returnCount > 0) {
+                    sb.append("\n↩️ Sales Returns: ").append(returnCount).append(" returns (").append(money(returnAmount)).append(" deducted)\n");
+                }
+                sb.append("\n💡 Manager Insight: Ask 'payment mode' for channel percentages or 'profit' for margin.");
+                return new ChatResponse(sb.toString(), "sales", false);
             }
         }
     }
@@ -252,12 +298,17 @@ public final class BusinessChatService {
                 BigDecimal cost = rs.getBigDecimal(2);
                 BigDecimal profit = rs.getBigDecimal(3);
                 int incomplete = rs.getInt(4);
-                String answer = period.label() + " gross profit estimate: " + money(profit)
-                        + "\nTaxable sales: " + money(revenue)
-                        + "\nRecorded cost: " + money(cost);
-                if (incomplete > 0) answer += "\nNote: " + incomplete + " sold line(s) have no purchase rate, so profit may be understated. Open Profit & Loss for the detailed margin report.";
-                else answer += "\nMargin estimate: " + percentage(profit, revenue) + ".";
-                return new ChatResponse(answer, "profit", false);
+                StringBuilder sb = new StringBuilder();
+                sb.append("📈 ").append(period.label()).append(" Profitability Analysis:\n\n");
+                sb.append("• Estimated Gross Profit : ").append(money(profit)).append("\n");
+                sb.append("• Taxable Sales Revenue : ").append(money(revenue)).append("\n");
+                sb.append("• Cost of Goods Sold     : ").append(money(cost)).append("\n");
+                sb.append("• Gross Margin %        : ").append(percentage(profit, revenue)).append("\n");
+                if (incomplete > 0) {
+                    sb.append("\n⚠️ Warning: ").append(incomplete).append(" sold line(s) have missing purchase rates in item master, so actual profit may be higher.\n");
+                }
+                sb.append("\n💡 Owner Action: Check CA Dashboard / Reports → Profit & Loss for complete EBITDA, net profit, and expense deductions.");
+                return new ChatResponse(sb.toString(), "profit", false);
             }
         }
     }
@@ -272,27 +323,192 @@ public final class BusinessChatService {
         return new ChatResponse(rows.isEmpty() ? "No items are currently at or below their reorder level." : "Low-stock items:\n" + String.join("\n", rows), "low_stock", false);
     }
 
+    static int extractExpiryDays(String raw) {
+        if (raw == null) return 90;
+        Matcher daysMatcher = Pattern.compile("(?i)\\b(\\d{1,3})\\s*(?:days?|din|diner)\\b").matcher(raw);
+        if (daysMatcher.find()) {
+            try {
+                int parsed = Integer.parseInt(daysMatcher.group(1));
+                if (parsed > 0 && parsed <= 730) return parsed;
+            } catch (NumberFormatException ignored) {}
+        }
+        Matcher monthsMatcher = Pattern.compile("(?i)\\b(\\d{1,2})\\s*(?:months?|mas|mash|masher)\\b").matcher(raw);
+        if (monthsMatcher.find()) {
+            try {
+                int parsed = Integer.parseInt(monthsMatcher.group(1));
+                if (parsed > 0 && parsed <= 24) return parsed * 30;
+            } catch (NumberFormatException ignored) {}
+        }
+        return 90;
+    }
+
+    static String extractExpiryProductTerm(String raw) {
+        if (raw == null) return "";
+        return raw.toLowerCase(Locale.ROOT)
+                .replaceAll("(?i)\\b(?:near\\s+expiry|near\\s+expire|near\\s+expired|near\\s+expiring|near|expiry|expire|expired|expiring|expires|meyad\\s+sesh|meyad\\s+shesh|meyad|miyad|sesh|shesh)\\b", " ")
+                .replaceAll("(?i)\\b(?:\\d{1,3})\\s*(?:days?|din|diner|months?|mas|mash|masher)\\b", " ")
+                .replaceAll("(?i)\\b(?:next|in|within|before|after)\\s*\\d{1,3}\\b", " ")
+                .replaceAll("(?i)\\b(?:90|60|30|180|365)\\b", " ")
+                .replaceAll("(?i)\\b(?:in|next|within|before|after|for|of|the|is|are|days?|din|diner|months?|mas|mash|masher)\\b", " ")
+                .replaceAll("(?i)\\b(?:when|will|does|do|item|items|medicine|medicines|product|products|batch|batches|stock|stok|available|list|watch|report|all|check|show|show\\s+me|find|view|koto|ache|ase|hai|kya|hobe|kon|which|any|please|batao|bataiye|bolo|bolen|dada|bhai|details|info|information)\\b", " ")
+                .replaceAll("[^\\p{L}\\p{N}\\s+./_%'-]", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+
     private ChatResponse expiryResponse(Connection c, int tenant, String raw) throws SQLException {
-        String term = extractProductTerm(raw);
-        boolean hasTerm = term != null && !term.isBlank() && !containsAny(term.toLowerCase(), "item", "items", "medicine", "medicines", "product", "products");
-        String sql = "SELECT i.name, b.batch_no, b.expiry_date, b.quantity FROM item_batch b JOIN item i ON i.id=b.item_id AND i.tenant_id=b.tenant_id WHERE b.tenant_id=? AND i.is_active=true AND b.expiry_date <= CURRENT_DATE + INTERVAL '90 days' AND b.quantity > 0 "
+        int days = extractExpiryDays(raw);
+        String term = extractExpiryProductTerm(raw);
+        boolean hasTerm = !term.isBlank();
+        LocalDate today = LocalDate.now();
+        LocalDate cutoff = today.plusDays(days);
+
+        String sql = "SELECT i.name, b.batch_no, b.expiry_date, b.quantity, "
+                + "COALESCE(NULLIF(b.purchase_rate, 0), NULLIF(i.purchase_rate, 0), b.mrp, i.mrp, 0) AS purchase_rate, "
+                + "COALESCE(NULLIF(b.mrp, 0), NULLIF(i.mrp, 0), 0) AS mrp, "
+                + "COALESCE(r.name, '') AS rack_name, "
+                + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + " AS pack_size "
+                + "FROM item_batch b "
+                + "JOIN item i ON i.id = b.item_id AND i.tenant_id = b.tenant_id "
+                + "LEFT JOIN rack r ON r.id = i.rack_id AND r.tenant_id = i.tenant_id "
+                + "WHERE b.tenant_id = ? AND i.is_active = true "
+                + "AND b.expiry_date <= ? AND b.quantity > 0 "
                 + (hasTerm ? "AND (i.name ILIKE ? OR i.generic_name ILIKE ?) " : "")
-                + "ORDER BY b.expiry_date LIMIT 12";
+                + "ORDER BY b.expiry_date ASC, i.name ASC LIMIT 20";
+
         List<String> rows = new ArrayList<>();
+        BigDecimal totalCostAtRisk = BigDecimal.ZERO;
+        BigDecimal totalMrpAtRisk = BigDecimal.ZERO;
+        int totalBatches = 0;
+        int totalUnits = 0;
+        int alreadyExpiredCount = 0;
+
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant);
+            ps.setDate(2, java.sql.Date.valueOf(cutoff));
             if (hasTerm) {
-                ps.setString(2, "%" + term + "%");
                 ps.setString(3, "%" + term + "%");
+                ps.setString(4, "%" + term + "%");
             }
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — batch " + safe(rs.getString(2)) + ", Exp: " + safe(rs.getDate(3)) + ", qty " + rs.getInt(4));
+                while (rs.next()) {
+                    totalBatches++;
+                    String itemName = safe(rs.getString(1));
+                    String batchNo = safe(rs.getString(2));
+                    java.sql.Date expDateSql = rs.getDate(3);
+                    LocalDate expDate = expDateSql != null ? expDateSql.toLocalDate() : null;
+                    int qty = rs.getInt(4);
+                    totalUnits += qty;
+                    BigDecimal purchaseRate = rs.getBigDecimal(5);
+                    BigDecimal mrp = rs.getBigDecimal(6);
+                    String rack = rs.getString(7);
+                    BigDecimal packSize = rs.getBigDecimal(8);
+                    if (packSize == null || packSize.compareTo(BigDecimal.ZERO) <= 0) {
+                        packSize = BigDecimal.ONE;
+                    }
+
+                    BigDecimal effectivePacks = new BigDecimal(qty).divide(packSize, 4, RoundingMode.HALF_UP);
+                    BigDecimal costRisk = (purchaseRate != null ? purchaseRate : BigDecimal.ZERO)
+                            .multiply(effectivePacks).setScale(2, RoundingMode.HALF_UP);
+                    BigDecimal mrpRisk = (mrp != null ? mrp : BigDecimal.ZERO)
+                            .multiply(effectivePacks).setScale(2, RoundingMode.HALF_UP);
+
+                    totalCostAtRisk = totalCostAtRisk.add(costRisk);
+                    totalMrpAtRisk = totalMrpAtRisk.add(mrpRisk);
+
+                    long daysUntil = expDate != null ? ChronoUnit.DAYS.between(today, expDate) : 0;
+                    String statusText;
+                    if (daysUntil < 0) {
+                        alreadyExpiredCount++;
+                        statusText = "🚨 EXPIRED (" + Math.abs(daysUntil) + " days ago, " + safe(expDate) + ") — DO NOT SELL";
+                    } else if (daysUntil == 0) {
+                        statusText = "⚠️ Expires TODAY (" + safe(expDate) + ")";
+                    } else {
+                        statusText = "⚠️ Expires in " + daysUntil + " days (" + safe(expDate) + ")";
+                    }
+
+                    StringBuilder row = new StringBuilder();
+                    row.append("• ").append(itemName).append("\n");
+                    row.append("  ↳ Batch: ").append(batchNo).append(" | Stock: ").append(qty).append(" units");
+                    if (packSize.compareTo(BigDecimal.ONE) > 0) {
+                        row.append(" (").append(effectivePacks.stripTrailingZeros().toPlainString()).append(" pack of ").append(packSize.intValue()).append(")");
+                    }
+                    if (mrp != null && mrp.compareTo(BigDecimal.ZERO) > 0) {
+                        row.append(" | MRP: ").append(money(mrp));
+                        if (packSize.compareTo(BigDecimal.ONE) > 0) {
+                            BigDecimal unitMrp = mrp.divide(packSize, 2, RoundingMode.HALF_UP);
+                            row.append(" (").append(money(unitMrp)).append("/unit)");
+                        }
+                    }
+                    if (rack != null && !rack.isBlank()) {
+                        row.append(" | Rack: ").append(rack);
+                    }
+                    row.append("\n  ↳ Value at Risk: ").append(money(costRisk)).append(" cost");
+                    if (mrpRisk.compareTo(costRisk) > 0) {
+                        row.append(" / ").append(money(mrpRisk)).append(" MRP");
+                    }
+                    row.append("\n  ↳ Status: ").append(statusText);
+                    rows.add(row.toString());
+                }
             }
         }
+
         if (hasTerm) {
-            return new ChatResponse(rows.isEmpty() ? "No near-expiry batches found for ‘" + term + "’." : "Expiry watch for ‘" + term + "’:\n" + String.join("\n", rows), "expiry", false);
+            if (rows.isEmpty()) {
+                String safeSql = "SELECT i.name, b.batch_no, b.expiry_date, b.quantity, "
+                        + "COALESCE(NULLIF(b.mrp, 0), NULLIF(i.mrp, 0), 0) AS mrp, "
+                        + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + " AS pack_size "
+                        + "FROM item_batch b "
+                        + "JOIN item i ON i.id = b.item_id AND i.tenant_id = b.tenant_id "
+                        + "WHERE b.tenant_id = ? AND i.is_active = true AND b.quantity > 0 "
+                        + "AND (i.name ILIKE ? OR i.generic_name ILIKE ?) "
+                        + "ORDER BY b.expiry_date ASC LIMIT 5";
+                List<String> safeRows = new ArrayList<>();
+                try (PreparedStatement safePs = c.prepareStatement(safeSql)) {
+                    safePs.setInt(1, tenant);
+                    safePs.setString(2, "%" + term + "%");
+                    safePs.setString(3, "%" + term + "%");
+                    try (ResultSet rs = safePs.executeQuery()) {
+                        while (rs.next()) {
+                            LocalDate exp = rs.getDate(3) != null ? rs.getDate(3).toLocalDate() : null;
+                            long safeDays = exp != null ? ChronoUnit.DAYS.between(today, exp) : 0;
+                            safeRows.add("• " + safe(rs.getString(1)) + " — Batch " + safe(rs.getString(2)) + ", Exp: " + safe(exp) + " (" + safeDays + " days remaining, qty: " + rs.getInt(4) + ")");
+                        }
+                    }
+                }
+                if (!safeRows.isEmpty()) {
+                    return new ChatResponse("✅ No near-expiry batches found for ‘" + term + "’ within the next " + days + " days.\n\nAll batches in stock have safe expiry:\n" + String.join("\n", safeRows), "expiry", false);
+                }
+                return new ChatResponse("No active in-stock batches were found matching ‘" + term + "’.", "expiry", false);
+            }
+
+            StringBuilder sb = new StringBuilder();
+            sb.append("⚠️ Expiry Watch for ‘").append(term).append("’ (Next ").append(days).append(" Days):\n");
+            sb.append("Found ").append(totalBatches).append(" batch(es), ").append(totalUnits).append(" unit(s) at risk (Cost Risk: ").append(money(totalCostAtRisk)).append(" | MRP: ").append(money(totalMrpAtRisk)).append("):\n\n");
+            sb.append(String.join("\n\n", rows));
+            sb.append("\n\n💡 Cashier / Manager Action: Follow FEFO (First-Expiry-First-Out) when dispensing ‘").append(term).append("’.");
+            return new ChatResponse(sb.toString(), "expiry", false);
         }
-        return new ChatResponse(rows.isEmpty() ? "No positive-stock batches expire within the next 90 days." : "Expiry watch (next 90 days):\n" + String.join("\n", rows), "expiry", false);
+
+        if (rows.isEmpty()) {
+            return new ChatResponse("✅ Great news! No positive-stock batches expire within the next " + days + " days.\nYour store inventory is safely within expiry limits.", "expiry", false);
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("⚠️ Near-Expiry Watch (Next ").append(days).append(" Days):\n");
+        sb.append("Found ").append(totalBatches).append(" batch(es) (").append(totalUnits).append(" total units) at risk across store.\n");
+        sb.append("• Value at Risk (Cost Valuation): ").append(money(totalCostAtRisk)).append(" (Matches Dashboard)\n");
+        if (totalMrpAtRisk.compareTo(totalCostAtRisk) > 0) {
+            sb.append("• Potential Retail MRP Loss    : ").append(money(totalMrpAtRisk)).append("\n");
+        }
+        if (alreadyExpiredCount > 0) {
+            sb.append("• 🚨 Already Expired in Stock   : ").append(alreadyExpiredCount).append(" batch(es) — quarantine immediately!\n");
+        }
+        sb.append("\n").append(String.join("\n\n", rows));
+        sb.append("\n\n💡 Owner & Manager Actions:\n");
+        sb.append("1. FEFO Dispensing: Ensure counter staff sell earliest-expiry batches first.\n");
+        sb.append("2. Vendor Return / Credit Note: For items within 30 days of expiry, initiate supplier returns immediately.");
+        return new ChatResponse(sb.toString(), "expiry", false);
     }
 
     private ChatResponse locationResponse(Connection c, int tenant, String raw) throws SQLException {
@@ -486,7 +702,11 @@ public final class BusinessChatService {
         }
 
         if (!rows.isEmpty()) {
-            return new ChatResponse(String.join("\n", rows), "product", false);
+            StringBuilder sb = new StringBuilder();
+            sb.append("💊 Product & Stock Lookup:\n\n");
+            sb.append(String.join("\n", rows));
+            sb.append("\n\n💡 Cashier / Dispensing Tip: Press F1 to open POS Terminal and scan or bill this item. Ask 'substitute of <name>' for alternative salts.");
+            return new ChatResponse(sb.toString(), "product", false);
         }
 
         // Fallback: Check medicine_master if not found in active store inventory
@@ -579,10 +799,10 @@ public final class BusinessChatService {
 
         String sql = "SELECT COUNT(*) FILTER (WHERE is_active=true), "
                 + "COALESCE(SUM(CASE WHEN is_active=true THEN current_stock ELSE 0 END),0), "
-                + "COALESCE(SUM(CASE WHEN is_active=true THEN current_stock * COALESCE(purchase_rate,0) ELSE 0 END),0), "
-                + "COALESCE(SUM(CASE WHEN is_active=true THEN current_stock * COALESCE(mrp,0) ELSE 0 END),0), "
+                + "COALESCE(SUM(CASE WHEN is_active=true THEN (current_stock::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(purchase_rate,0) ELSE 0 END),0), "
+                + "COALESCE(SUM(CASE WHEN is_active=true THEN (current_stock::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(mrp,0) ELSE 0 END),0), "
                 + "COUNT(*) FILTER (WHERE is_active=true AND COALESCE(current_stock,0) <= COALESCE(reorder_level,0)) "
-                + "FROM item WHERE tenant_id=?";
+                + "FROM item i WHERE tenant_id=?";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant);
             try (ResultSet rs = ps.executeQuery()) {
@@ -595,6 +815,106 @@ public final class BusinessChatService {
                         + "\nFor batch-wise expiry and stock movement, open Inventory Reports.", "inventory_summary", false);
             }
         }
+    }
+
+    boolean isSubstituteQuestion(String question) {
+        String q = normalize(question);
+        return containsAny(q, "substitute", "substitutes", "alternative", "alternatives", "vikalp",
+                "badli", "same composition", "same salt", "similar medicine", "similar salt",
+                "paracetamol substitute", "dolo substitute", "generic substitute");
+    }
+
+    private ChatResponse substituteResponse(Connection c, int tenant, String raw) throws SQLException {
+        String term = extractEntityTerm(raw, "substitute|substitutes|alternative|alternatives|vikalp|badli|same|composition|salt|similar|medicine|medicines|for|of|is|there|any|ache|koto|available|options");
+        if (term.isBlank()) {
+            return new ChatResponse("🔍 Generic Substitutes Finder:\nPlease provide a medicine or salt name (e.g., 'substitute of Paracetamol' or 'Dolo 650 substitute').", "substitute_help", false);
+        }
+
+        // 1. First find the generic_name / salt for the requested term
+        String salt = "";
+        String origName = "";
+        String findSaltSql = "SELECT name, generic_name FROM item WHERE tenant_id=? AND is_active=true AND (name ILIKE ? OR generic_name ILIKE ?) "
+                + "ORDER BY CASE WHEN LOWER(name) = LOWER(?) THEN 0 WHEN LOWER(name) LIKE LOWER(?) THEN 1 ELSE 2 END LIMIT 1";
+        try (PreparedStatement ps = c.prepareStatement(findSaltSql)) {
+            ps.setInt(1, tenant);
+            ps.setString(2, "%" + term + "%");
+            ps.setString(3, "%" + term + "%");
+            ps.setString(4, term);
+            ps.setString(5, term + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    origName = safe(rs.getString(1));
+                    salt = rs.getString(2);
+                }
+            }
+        }
+
+        // If not found in active item, search medicine_master
+        if (salt == null || salt.isBlank() || salt.equalsIgnoreCase("not recorded")) {
+            String masterSaltSql = "SELECT brand_name, generic_name FROM medicine_master WHERE brand_name ILIKE ? OR generic_name ILIKE ? LIMIT 1";
+            try (PreparedStatement ps = c.prepareStatement(masterSaltSql)) {
+                ps.setString(1, "%" + term + "%");
+                ps.setString(2, "%" + term + "%");
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        origName = safe(rs.getString(1));
+                        salt = rs.getString(2);
+                    }
+                }
+            } catch (SQLException ignored) {}
+        }
+
+        if (salt == null || salt.isBlank() || salt.equalsIgnoreCase("not recorded")) {
+            salt = term; // Use searched term as salt directly
+        }
+
+        // 2. Query active items matching this generic composition / salt
+        String subSql = "SELECT i.name, i.generic_name, i.current_stock, i.mrp, COALESCE(r.name,'Not assigned') "
+                + "FROM item i LEFT JOIN rack r ON r.id=i.rack_id AND r.tenant_id=i.tenant_id "
+                + "WHERE i.tenant_id=? AND i.is_active=true AND (i.generic_name ILIKE ? OR i.name ILIKE ?) "
+                + "ORDER BY i.current_stock DESC, i.name LIMIT 8";
+        List<String> inStock = new ArrayList<>();
+        List<String> outOfStock = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(subSql)) {
+            ps.setInt(1, tenant);
+            ps.setString(2, "%" + salt + "%");
+            ps.setString(3, "%" + salt + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String name = safe(rs.getString(1));
+                    int stock = rs.getInt(3);
+                    BigDecimal mrp = rs.getBigDecimal(4);
+                    String rack = rs.getString(5);
+                    String line = "• " + name + " — Stock: " + stock + ", MRP: " + money(mrp)
+                            + (rack.equalsIgnoreCase("Not assigned") ? "" : " (Rack " + rack + ")");
+                    if (stock > 0) {
+                        inStock.add(line);
+                    } else {
+                        outOfStock.add(line);
+                    }
+                }
+            }
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("💊 Generic Substitutes for '").append(origName.isBlank() ? term : origName).append("':\n");
+        if (!salt.isBlank() && !salt.equalsIgnoreCase(term)) {
+            sb.append("Composition / Salt: ").append(salt).append("\n\n");
+        }
+        if (!inStock.isEmpty()) {
+            sb.append("✅ Available in Stock (Ready to Dispense):\n");
+            sb.append(String.join("\n", inStock));
+        } else {
+            sb.append("⚠️ No active in-stock substitutes currently available with this composition.");
+        }
+
+        if (!outOfStock.isEmpty()) {
+            sb.append("\n\n📦 In Inventory (Currently 0 Stock):\n");
+            sb.append(String.join("\n", outOfStock));
+        }
+
+        sb.append("\n\n💡 Cashier Tip: Check prescription & strength before dispensing generic alternatives.");
+        return new ChatResponse(sb.toString(), "substitutes", false);
     }
 
     boolean isInventorySummaryQuestion(String question) {
@@ -695,8 +1015,8 @@ public final class BusinessChatService {
         String best = "";
         for (String fragment : raw.split("[/,;|]")) {
             String candidate = fragment
-                    .replaceAll("(?i)\\b(?:stock|stok|inventory|available|availability|ache|ase|ki ache|kya hai|hai|te|mein|main|me|koto|kitne|kitna|medicine|medicines|item|items|product|products|rate|mrp|price|cost|dam|daam|kimat|keemat|bhao|bhav|rupees|rupaye|rupiya|rs|taka|paisa|quantity|please|show|show me|find|search|searching|assistant|chat|query|is|there|in|the|are|do|does|we|have|has|how|many|number|of|summary|report|info|information|valuation|value|worth|total|count|list|which|kon|kon kon|all|how much|where|location|rack|shelf|position|kothay|kothai|kaha|kahan|fast|moving|selling|order|reorder|suggestion|should|what|forecast|predict|demand|days|cover|risk|stockout|stock out|check|batao|bataiye|bolo|bolen|bhai|dada|details|discount|batch|batches)\\b", " ")
-                    .replaceAll("[?؟.,!:]", " ")
+                    .replaceAll("(?i)\\b(?:stock|stok|inventory|available|availability|ache|ase|ki ache|kya hai|hai|te|mein|main|me|koto|kitne|kitna|medicine|medicines|item|items|product|products|rate|mrp|price|cost|dam|daam|kimat|keemat|bhao|bhav|rupees|rupaye|rupiya|rs|taka|paisa|quantity|please|show|show me|find|search|searching|assistant|chat|query|is|there|in|the|are|do|does|we|have|has|how|many|number|of|summary|report|info|information|valuation|value|worth|total|count|list|which|kon|kon kon|all|how much|where|location|rack|shelf|position|kothay|kothai|kaha|kahan|fast|moving|selling|order|reorder|suggestion|should|what|forecast|predict|demand|days|cover|risk|stockout|stock out|check|batao|bataiye|bolo|bolen|bhai|dada|details|discount|batch|batches|near|expiry|expire|expired|expiring|expires|meyad|miyad|sesh|shesh|substitute|substitutes|alternative|alternatives|overview|closure|next|within|before|after|din|diner|months?|mas|mash|masher|90|60|30|180|365)\\b", " ")
+                    .replaceAll("[^\\p{L}\\p{N}\\s+./_%'-]", " ")
                     .replaceAll("\\s+", " ").trim();
             if (candidate.length() > best.length()) best = candidate;
         }
@@ -806,10 +1126,10 @@ public final class BusinessChatService {
         BigDecimal monthSales = salesAmount(c, tenant, month.atDay(1), month.atEndOfMonth());
         String inventorySql = "SELECT COUNT(*) FILTER (WHERE is_active=true), "
                 + "COALESCE(SUM(CASE WHEN is_active=true THEN current_stock ELSE 0 END),0), "
-                + "COALESCE(SUM(CASE WHEN is_active=true THEN current_stock * COALESCE(purchase_rate,0) ELSE 0 END),0), "
+                + "COALESCE(SUM(CASE WHEN is_active=true THEN (current_stock::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(purchase_rate,0) ELSE 0 END),0), "
                 + "COUNT(*) FILTER (WHERE is_active=true AND COALESCE(current_stock,0)<=COALESCE(reorder_level,0)), "
                 + "(SELECT COUNT(*) FROM item_batch b JOIN item bi ON bi.id=b.item_id AND bi.tenant_id=b.tenant_id WHERE b.tenant_id=? AND bi.is_active=true AND b.quantity>0 AND b.expiry_date<=CURRENT_DATE+INTERVAL '90 days') "
-                + "FROM item WHERE tenant_id=?";
+                + "FROM item i WHERE tenant_id=?";
         try (PreparedStatement ps = c.prepareStatement(inventorySql)) {
             ps.setInt(1, tenant); ps.setInt(2, tenant);
             try (ResultSet rs = ps.executeQuery()) {
@@ -824,19 +1144,26 @@ public final class BusinessChatService {
                     countPs.setInt(1, tenant); countPs.setInt(2, tenant);
                     try (ResultSet countRs = countPs.executeQuery()) { if (countRs.next()) { held = countRs.getInt(1); advance = countRs.getInt(2); } }
                 }
-                return new ChatResponse("Business owner overview:\n"
-                        + "Today’s sales: " + money(todaySales)
-                        + "\nThis month’s sales: " + money(monthSales)
-                        + "\nActive inventory items: " + rs.getInt(1)
-                        + "\nTotal stock units: " + rs.getInt(2)
-                        + "\nApproximate stock cost value: " + money(rs.getBigDecimal(3))
-                        + "\nLow-stock items: " + rs.getInt(4)
-                        + "\nBatches expiring within 90 days: " + rs.getInt(5)
-                        + "\nCustomer receivables: " + money(customerPending)
-                        + "\nSupplier payables: " + money(supplierPending)
-                        + "\nHeld sales: " + held
-                        + "\nOpen advance orders: " + advance
-                        + "\nAsk next about profit, collections, dead stock, expiry, reorder, customer dues, supplier dues, or day closing.", "business_overview", false);
+                StringBuilder sb = new StringBuilder();
+                sb.append("👑 Store Owner 360° Executive Health Snapshot:\n\n");
+                sb.append("💰 Revenue & Sales Intake:\n");
+                sb.append("  • Today's Net Sales      : ").append(money(todaySales)).append("\n");
+                sb.append("  • This Month's Net Sales : ").append(money(monthSales)).append("\n\n");
+                sb.append("📦 Inventory Capital & Valuation:\n");
+                sb.append("  • Active Item Catalog    : ").append(rs.getInt(1)).append(" items\n");
+                sb.append("  • Total Physical Units   : ").append(rs.getInt(2)).append(" units\n");
+                sb.append("  • Total Capital Invested : ").append(money(rs.getBigDecimal(3))).append(" (at purchase cost)\n\n");
+                sb.append("⚠️ Operational & Supply Risks:\n");
+                sb.append("  • Items at/below Reorder : ").append(rs.getInt(4)).append(" items (risk of stockout)\n");
+                sb.append("  • Batches Expiring in 90d: ").append(rs.getInt(5)).append(" batches (action required)\n\n");
+                sb.append("⚖️ Credit & Working Capital Exposure:\n");
+                sb.append("  • Customer Receivables   : ").append(money(customerPending)).append(" (money owed to store)\n");
+                sb.append("  • Supplier Payables      : ").append(money(supplierPending)).append(" (money store owes)\n\n");
+                sb.append("📋 Store Counter Pipeline:\n");
+                sb.append("  • Parked / Held Bills    : ").append(held).append(" carts\n");
+                sb.append("  • Open Customer Bookings : ").append(advance).append(" orders\n\n");
+                sb.append("💡 Owner Recommendation: Check 'this month profit' for margins, or ask 'customer pending' to follow up with top debtors.");
+                return new ChatResponse(sb.toString(), "business_overview", false);
             }
         }
     }
@@ -1029,53 +1356,101 @@ public final class BusinessChatService {
         String sql = "SELECT "
                 + "(SELECT COALESCE(SUM(taxable_amount),0) FROM sales_invoice WHERE tenant_id=? AND invoice_date::date BETWEEN ? AND ? AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID')), "
                 + "(SELECT COALESCE(SUM(tax_amount),0) FROM sales_invoice WHERE tenant_id=? AND invoice_date::date BETWEEN ? AND ? AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID')), "
+                + "(SELECT COALESCE(SUM(cgst_amount),0) FROM sales_invoice WHERE tenant_id=? AND invoice_date::date BETWEEN ? AND ? AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID')), "
+                + "(SELECT COALESCE(SUM(sgst_amount),0) FROM sales_invoice WHERE tenant_id=? AND invoice_date::date BETWEEN ? AND ? AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID')), "
+                + "(SELECT COALESCE(SUM(igst_amount),0) FROM sales_invoice WHERE tenant_id=? AND invoice_date::date BETWEEN ? AND ? AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID')), "
                 + "(SELECT COALESCE(SUM(net_amount),0) FROM purchase_invoice WHERE tenant_id=? AND invoice_date BETWEEN ? AND ?), "
                 + "(SELECT COALESCE(SUM(tax_amount),0) FROM purchase_invoice WHERE tenant_id=? AND invoice_date BETWEEN ? AND ?)";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             int index = 1;
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < 7; i++) {
                 ps.setInt(index++, tenant);
                 ps.setObject(index++, period.start());
                 ps.setObject(index++, period.end());
             }
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                return new ChatResponse(period.label() + " GST snapshot:\n"
-                        + "Sales taxable value: " + money(rs.getBigDecimal(1))
-                        + "\nOutput GST recorded: " + money(rs.getBigDecimal(2))
-                        + "\nPurchase value: " + money(rs.getBigDecimal(3))
-                        + "\nInput GST recorded: " + money(rs.getBigDecimal(4))
-                        + "\nThis is an operational summary; use GST Filing for ITC eligibility, reversals, amendments, and filing validation.", "tax_summary", false);
+                BigDecimal salesTaxable = rs.getBigDecimal(1);
+                BigDecimal outputGst = rs.getBigDecimal(2);
+                BigDecimal cgst = rs.getBigDecimal(3);
+                BigDecimal sgst = rs.getBigDecimal(4);
+                BigDecimal igst = rs.getBigDecimal(5);
+                BigDecimal purchaseTotal = rs.getBigDecimal(6);
+                BigDecimal inputItc = rs.getBigDecimal(7);
+                BigDecimal netPayable = outputGst.subtract(inputItc);
+
+                StringBuilder sb = new StringBuilder();
+                sb.append("📑 ").append(period.label()).append(" GST / Tax Snapshot (CA & Compliance):\n\n");
+                sb.append("• Sales Taxable Base   : ").append(money(salesTaxable)).append("\n");
+                sb.append("• Total Output GST Due : ").append(money(outputGst)).append("\n");
+                sb.append("  - CGST Component     : ").append(money(cgst)).append("\n");
+                sb.append("  - SGST Component     : ").append(money(sgst)).append("\n");
+                if (igst.compareTo(BigDecimal.ZERO) > 0) {
+                    sb.append("  - IGST (Interstate)  : ").append(money(igst)).append("\n");
+                }
+                sb.append("\n• Inward Purchases     : ").append(money(purchaseTotal)).append("\n");
+                sb.append("• Available Input ITC  : ").append(money(inputItc)).append("\n");
+                sb.append("• Net Estimated Tax Due: ").append(netPayable.compareTo(BigDecimal.ZERO) > 0 ? money(netPayable) : "₹0.00 (Surplus ITC: " + money(netPayable.abs()) + ")").append("\n");
+                sb.append("\n💡 CA Action: Open GST Filing → GSTR-1 / GSTR-3B for HSN summary, B2B e-invoices, and 2B reconciliation.");
+                return new ChatResponse(sb.toString(), "tax_summary", false);
             }
         }
     }
 
     private ChatResponse balanceResponse(Connection c, int tenant, boolean customer) throws SQLException {
-        String label = customer ? "customer" : "supplier";
+        String label = customer ? "Customer Receivables" : "Supplier Payables";
         String sql;
         if (customer) {
-            sql = "WITH balances AS (SELECT c.id, CASE WHEN COUNT(cl.id)>0 "
+            sql = "WITH balances AS (SELECT c.id, c.name, c.phone, CASE WHEN COUNT(cl.id)>0 "
                     + "THEN GREATEST(COALESCE(SUM(cl.debit_amount-cl.credit_amount),0),0) "
                     + "ELSE GREATEST(COALESCE(c.current_balance,0),0) END AS pending, "
                     + "CASE WHEN COUNT(cl.id)>0 THEN GREATEST(COALESCE(-SUM(cl.debit_amount-cl.credit_amount),0),0) ELSE 0 END AS advance "
                     + "FROM customer c LEFT JOIN customer_ledger cl ON cl.customer_id=c.id AND cl.tenant_id=c.tenant_id "
-                    + "WHERE c.tenant_id=? AND c.is_active=true GROUP BY c.id,c.current_balance) "
+                    + "WHERE c.tenant_id=? AND c.is_active=true GROUP BY c.id,c.name,c.phone,c.current_balance) "
                     + "SELECT COALESCE(SUM(pending),0), COUNT(*) FILTER (WHERE pending>0), COALESCE(SUM(advance),0) FROM balances";
         } else {
-            sql = "WITH balances AS (SELECT v.id, CASE WHEN COUNT(vl.id)>0 "
+            sql = "WITH balances AS (SELECT v.id, v.name, v.phone, CASE WHEN COUNT(vl.id)>0 "
                     + "THEN GREATEST(COALESCE(SUM(vl.credit_amount-vl.debit_amount),0),0) "
                     + "ELSE GREATEST(COALESCE(v.outstanding_balance,0),0) END AS pending "
                     + "FROM vendor v LEFT JOIN vendor_ledger vl ON vl.vendor_id=v.id AND vl.tenant_id=v.tenant_id "
-                    + "WHERE v.tenant_id=? AND v.is_active=true GROUP BY v.id,v.outstanding_balance) "
+                    + "WHERE v.tenant_id=? AND v.is_active=true GROUP BY v.id,v.name,v.phone,v.outstanding_balance) "
                     + "SELECT COALESCE(SUM(pending),0), COUNT(*) FILTER (WHERE pending>0), 0 FROM balances";
         }
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                String response = "Pending " + label + " amount: " + money(rs.getBigDecimal(1)) + " across " + rs.getInt(2) + " active " + label + " accounts.";
-                if (customer && rs.getBigDecimal(3).compareTo(BigDecimal.ZERO) > 0) response += " Customer advances/credit balance: " + money(rs.getBigDecimal(3)) + ".";
-                return new ChatResponse(response, customer ? "customer_balance" : "vendor_balance", false);
+                BigDecimal totalDue = rs.getBigDecimal(1);
+                int count = rs.getInt(2);
+                BigDecimal advance = rs.getBigDecimal(3);
+
+                StringBuilder sb = new StringBuilder();
+                sb.append("👥 ").append(label).append(" (Credit Overview):\n\n");
+                sb.append("• Total Outstanding Due : ").append(money(totalDue)).append("\n");
+                sb.append("• Active Accounts with Due: ").append(count).append(" accounts\n");
+                if (customer && advance.compareTo(BigDecimal.ZERO) > 0) {
+                    sb.append("• Customer Advance Balance: ").append(money(advance)).append("\n");
+                }
+
+                // Add top 5 accounts by pending amount for immediate action
+                String topSql = customer
+                        ? "SELECT c.name, c.phone, CASE WHEN COUNT(cl.id)>0 THEN GREATEST(COALESCE(SUM(cl.debit_amount-cl.credit_amount),0),0) ELSE GREATEST(COALESCE(c.current_balance,0),0) END AS pending FROM customer c LEFT JOIN customer_ledger cl ON cl.customer_id=c.id AND cl.tenant_id=c.tenant_id WHERE c.tenant_id=? AND c.is_active=true GROUP BY c.id,c.name,c.phone,c.current_balance HAVING (CASE WHEN COUNT(cl.id)>0 THEN GREATEST(COALESCE(SUM(cl.debit_amount-cl.credit_amount),0),0) ELSE GREATEST(COALESCE(c.current_balance,0),0) END) > 0 ORDER BY pending DESC LIMIT 5"
+                        : "SELECT v.name, v.phone, CASE WHEN COUNT(vl.id)>0 THEN GREATEST(COALESCE(SUM(vl.credit_amount-vl.debit_amount),0),0) ELSE GREATEST(COALESCE(v.outstanding_balance,0),0) END AS pending FROM vendor v LEFT JOIN vendor_ledger vl ON vl.vendor_id=v.id AND vl.tenant_id=v.tenant_id WHERE v.tenant_id=? AND v.is_active=true GROUP BY v.id,v.name,v.phone,v.outstanding_balance HAVING (CASE WHEN COUNT(vl.id)>0 THEN GREATEST(COALESCE(SUM(vl.credit_amount-vl.debit_amount),0),0) ELSE GREATEST(COALESCE(v.outstanding_balance,0),0) END) > 0 ORDER BY pending DESC LIMIT 5";
+                try (PreparedStatement topPs = c.prepareStatement(topSql)) {
+                    topPs.setInt(1, tenant);
+                    try (ResultSet topRs = topPs.executeQuery()) {
+                        List<String> topLines = new ArrayList<>();
+                        while (topRs.next()) {
+                            topLines.add("• " + safe(topRs.getString(1)) + " — " + money(topRs.getBigDecimal(3)) + " (Ph: " + safe(topRs.getString(2)) + ")");
+                        }
+                        if (!topLines.isEmpty()) {
+                            sb.append("\nTop 5 Pending Accounts:\n").append(String.join("\n", topLines)).append("\n");
+                        }
+                    }
+                } catch (SQLException ignored) {}
+
+                sb.append("\n💡 Action: Search 'customer due NAME' for ledger or record payment in Customers / Vendors.");
+                return new ChatResponse(sb.toString(), customer ? "customer_balance" : "vendor_balance", false);
             }
         }
     }
@@ -1129,12 +1504,42 @@ public final class BusinessChatService {
     }
 
     private ChatResponse dayClosureResponse(Connection c, int tenant) throws SQLException {
-        String sql = "SELECT status, system_total_expected, actual_cash_counted, cash_short_excess FROM day_closure WHERE tenant_id=? AND closure_date=CURRENT_DATE ORDER BY id DESC LIMIT 1";
+        String sql = "SELECT status, opening_balance, system_cash, system_upi, system_card, system_total_expected, actual_cash_counted, cash_short_excess, closed_at, notes "
+                + "FROM day_closure WHERE tenant_id=? AND closure_date=CURRENT_DATE ORDER BY id DESC LIMIT 1";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant);
             try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) return new ChatResponse("Today’s day closure is not completed yet. Open Day Closure (EOD) to review cash, UPI, card, and variance before closing.", "day_closure", false);
-                return new ChatResponse("Today’s day closure: " + safeStatus(rs.getString(1)) + "\nExpected total: " + money(rs.getBigDecimal(2)) + "\nCash counted: " + money(rs.getBigDecimal(3)) + "\nCash short/excess: " + money(rs.getBigDecimal(4)), "day_closure", false);
+                if (!rs.next()) {
+                    return new ChatResponse("🔒 Today's Day Closure (EOD) Status: PENDING / OPEN\n\n"
+                            + "The daily register has not been closed yet for today.\n"
+                            + "• Expected Action: Cashier should count the till drawer and open Maintenance → Day Closure (EOD) to verify physical cash against system totals.", "day_closure", false);
+                }
+                String status = safeStatus(rs.getString(1));
+                BigDecimal opening = rs.getBigDecimal(2);
+                BigDecimal sysCash = rs.getBigDecimal(3);
+                BigDecimal sysUpi = rs.getBigDecimal(4);
+                BigDecimal sysCard = rs.getBigDecimal(5);
+                BigDecimal expectedTotal = rs.getBigDecimal(6);
+                BigDecimal countedCash = rs.getBigDecimal(7);
+                BigDecimal variance = rs.getBigDecimal(8);
+                String closedAt = safe(rs.getTimestamp(9));
+
+                StringBuilder sb = new StringBuilder();
+                sb.append("🔒 Day Closure (EOD) Summary for Today:\n\n");
+                sb.append("• Closure Status       : ").append(status).append("\n");
+                sb.append("• Drawer Opening Cash  : ").append(money(opening)).append("\n");
+                sb.append("• System Expected Cash : ").append(money(sysCash)).append("\n");
+                sb.append("• System UPI / Card    : ").append(money(sysUpi != null ? sysUpi.add(sysCard != null ? sysCard : BigDecimal.ZERO) : BigDecimal.ZERO)).append("\n");
+                sb.append("• Expected Total Intake: ").append(money(expectedTotal)).append("\n");
+                sb.append("• Physical Cash Counted: ").append(money(countedCash)).append("\n");
+                if (variance != null && variance.compareTo(BigDecimal.ZERO) != 0) {
+                    sb.append("• Till Discrepancy     : ").append(variance.compareTo(BigDecimal.ZERO) < 0 ? "⚠️ SHORTAGE of " + money(variance.abs()) : "🟢 EXCESS of " + money(variance)).append("\n");
+                } else {
+                    sb.append("• Till Discrepancy     : 🟢 Balanced (₹0.00 variance)\n");
+                }
+                sb.append("• Closed Timestamp     : ").append(closedAt).append("\n");
+                sb.append("\n💡 Manager/Owner Tip: Review cash shortages before finalizing banking deposit.");
+                return new ChatResponse(sb.toString(), "day_closure", false);
             }
         }
     }
@@ -1159,7 +1564,7 @@ public final class BusinessChatService {
         if (value == null) return "";
         return value.toLowerCase(Locale.ROOT)
                 .replace('’', '\'')
-                .replaceAll("[?!.;,():]", " ")
+                .replaceAll("[^\\p{L}\\p{N}\\s+./_%'-]", " ")
                 .replaceAll("\\s+", " ").trim();
     }
 
@@ -1201,6 +1606,9 @@ public final class BusinessChatService {
         if (conceptScore(q, "advance", "advanced", "preorder", "pre-order", "booking") >= 1
                 && conceptScore(q, "order", "orders", "booking", "bookings", "list", "show", "how many", "count", "pending") >= 1) {
             return "advance orders";
+        }
+        if (conceptScore(q, "substitute", "substitutes", "alternative", "alternatives", "vikalp", "badli", "same composition") >= 1) {
+            return "substitute " + question;
         }
         return null;
     }

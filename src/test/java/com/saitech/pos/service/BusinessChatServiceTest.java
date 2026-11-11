@@ -58,4 +58,47 @@ class BusinessChatServiceTest {
         org.junit.jupiter.api.Assertions.assertEquals("advance orders",
                 BusinessChatService.canonicalizeNaturalQuestion("How many advance bookings do we have?"));
     }
+
+    @Test
+    void recognizesSubstituteQuestion() {
+        assertTrue(service.isSubstituteQuestion("Paracetamol substitute"));
+        assertTrue(service.isSubstituteQuestion("substitute of Dolo 650"));
+        assertTrue(service.isSubstituteQuestion("alternative medicine for Azithromycin"));
+        assertTrue(service.isSubstituteQuestion("same composition as Calpol"));
+        assertTrue(service.isSubstituteQuestion("is there any generic substitute?"));
+        assertTrue(service.isSubstituteQuestion("vikalp medicine"));
+    }
+
+    @Test
+    void canonicalizesSubstitutePhrases() {
+        String canon = BusinessChatService.canonicalizeNaturalQuestion("Do we have any alternative for Crocin?");
+        assertTrue(canon != null && canon.contains("substitute"));
+    }
+
+    @Test
+    void extractsExpiryDaysCorrectly() {
+        org.junit.jupiter.api.Assertions.assertEquals(90, BusinessChatService.extractExpiryDays("⚠️ Near expiry"));
+        org.junit.jupiter.api.Assertions.assertEquals(90, BusinessChatService.extractExpiryDays("expiry in next 90 days"));
+        org.junit.jupiter.api.Assertions.assertEquals(30, BusinessChatService.extractExpiryDays("expiry in next 30 days"));
+        org.junit.jupiter.api.Assertions.assertEquals(60, BusinessChatService.extractExpiryDays("60 days expiry"));
+        org.junit.jupiter.api.Assertions.assertEquals(180, BusinessChatService.extractExpiryDays("expiry in 6 months"));
+    }
+
+    @Test
+    void extractsExpiryTermsDistinguishingGeneralFromMedicineSpecific() {
+        // General store-wide queries must NOT extract a product filter
+        org.junit.jupiter.api.Assertions.assertEquals("", BusinessChatService.extractExpiryProductTerm("⚠️ Near expiry"));
+        org.junit.jupiter.api.Assertions.assertEquals("", BusinessChatService.extractExpiryProductTerm("expiry in next 90 days"));
+        org.junit.jupiter.api.Assertions.assertEquals("", BusinessChatService.extractExpiryProductTerm("near expiry"));
+        org.junit.jupiter.api.Assertions.assertEquals("", BusinessChatService.extractExpiryProductTerm("expiry in next 30 days"));
+        org.junit.jupiter.api.Assertions.assertEquals("", BusinessChatService.extractExpiryProductTerm("which medicines are expiring"));
+        org.junit.jupiter.api.Assertions.assertEquals("", BusinessChatService.extractExpiryProductTerm("meyad sesh medicine list"));
+        org.junit.jupiter.api.Assertions.assertEquals("", service.extractProductTerm("⚠️ Near expiry"));
+        org.junit.jupiter.api.Assertions.assertEquals("", service.extractProductTerm("expiry in next 90 days"));
+
+        // Medicine-specific queries must extract the clean medicine name
+        org.junit.jupiter.api.Assertions.assertEquals("paracetamol", BusinessChatService.extractExpiryProductTerm("Paracetamol expiry"));
+        org.junit.jupiter.api.Assertions.assertEquals("dolo 650", BusinessChatService.extractExpiryProductTerm("expiry of Dolo 650 in next 90 days"));
+        org.junit.jupiter.api.Assertions.assertEquals("azithromycin 500", BusinessChatService.extractExpiryProductTerm("when will Azithromycin 500 expire"));
+    }
 }

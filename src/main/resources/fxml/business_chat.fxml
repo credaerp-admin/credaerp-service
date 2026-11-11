@@ -21,10 +21,14 @@
     <center>
         <VBox spacing="12" style="-fx-padding: 18 28 10 28;">
             <FlowPane hgap="8" vgap="8">
-                <Button text="Aaj ka sale koto?" onAction="#useExample" styleClass="chat-chip"/>
-                <Button text="Low stock kaun sa hai?" onAction="#useExample" styleClass="chat-chip"/>
-                <Button text="Paracetamol ache?" onAction="#useExample" styleClass="chat-chip"/>
-                <Button text="Ei masher bikri koto?" onAction="#useExample" styleClass="chat-chip"/>
+                <Button text="👑 Store Overview" onAction="#useExample" styleClass="chat-chip"/>
+                <Button text="💳 Today's Sales" onAction="#useExample" styleClass="chat-chip"/>
+                <Button text="💊 Paracetamol substitute" onAction="#useExample" styleClass="chat-chip"/>
+                <Button text="📑 This month GST" onAction="#useExample" styleClass="chat-chip"/>
+                <Button text="📦 Low stock items" onAction="#useExample" styleClass="chat-chip"/>
+                <Button text="👥 Customer pending" onAction="#useExample" styleClass="chat-chip"/>
+                <Button text="⚠️ Near expiry" onAction="#useExample" styleClass="chat-chip"/>
+                <Button text="🔒 Today Day Closure" onAction="#useExample" styleClass="chat-chip"/>
             </FlowPane>
             <ScrollPane fx:id="messagesScroll" fitToWidth="true" VBox.vgrow="ALWAYS" hbarPolicy="NEVER" styleClass="chat-scroll">
                 <content><VBox fx:id="messagesBox" spacing="12" fillWidth="true" style="-fx-padding: 8 4 16 4;"/></content>

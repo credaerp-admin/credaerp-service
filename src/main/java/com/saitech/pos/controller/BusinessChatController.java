@@ -25,7 +25,7 @@ public class BusinessChatController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
-        addMessage("assistant", "Namaste / Nomoshkar 👋\nAsk about sales, stock, expiry, invoices, GST, profit, or any POS workflow. Type with English letters only.");
+        addMessage("assistant", "Namaste / Nomoshkar 👋\nI am your Store AI Business Assistant, tailored for Owner, Cashier, Manager & CA.\n\n• Owner: Ask 'business overview' or 'profit'\n• Cashier: Ask 'Paracetamol stock' or 'substitute of Dolo 650'\n• Manager: Ask 'low stock' or 'what should I order'\n• CA: Ask 'this month GST' or 'day closure'\n\nType in English, Hinglish, or Banglish.");
         messagesScroll.setFitToWidth(true);
         messagesScroll.setPannable(true);
         messagesBox.setFillWidth(true);
