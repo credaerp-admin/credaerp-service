@@ -50,123 +50,144 @@
         </VBox>
     </top>
 
-    <!-- Left Navigation - Light Sidebar -->
+    <!-- Left Navigation - Docked Full-Height Sidebar with Scrollable Navigation -->
     <left>
-        <ScrollPane fitToWidth="true" hbarPolicy="NEVER" style="-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0; -fx-border-width: 0;" vbarPolicy="AS_NEEDED">
-            <VBox fx:id="navMenu" spacing="4" styleClass="sidebar" prefWidth="230">
-                <padding><Insets top="20" right="12" bottom="20" left="12" /></padding>
-    
-                <!-- App Brand -->
-                <VBox alignment="CENTER" spacing="4" style="-fx-padding: 8 0 20 0;">
-                    <ImageView fx:id="sidebarBrandLogo" fitWidth="150" fitHeight="150" preserveRatio="true" smooth="true" />
-                    <Label fx:id="sidebarIconLabel" text="🏪" visible="false" managed="false" styleClass="sidebar-pharmacy-icon" />
-                    <Label fx:id="sidebarBrandLabel" text="Business" wrapText="true" maxWidth="206" alignment="CENTER" textAlignment="CENTER" style="-fx-text-fill: -t-primary; -fx-font-size: 16px; -fx-font-weight: 800; -fx-text-alignment: center;" />
-                    <Label fx:id="sidebarSubtitleLabel" text="Retail Management" styleClass="text-muted" style="-fx-font-size: 10px; -fx-font-weight: 600;" />
+        <VBox styleClass="sidebar" prefWidth="230" minWidth="230" maxWidth="230">
+            <!-- App Brand (Fixed at top) -->
+            <VBox alignment="CENTER" spacing="3" style="-fx-padding: 16 12 12 12;">
+                <ImageView fx:id="sidebarBrandLogo" fitWidth="90" fitHeight="90" preserveRatio="true" smooth="true" />
+                <Label fx:id="sidebarIconLabel" text="🏪" visible="false" managed="false" styleClass="sidebar-pharmacy-icon" />
+                <Label fx:id="sidebarBrandLabel" text="Business" wrapText="true" maxWidth="190" alignment="CENTER" textAlignment="CENTER" style="-fx-text-fill: -t-primary; -fx-font-size: 15px; -fx-font-weight: 800; -fx-text-alignment: center;" />
+                <Label fx:id="sidebarSubtitleLabel" text="Retail Management" styleClass="text-muted" style="-fx-font-size: 10px; -fx-font-weight: 600;" />
+            </VBox>
+
+            <Separator style="-fx-opacity: 0.35; -fx-padding: 0 12 6 12;" />
+
+            <!-- Scrollable Navigation Menu -->
+            <ScrollPane fitToWidth="true" hbarPolicy="NEVER" vbarPolicy="AS_NEEDED" VBox.vgrow="ALWAYS"
+                        style="-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0; -fx-border-width: 0;">
+                <VBox fx:id="navMenu" spacing="0" style="-fx-background-color: transparent;">
+                    <padding><Insets top="2" right="12" bottom="12" left="12" /></padding>
+
+                <!-- ═══════════════════════════════════════ -->
+                <!--  SECTION 1 — CORE SALES (expanded)     -->
+                <!-- ═══════════════════════════════════════ -->
+                <Button fx:id="coreSalesHeader" text="CORE SALES" onAction="#toggleCoreSales"
+                        styleClass="nav-section-header" prefWidth="206" alignment="CENTER_LEFT">
+                    <graphic><Label fx:id="coreSalesChevron" text="▾" styleClass="nav-chevron" /></graphic>
+                </Button>
+                <VBox fx:id="coreSalesGroup" spacing="2" style="-fx-padding: 2 0 4 0;">
+                    <Button fx:id="dashboardNavBtn" text="Dashboard" onAction="#showDashboard" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="📊" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="posNavBtn" text="POS Terminal" onAction="#showPOS" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="💳" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="advanceOrderNavBtn" text="Advance Orders" onAction="#showAdvanceOrders" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="📋" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="customersNavBtn" text="Customers" onAction="#showCustomers" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="👥" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
                 </VBox>
-    
-                <Separator style="-fx-opacity: 0.5;" />
-                <Label text="CORE SALES" styleClass="nav-category-header" />
-    
-                <Button fx:id="dashboardNavBtn" text="Dashboard" onAction="#showDashboard" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="📊" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-    
-                <Button fx:id="posNavBtn" text="POS Terminal" onAction="#showPOS" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="💳" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-    
-                <Button fx:id="advanceOrderNavBtn" text="Advance Orders" onAction="#showAdvanceOrders" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="📋" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
 
-                <Button fx:id="customersNavBtn" text="Customers" onAction="#showCustomers" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="👥" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                <!-- ═══════════════════════════════════════ -->
+                <!--  SECTION 2 — OPERATIONS (collapsed)    -->
+                <!-- ═══════════════════════════════════════ -->
+                <Button fx:id="operationsHeader" text="OPERATIONS" onAction="#toggleOperations"
+                        styleClass="nav-section-header" prefWidth="206" alignment="CENTER_LEFT">
+                    <graphic><Label fx:id="operationsChevron" text="▸" styleClass="nav-chevron" /></graphic>
                 </Button>
-    
-                <Label text="OPERATIONS" styleClass="nav-category-header" />
+                <VBox fx:id="operationsGroup" spacing="2" visible="false" managed="false" style="-fx-padding: 2 0 4 0;">
+                    <Button fx:id="inventoryNavBtn" text="Inventory" onAction="#showInventory" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="📦" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="purchaseNavBtn" text="Procurement" onAction="#showPurchase" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="🛒" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="vendorsNavBtn" text="Vendors" onAction="#showVendors" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="🏢" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                </VBox>
 
-                <Button fx:id="inventoryNavBtn" text="Inventory" onAction="#showInventory" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="📦" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                <!-- ═══════════════════════════════════════ -->
+                <!--  SECTION 3 — FINANCIALS (collapsed)    -->
+                <!-- ═══════════════════════════════════════ -->
+                <Button fx:id="financialsHeader" text="FINANCIALS" onAction="#toggleFinancials"
+                        styleClass="nav-section-header" prefWidth="206" alignment="CENTER_LEFT">
+                    <graphic><Label fx:id="financialsChevron" text="▸" styleClass="nav-chevron" /></graphic>
                 </Button>
-    
-                <Button fx:id="purchaseNavBtn" text="Procurement" onAction="#showPurchase" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="🛒" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
+                <VBox fx:id="financialsGroup" spacing="2" visible="false" managed="false" style="-fx-padding: 2 0 4 0;">
+                    <Button fx:id="gstFilingNavBtn" text="GST Filing" onAction="#showGstFiling" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="📜" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="eInvoiceNavBtn" text="E-Invoice (IRN)" onAction="#showEInvoice" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="⚡" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="caDashboardNavBtn" text="CA Dashboard" onAction="#showCaDashboard" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="👨‍💼" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="journalVoucherNavBtn" text="Journal Voucher" onAction="#showJournalVoucher" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="📓" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                </VBox>
 
-                <Button fx:id="vendorsNavBtn" text="Vendors" onAction="#showVendors" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="🏢" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                <!-- ═══════════════════════════════════════ -->
+                <!--  SECTION 4 — INSIGHTS & AI (collapsed) -->
+                <!-- ═══════════════════════════════════════ -->
+                <Button fx:id="insightsHeader" text="INSIGHTS &amp; AI" onAction="#toggleInsights"
+                        styleClass="nav-section-header" prefWidth="206" alignment="CENTER_LEFT">
+                    <graphic><Label fx:id="insightsChevron" text="▸" styleClass="nav-chevron" /></graphic>
                 </Button>
+                <VBox fx:id="insightsGroup" spacing="2" visible="false" managed="false" style="-fx-padding: 2 0 4 0;">
+                    <Button fx:id="businessChatNavBtn" text="Business Assistant" onAction="#showBusinessChat" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="💬" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="reportsNavBtn" text="Reports &amp; Analytics" onAction="#showReports" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="📈" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="clinicalNavBtn" text="Clinical Analytics" onAction="#showClinical" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="⚕️" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="intelligenceNavBtn" text="Stock Forecasting" onAction="#showIntelligence" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="🧠" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                </VBox>
 
-                <Label text="FINANCIALS" styleClass="nav-category-header" />
-    
-                <Button fx:id="gstFilingNavBtn" text="GST Filing" onAction="#showGstFiling" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="📜" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                <!-- ═══════════════════════════════════════ -->
+                <!--  SECTION 5 — MAINTENANCE (collapsed)   -->
+                <!-- ═══════════════════════════════════════ -->
+                <Button fx:id="maintenanceHeader" text="MAINTENANCE" onAction="#toggleMaintenance"
+                        styleClass="nav-section-header" prefWidth="206" alignment="CENTER_LEFT">
+                    <graphic><Label fx:id="maintenanceChevron" text="▸" styleClass="nav-chevron" /></graphic>
                 </Button>
-
-                <Button fx:id="eInvoiceNavBtn" text="E-Invoice (IRN)" onAction="#showEInvoice" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="⚡" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-
-                <Button fx:id="caDashboardNavBtn" text="CA Dashboard" onAction="#showCaDashboard" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="👨‍💼" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-
-                <Button fx:id="journalVoucherNavBtn" text="Journal Voucher" onAction="#showJournalVoucher" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="📓" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-    
-                <Label text="INSIGHTS &amp; AI" styleClass="nav-category-header" />
-
-                <Button fx:id="businessChatNavBtn" text="Business Assistant" onAction="#showBusinessChat" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="💬" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-
-                <Button fx:id="reportsNavBtn" text="Reports &amp; Analytics" onAction="#showReports" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="📈" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-    
-                <Button fx:id="clinicalNavBtn" text="Clinical Analytics" onAction="#showClinical" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="⚕️" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-    
-                <Button fx:id="intelligenceNavBtn" text="Stock Forecasting" onAction="#showIntelligence" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="🧠" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-    
-                <Label text="MAINTENANCE" styleClass="nav-category-header" />
-    
-                <Button fx:id="eodNavBtn" text="Day Closure (EOD)" onAction="#showDayClosure" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="🏦" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-
-                <Button fx:id="yearEndNavBtn" text="Financial Year End" onAction="#showYearEnd" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="📅" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-
-                <Button fx:id="mastersNavBtn" text="System Settings" onAction="#showMasters" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="⚙️" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-    
-                <Button fx:id="supportNavBtn" text="Diagnostics" onAction="#showSupport" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="🛠️" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-
-                <Button fx:id="mobileAppNavBtn" text="Install Mobile App" onAction="#showMobileAppDownload" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="📲" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-
-    
-                <!-- Spacer -->
-                <Region VBox.vgrow="ALWAYS" />
-    
-                <!-- Sidebar Footer -->
-                <Separator style="-fx-opacity: 0.5;" />
-                <VBox alignment="CENTER" spacing="2" style="-fx-padding: 10 0 4 0;">
-                    <Label fx:id="versionLabel" text="Version 1.0.0" styleClass="text-muted" style="-fx-font-size: 10px; -fx-font-weight: 600;" />
-                    <Label text="© 2026 SAI TECH" styleClass="text-muted" style="-fx-font-size: 9px;" />
+                <VBox fx:id="maintenanceGroup" spacing="2" visible="false" managed="false" style="-fx-padding: 2 0 4 0;">
+                    <Button fx:id="eodNavBtn" text="Day Closure (EOD)" onAction="#showDayClosure" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="🏦" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="yearEndNavBtn" text="Financial Year End" onAction="#showYearEnd" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="📅" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="mastersNavBtn" text="System Settings" onAction="#showMasters" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="⚙️" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="supportNavBtn" text="Diagnostics" onAction="#showSupport" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="🛠️" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="mobileAppNavBtn" text="Install Mobile App" onAction="#showMobileAppDownload" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="📲" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
                 </VBox>
             </VBox>
         </ScrollPane>
+
+            <!-- Sidebar Footer (Pinned at bottom) -->
+            <Separator style="-fx-opacity: 0.35; -fx-padding: 0 12 0 12;" />
+            <VBox alignment="CENTER" spacing="2" style="-fx-padding: 8 12 10 12;">
+                <Label fx:id="versionLabel" text="Version 1.0.0" styleClass="text-muted" style="-fx-font-size: 10px; -fx-font-weight: 600;" />
+                <Label text="© 2026 SAI TECH" styleClass="text-muted" style="-fx-font-size: 9px;" />
+            </VBox>
+        </VBox>
     </left>
     
     <!-- Center Content Area -->

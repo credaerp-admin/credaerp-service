@@ -107,6 +107,18 @@ public class MainController implements Initializable {
     @FXML private Button assistantFab;
     @FXML private Label assistantFabIcon;
 
+    // ── Accordion section groups and their chevron indicators ──
+    @FXML private VBox coreSalesGroup;
+    @FXML private VBox operationsGroup;
+    @FXML private VBox financialsGroup;
+    @FXML private VBox insightsGroup;
+    @FXML private VBox maintenanceGroup;
+    @FXML private Label coreSalesChevron;
+    @FXML private Label operationsChevron;
+    @FXML private Label financialsChevron;
+    @FXML private Label insightsChevron;
+    @FXML private Label maintenanceChevron;
+
     private DashboardDAO dashboardDAO = new DashboardDAO();
     private AuditDAO auditDAO = new AuditDAO();
     private CompanySettingsDAO companySettingsDAO = new CompanySettingsDAO();
@@ -245,6 +257,28 @@ public class MainController implements Initializable {
             javafx.application.Platform.runLater(action);
         }
     }
+
+    // ── Sidebar accordion toggle handlers ─────────────────────────────────────
+
+    @FXML private void toggleCoreSales()   { toggleNavSection(coreSalesGroup,   coreSalesChevron); }
+    @FXML private void toggleOperations()  { toggleNavSection(operationsGroup,  operationsChevron); }
+    @FXML private void toggleFinancials()  { toggleNavSection(financialsGroup,  financialsChevron); }
+    @FXML private void toggleInsights()    { toggleNavSection(insightsGroup,    insightsChevron); }
+    @FXML private void toggleMaintenance() { toggleNavSection(maintenanceGroup, maintenanceChevron); }
+
+    /**
+     * Toggle a sidebar section group open/closed and update the chevron indicator.
+     * Uses visible+managed so collapsed sections take no layout space.
+     */
+    private void toggleNavSection(VBox group, Label chevron) {
+        if (group == null) return;
+        boolean nowVisible = !group.isVisible();
+        group.setVisible(nowVisible);
+        group.setManaged(nowVisible);
+        if (chevron != null) chevron.setText(nowVisible ? "▾" : "▸");
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
 
     @FXML
     private void showMobileAppDownload() {

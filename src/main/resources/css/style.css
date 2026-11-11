@@ -110,9 +110,9 @@
 
 /* ===== SIDEBAR NAVIGATION ===== */
 .sidebar {
-    -fx-background-color: -t-sidebar-bg;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.02), 10, 0, 1, 0);
-    -fx-border-color: transparent -t-border transparent transparent;
+    -fx-background-color: #ffffff;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.03), 12, 0, 1, 0);
+    -fx-border-color: transparent #e2e8f0 transparent transparent;
     -fx-border-width: 0 1 0 0;
 }
 
@@ -120,39 +120,92 @@
     -fx-text-fill: -t-text-secondary;
 }
 
-.nav-category-header {
-    -fx-font-size: 10px;
-    -fx-font-weight: 800;
-    -fx-text-fill: -t-text-muted;
-    -fx-padding: 20 0 8 12;
+/* ── Brand container in sidebar ── */
+.sidebar-brand-box {
+    -fx-padding: 12 8 16 8;
+    -fx-alignment: CENTER;
 }
 
-.nav-button {
-    -fx-background-color: transparent;
-    -fx-text-fill: -t-sidebar-text;
-    -fx-font-size: 14px;
+.sidebar-brand-title {
+    -fx-text-fill: #0f172a;
+    -fx-font-size: 15px;
+    -fx-font-weight: 800;
+    -fx-letter-spacing: -0.01em;
+}
+
+.sidebar-brand-subtitle {
+    -fx-text-fill: #94a3b8;
+    -fx-font-size: 11px;
     -fx-font-weight: 600;
-    -fx-padding: 12 18;
+}
+
+/* ── Collapsible section header (modern accordion toggle) ── */
+.nav-section-header {
+    -fx-background-color: transparent;
+    -fx-text-fill: #64748b;
+    -fx-font-size: 11px;
+    -fx-font-weight: 700;
+    -fx-letter-spacing: 0.06em;
+    -fx-padding: 10 12 10 12;
     -fx-alignment: CENTER_LEFT;
     -fx-cursor: hand;
     -fx-background-radius: 8;
+    -fx-border-width: 0;
+    -fx-graphic-text-gap: 8;
+    -fx-transition: all 0.15s ease;
+}
+
+.nav-section-header:hover {
+    -fx-background-color: #f1f5f9;
+    -fx-text-fill: #0f172a;
+}
+
+.nav-section-header:pressed {
+    -fx-background-color: #e2e8f0;
+}
+
+/* Chevron indicator */
+.nav-chevron {
+    -fx-font-size: 11px;
+    -fx-font-weight: 700;
+    -fx-text-fill: #94a3b8;
+    -fx-min-width: 14;
+    -fx-alignment: CENTER;
+}
+
+.nav-section-header:hover .nav-chevron {
+    -fx-text-fill: #2563eb;
+}
+
+/* ── Child navigation buttons ── */
+.nav-button {
+    -fx-background-color: transparent;
+    -fx-text-fill: #334155;
+    -fx-font-size: 13px;
+    -fx-font-weight: 500;
+    -fx-padding: 8 14 8 26;
+    -fx-alignment: CENTER_LEFT;
+    -fx-cursor: hand;
+    -fx-background-radius: 8;
+    -fx-border-width: 0;
 }
 
 .nav-button:hover {
-    -fx-background-color: -t-sidebar-hover;
-    -fx-text-fill: -t-text-primary;
+    -fx-background-color: #f8fafc;
+    -fx-text-fill: #0f172a;
 }
 
 .nav-button:pressed {
-    -fx-background-color: -t-sidebar-active;
+    -fx-background-color: #e0f2fe;
 }
 
 .nav-button.active,
 .nav-button:focused {
-    -fx-background-color: -t-sidebar-active;
-    -fx-text-fill: -t-sidebar-text-active;
-    -fx-border-color: transparent transparent transparent -t-primary;
-    -fx-border-width: 0 0 0 4;
+    -fx-background-color: #eff6ff;
+    -fx-text-fill: #1d4ed8;
+    -fx-font-weight: 700;
+    -fx-border-color: transparent transparent transparent #2563eb;
+    -fx-border-width: 0 0 0 3;
     -fx-border-radius: 0;
     -fx-background-radius: 0 8 8 0;
 }
@@ -230,11 +283,30 @@
 /* ScrollPane fix for sidebar */
 .sidebar .scroll-pane {
     -fx-background-color: transparent;
+    -fx-background: transparent;
+}
+
+.sidebar .scroll-pane > .viewport {
+    -fx-background-color: transparent;
 }
 
 .sidebar .scroll-bar:horizontal {
     -fx-opacity: 0;
     -fx-padding: -10;
+}
+
+.sidebar .scroll-bar:vertical {
+    -fx-pref-width: 5;
+    -fx-background-color: transparent;
+}
+
+.sidebar .scroll-bar:vertical .thumb {
+    -fx-background-color: #cbd5e1;
+    -fx-background-radius: 4;
+}
+
+.sidebar .scroll-bar:vertical .thumb:hover {
+    -fx-background-color: #94a3b8;
 }
 
 .sidebar-footer {

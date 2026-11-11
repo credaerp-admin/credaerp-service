@@ -114,31 +114,59 @@ public class PrinterUtil {
     // ═══════════════════════════════════════════════════════════════════════
 
     public static void printInvoice(SaleInvoice invoice) {
+        printInvoice(invoice, false);
+    }
+
+    public static void printInvoice(SaleInvoice invoice, boolean suppressDiscount) {
+        SaleInvoice effectiveInvoice = suppressDiscount 
+                ? com.saitech.pos.util.print.InvoicePrintTransformer.createUndiscountedProjection(invoice) 
+                : invoice;
         CompanySettings cs = getSettings();
-        TransactionPrintDocument doc = SaleInvoicePrintLayout.document(invoice, cs);
-        printTransactionDoc(doc, cs, invoice.getInvoiceNo(),
-                () -> SaleInvoicePrintLayout.buildPages(invoice, cs), null);
+        TransactionPrintDocument doc = SaleInvoicePrintLayout.document(effectiveInvoice, cs);
+        printTransactionDoc(doc, cs, effectiveInvoice.getInvoiceNo(),
+                () -> SaleInvoicePrintLayout.buildPages(effectiveInvoice, cs), null);
     }
 
     /** Returns a JavaFX preview node (used in the UI preview panel). */
     public static Node createInvoiceContent(SaleInvoice invoice) {
+        return createInvoiceContent(invoice, false);
+    }
+
+    public static Node createInvoiceContent(SaleInvoice invoice, boolean suppressDiscount) {
+        SaleInvoice effectiveInvoice = suppressDiscount 
+                ? com.saitech.pos.util.print.InvoicePrintTransformer.createUndiscountedProjection(invoice) 
+                : invoice;
         CompanySettings cs = getSettings();
-        return SaleInvoicePrintLayout.build(invoice, cs);
+        return SaleInvoicePrintLayout.build(effectiveInvoice, cs);
     }
 
     /** Returns reusable HTML for browser/email/PDF integrations. */
     public static String createInvoiceHtml(SaleInvoice invoice) {
+        return createInvoiceHtml(invoice, false);
+    }
+
+    public static String createInvoiceHtml(SaleInvoice invoice, boolean suppressDiscount) {
+        SaleInvoice effectiveInvoice = suppressDiscount 
+                ? com.saitech.pos.util.print.InvoicePrintTransformer.createUndiscountedProjection(invoice) 
+                : invoice;
         CompanySettings cs = getSettings();
-        return SaleInvoicePrintLayout.html(invoice, cs);
+        return SaleInvoicePrintLayout.html(effectiveInvoice, cs);
     }
 
     public static void exportInvoiceToPdf(SaleInvoice invoice, Consumer<Boolean> onComplete) {
+        exportInvoiceToPdf(invoice, false, onComplete);
+    }
+
+    public static void exportInvoiceToPdf(SaleInvoice invoice, boolean suppressDiscount, Consumer<Boolean> onComplete) {
+        SaleInvoice effectiveInvoice = suppressDiscount 
+                ? com.saitech.pos.util.print.InvoicePrintTransformer.createUndiscountedProjection(invoice) 
+                : invoice;
         CompanySettings cs = getSettings();
         exportTransactionToPdf(
-                SaleInvoicePrintLayout.document(invoice, cs),
-                () -> SaleInvoicePrintLayout.buildPages(invoice, cs),
+                SaleInvoicePrintLayout.document(effectiveInvoice, cs),
+                () -> SaleInvoicePrintLayout.buildPages(effectiveInvoice, cs),
                 onComplete,
-                invoice.getInvoiceNo());
+                effectiveInvoice.getInvoiceNo());
     }
     
     public static File generateInvoicePdfTempFile(SaleInvoice invoice) {

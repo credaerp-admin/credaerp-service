@@ -55,6 +55,26 @@ final class GstInvoiceDocumentFactory {
                 cgstRate = halfTaxRate(item.getTaxPercent());
                 sgstRate = halfTaxRate(item.getTaxPercent());
             }
+            // Fallback: taxPercent was 0 or not stored at billing time — back-derive the
+            // effective GST rate from the stored CGST/SGST/IGST amounts so the % column
+            // shows the correct value instead of 0%.
+            if (cgstRate.compareTo(BigDecimal.ZERO) == 0
+                    && igstRate.compareTo(BigDecimal.ZERO) == 0
+                    && taxableValue.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal storedCgst = GstInvoiceSupport.amount(item.getCgstAmount());
+                BigDecimal storedSgst = GstInvoiceSupport.amount(item.getSgstAmount());
+                BigDecimal storedIgst = GstInvoiceSupport.amount(item.getIgstAmount());
+                if (storedCgst.compareTo(BigDecimal.ZERO) > 0
+                        || storedSgst.compareTo(BigDecimal.ZERO) > 0) {
+                    cgstRate = storedCgst.multiply(new BigDecimal("100"))
+                            .divide(taxableValue, 2, RoundingMode.HALF_UP);
+                    sgstRate = storedSgst.multiply(new BigDecimal("100"))
+                            .divide(taxableValue, 2, RoundingMode.HALF_UP);
+                } else if (storedIgst.compareTo(BigDecimal.ZERO) > 0) {
+                    igstRate = storedIgst.multiply(new BigDecimal("100"))
+                            .divide(taxableValue, 2, RoundingMode.HALF_UP);
+                }
+            }
             
             BigDecimal cgstAmount = resolveTaxComponent(item.getCgstAmount(), taxableValue, cgstRate);
             BigDecimal sgstAmount = resolveTaxComponent(item.getSgstAmount(), taxableValue, sgstRate);

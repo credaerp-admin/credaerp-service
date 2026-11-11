@@ -522,7 +522,41 @@ public class InvoiceHistoryController implements Initializable {
                 @Override
                 protected void succeeded() {
                     setUIBusy(false);
-                    PrinterUtil.printInvoice(getValue());
+                    SaleInvoice inv = getValue();
+                    if (inv == null) return;
+                    
+                    // If invoice has discounts, offer the choice to print Standard or Without Discount
+                    boolean hasDiscount = (inv.getDiscountAmount() != null && inv.getDiscountAmount().compareTo(BigDecimal.ZERO) > 0);
+                    if (!hasDiscount && inv.getItems() != null) {
+                        hasDiscount = inv.getItems().stream().anyMatch(it -> 
+                            (it.getDiscountAmount() != null && it.getDiscountAmount().compareTo(BigDecimal.ZERO) > 0) ||
+                            (it.getDiscountPercent() != null && it.getDiscountPercent().compareTo(BigDecimal.ZERO) > 0)
+                        );
+                    }
+
+                    if (hasDiscount) {
+                        Alert prompt = new Alert(Alert.AlertType.CONFIRMATION);
+                        prompt.setTitle("Reprint Option");
+                        prompt.setHeaderText("Choose Invoice Print Format");
+                        prompt.setContentText("Invoice #" + inv.getInvoiceNo() + " contains discounts. How would you like to reprint?");
+
+                        ButtonType btnStandard = new ButtonType("Print Standard");
+                        ButtonType btnNoDiscount = new ButtonType("Print Without Discount");
+                        ButtonType btnCancel = new ButtonType("Cancel", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE);
+
+                        prompt.getButtonTypes().setAll(btnStandard, btnNoDiscount, btnCancel);
+                        Optional<ButtonType> choice = prompt.showAndWait();
+
+                        if (choice.isPresent()) {
+                            if (choice.get() == btnStandard) {
+                                PrinterUtil.printInvoice(inv, false);
+                            } else if (choice.get() == btnNoDiscount) {
+                                PrinterUtil.printInvoice(inv, true);
+                            }
+                        }
+                    } else {
+                        PrinterUtil.printInvoice(inv, false);
+                    }
                 }
 
                 @Override
@@ -545,6 +579,7 @@ public class InvoiceHistoryController implements Initializable {
             showAlert("No Selection", "Please select an invoice to export as PDF.");
             return;
         }
+
         setUIBusy(true);
         javafx.concurrent.Task<SaleInvoice> fetchTask = new javafx.concurrent.Task<>() {
             @Override
@@ -555,12 +590,41 @@ public class InvoiceHistoryController implements Initializable {
             @Override
             protected void succeeded() {
                 setUIBusy(false);
-                SaleInvoice invoice = getValue();
-                PrinterUtil.exportInvoiceToPdf(invoice, success -> {
-                    if (Boolean.TRUE.equals(success)) {
-                        logger.info("PDF exported successfully for invoice {}", invoice.getInvoiceNo());
-                    } else {
-                        logger.warn("PDF export cancelled or failed for invoice {}", invoice.getInvoiceNo());
+                SaleInvoice inv = getValue();
+                if (inv == null) return;
+
+                boolean hasDiscount = (inv.getDiscountAmount() != null && inv.getDiscountAmount().compareTo(BigDecimal.ZERO) > 0);
+                if (!hasDiscount && inv.getItems() != null) {
+                    hasDiscount = inv.getItems().stream().anyMatch(it -> 
+                        (it.getDiscountAmount() != null && it.getDiscountAmount().compareTo(BigDecimal.ZERO) > 0) ||
+                        (it.getDiscountPercent() != null && it.getDiscountPercent().compareTo(BigDecimal.ZERO) > 0)
+                    );
+                }
+
+                boolean suppressDiscount = false;
+                if (hasDiscount) {
+                    Alert prompt = new Alert(Alert.AlertType.CONFIRMATION);
+                    prompt.setTitle("PDF Export Option");
+                    prompt.setHeaderText("Choose PDF Format");
+                    prompt.setContentText("Invoice #" + inv.getInvoiceNo() + " contains discounts. How would you like to export the PDF?");
+
+                    ButtonType btnStandard = new ButtonType("Standard PDF");
+                    ButtonType btnNoDiscount = new ButtonType("Without Discount");
+                    ButtonType btnCancel = new ButtonType("Cancel", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE);
+
+                    prompt.getButtonTypes().setAll(btnStandard, btnNoDiscount, btnCancel);
+                    Optional<ButtonType> choice = prompt.showAndWait();
+
+                    if (choice.isEmpty() || choice.get() == btnCancel) {
+                        return;
+                    }
+                    suppressDiscount = (choice.get() == btnNoDiscount);
+                }
+
+                final boolean finalSuppress = suppressDiscount;
+                PrinterUtil.exportInvoiceToPdf(inv, finalSuppress, exported -> {
+                    if (exported) {
+                        showAlert("Success", "Invoice PDF saved successfully.");
                     }
                 });
             }

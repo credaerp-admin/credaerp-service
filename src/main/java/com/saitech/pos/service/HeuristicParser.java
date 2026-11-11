@@ -134,8 +134,9 @@ public class HeuristicParser {
     }
 
     private static boolean isNumeric(String str) {
+        if (str == null || str.isBlank()) return false;
         try {
-            Double.parseDouble(str);
+            new BigDecimal(str);
             return true;
         } catch (NumberFormatException e) {
             return false;
@@ -252,7 +253,11 @@ public class HeuristicParser {
             }
 
             if (isNumeric(cleanNum)) {
-                numbers.add(new BigDecimal(cleanNum));
+                try {
+                    numbers.add(new BigDecimal(cleanNum));
+                } catch (NumberFormatException ignored) {
+                    // Skip tokens that look numeric but BigDecimal can't parse (e.g. "D" suffix)
+                }
             }
         }
 
