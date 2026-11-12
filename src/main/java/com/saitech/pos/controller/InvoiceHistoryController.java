@@ -535,25 +535,7 @@ public class InvoiceHistoryController implements Initializable {
                     }
 
                     if (hasDiscount) {
-                        Alert prompt = new Alert(Alert.AlertType.CONFIRMATION);
-                        prompt.setTitle("Reprint Option");
-                        prompt.setHeaderText("Choose Invoice Print Format");
-                        prompt.setContentText("Invoice #" + inv.getInvoiceNo() + " contains discounts. How would you like to reprint?");
-
-                        ButtonType btnStandard = new ButtonType("Print Standard");
-                        ButtonType btnNoDiscount = new ButtonType("Print Without Discount");
-                        ButtonType btnCancel = new ButtonType("Cancel", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE);
-
-                        prompt.getButtonTypes().setAll(btnStandard, btnNoDiscount, btnCancel);
-                        Optional<ButtonType> choice = prompt.showAndWait();
-
-                        if (choice.isPresent()) {
-                            if (choice.get() == btnStandard) {
-                                PrinterUtil.printInvoice(inv, false);
-                            } else if (choice.get() == btnNoDiscount) {
-                                PrinterUtil.printInvoice(inv, true);
-                            }
-                        }
+                        showReprintDialog(inv);
                     } else {
                         PrinterUtil.printInvoice(inv, false);
                     }
@@ -569,6 +551,47 @@ public class InvoiceHistoryController implements Initializable {
             AppExecutor.runTask(fetchTask);
         } else {
             showAlert("No Selection", "Please select an invoice to reprint.");
+        }
+    }
+
+    // ── Reprint Format Dialog ────────────────────────────────────────────────
+    private void showReprintDialog(SaleInvoice inv) {
+        Alert prompt = new Alert(Alert.AlertType.CONFIRMATION);
+        prompt.setTitle("Reprint Invoice");
+        prompt.setHeaderText("Choose Print Format — Invoice #" + inv.getInvoiceNo());
+        prompt.setContentText("This invoice contains discounts. How would you like to reprint?");
+
+        ButtonType btnStandard = new ButtonType("Print Standard", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+        ButtonType btnNoDiscount = new ButtonType("Print Without Discount", javafx.scene.control.ButtonBar.ButtonData.OTHER);
+        ButtonType btnCancel = new ButtonType("Cancel", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE);
+
+        prompt.getButtonTypes().setAll(btnStandard, btnNoDiscount, btnCancel);
+        UiUtil.styleAlert(getClass(), prompt);
+
+        // Ensure sufficient width so buttons with longer labels are not clipped
+        prompt.getDialogPane().setMinWidth(620);
+        prompt.getDialogPane().setPrefWidth(650);
+
+        for (ButtonType bt : prompt.getButtonTypes()) {
+            javafx.scene.Node node = prompt.getDialogPane().lookupButton(bt);
+            if (node instanceof Button btn) {
+                // Disable uniform sizing so wide buttons aren't artificially constrained
+                javafx.scene.control.ButtonBar.setButtonUniformSize(btn, false);
+                btn.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+                btn.setStyle("-fx-padding: 8 16;");
+                if (bt == btnCancel) {
+                    btn.getStyleClass().add("secondary-button");
+                }
+            }
+        }
+
+        Optional<ButtonType> choice = prompt.showAndWait();
+        if (choice.isPresent()) {
+            if (choice.get() == btnStandard) {
+                PrinterUtil.printInvoice(inv, false);
+            } else if (choice.get() == btnNoDiscount) {
+                PrinterUtil.printInvoice(inv, true);
+            }
         }
     }
 

@@ -53,6 +53,8 @@ public class CustomerFormController {
     @FXML
     private TextField stateCodeField;
     @FXML
+    private ComboBox<String> salutationComboBox;
+    @FXML
     private ComboBox<String> gstRegistrationTypeComboBox;
     @FXML
     private VBox creditLimitBox;
@@ -69,6 +71,12 @@ public class CustomerFormController {
 
     @FXML
     public void initialize() {
+        if (salutationComboBox != null) {
+            salutationComboBox.getItems().setAll(
+                    "", "Mr.", "Mrs.", "Ms.", "Miss", "Dr.", "Prof.", "Rev.", "Mx."
+            );
+            salutationComboBox.setValue("");
+        }
         if (gstRegistrationTypeComboBox != null) {
             gstRegistrationTypeComboBox.getItems().setAll(
                     List.of(
@@ -119,6 +127,10 @@ public class CustomerFormController {
         this.currentCustomer = customer;
         applyTerminology();
         if (customer != null) {
+            if (salutationComboBox != null) {
+                String sal = customer.getSalutation();
+                salutationComboBox.setValue(sal != null ? sal : "");
+            }
             nameField.setText(customer.getName());
             legalNameField.setText(customer.getLegalName());
             phoneField.setText(customer.getPhone());
@@ -173,6 +185,7 @@ public class CustomerFormController {
         );
 
         Customer customerToSave = currentCustomer != null ? currentCustomer : new Customer();
+        customerToSave.setSalutation(salutationComboBox != null ? salutationComboBox.getValue() : null);
         customerToSave.setName(trimmedText(nameField));
         customerToSave.setLegalName(GstComplianceUtil.resolveLegalName(trimmedText(legalNameField), trimmedText(nameField)));
         customerToSave.setPhone(trimmedText(phoneField));
@@ -279,6 +292,7 @@ public class CustomerFormController {
     }
 
     private void setFormBusy(boolean busy) {
+        if (salutationComboBox != null) salutationComboBox.setDisable(busy);
         if (nameField != null) nameField.setDisable(busy);
         if (legalNameField != null) legalNameField.setDisable(busy);
         if (phoneField != null) phoneField.setDisable(busy);

@@ -72,7 +72,7 @@ public class CustomerDAO {
 
     public List<Customer> getAllCustomers() {
         List<Customer> customers = new ArrayList<>();
-        String sql = "SELECT id, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE tenant_id = ? ORDER BY name";
+        String sql = "SELECT id, salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE tenant_id = ? ORDER BY name";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -94,7 +94,7 @@ public class CustomerDAO {
 
     public List<Customer> searchCustomers(String query, int limit) {
         List<Customer> customers = new ArrayList<>();
-        String sql = "SELECT id, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) AND tenant_id = ? ORDER BY name LIMIT ?";
+        String sql = "SELECT id, salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) AND tenant_id = ? ORDER BY name LIMIT ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -116,7 +116,7 @@ public class CustomerDAO {
 
     public List<Customer> getCustomersPage(String query, int offset, int limit) {
         List<Customer> customers = new ArrayList<>();
-        StringBuilder sql = new StringBuilder("SELECT id, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE tenant_id = ? ");
+        StringBuilder sql = new StringBuilder("SELECT id, salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE tenant_id = ? ");
         if (query != null && !query.trim().isEmpty()) {
             sql.append("AND (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) ");
         }
@@ -172,7 +172,7 @@ public class CustomerDAO {
     }
 
     public Customer getCustomerById(int id) {
-        String sql = "SELECT id, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE id = ? AND tenant_id = ?";
+        String sql = "SELECT id, salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -190,7 +190,7 @@ public class CustomerDAO {
     }
 
     public Customer getCustomerByPhone(String phone) {
-        String sql = "SELECT id, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE phone = ? AND tenant_id = ?";
+        String sql = "SELECT id, salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE phone = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -224,23 +224,24 @@ public class CustomerDAO {
         String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(customer.getStateCode(), normalizedGstin, CompanySettingsDAO.getCachedSettings().getStateCode());
         String registrationType = GstComplianceUtil.resolveRegistrationType(customer.getGstRegistrationType(), normalizedGstin);
         
-        String sql = "INSERT INTO customer (name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO customer (salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, customer.getName());
-            ps.setString(2, GstComplianceUtil.resolveLegalName(customer.getLegalName(), customer.getName()));
-            ps.setString(3, customer.getPhone());
-            ps.setString(4, customer.getEmail());
-            ps.setString(5, customer.getAddress());
-            ps.setString(6, customer.getPincode());
-            ps.setString(7, customer.getDoctorName());
-            ps.setString(8, normalizedGstin);
-            ps.setString(9, stateCode);
-            ps.setString(10, registrationType);
-            ps.setBigDecimal(11, customer.getCreditLimit() != null ? customer.getCreditLimit() : BigDecimal.ZERO);
-            ps.setInt(12, TenantContext.getCurrentTenantId());
+            ps.setString(1, customer.getSalutation());
+            ps.setString(2, customer.getName());
+            ps.setString(3, GstComplianceUtil.resolveLegalName(customer.getLegalName(), customer.getName()));
+            ps.setString(4, customer.getPhone());
+            ps.setString(5, customer.getEmail());
+            ps.setString(6, customer.getAddress());
+            ps.setString(7, customer.getPincode());
+            ps.setString(8, customer.getDoctorName());
+            ps.setString(9, normalizedGstin);
+            ps.setString(10, stateCode);
+            ps.setString(11, registrationType);
+            ps.setBigDecimal(12, customer.getCreditLimit() != null ? customer.getCreditLimit() : BigDecimal.ZERO);
+            ps.setInt(13, TenantContext.getCurrentTenantId());
 
             int affected = ps.executeUpdate();
             if (affected > 0) {
@@ -266,24 +267,25 @@ public class CustomerDAO {
         String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(customer.getStateCode(), normalizedGstin, CompanySettingsDAO.getCachedSettings().getStateCode());
         String registrationType = GstComplianceUtil.resolveRegistrationType(customer.getGstRegistrationType(), normalizedGstin);
 
-        String sql = "UPDATE customer SET name=?, legal_name=?, phone=?, email=?, address=?, pincode=?, doctor_name=?, gst_no=?, state_code=?, gst_registration_type=?, credit_limit=? " +
+        String sql = "UPDATE customer SET salutation=?, name=?, legal_name=?, phone=?, email=?, address=?, pincode=?, doctor_name=?, gst_no=?, state_code=?, gst_registration_type=?, credit_limit=? " +
                 "WHERE id=? AND tenant_id=?";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, customer.getName());
-            ps.setString(2, GstComplianceUtil.resolveLegalName(customer.getLegalName(), customer.getName()));
-            ps.setString(3, customer.getPhone());
-            ps.setString(4, customer.getEmail());
-            ps.setString(5, customer.getAddress());
-            ps.setString(6, customer.getPincode());
-            ps.setString(7, customer.getDoctorName());
-            ps.setString(8, normalizedGstin);
-            ps.setString(9, stateCode);
-            ps.setString(10, registrationType);
-            ps.setBigDecimal(11, customer.getCreditLimit() != null ? customer.getCreditLimit() : BigDecimal.ZERO);
-            ps.setInt(12, customer.getId());
-            ps.setInt(13, TenantContext.getCurrentTenantId());
+            ps.setString(1, customer.getSalutation());
+            ps.setString(2, customer.getName());
+            ps.setString(3, GstComplianceUtil.resolveLegalName(customer.getLegalName(), customer.getName()));
+            ps.setString(4, customer.getPhone());
+            ps.setString(5, customer.getEmail());
+            ps.setString(6, customer.getAddress());
+            ps.setString(7, customer.getPincode());
+            ps.setString(8, customer.getDoctorName());
+            ps.setString(9, normalizedGstin);
+            ps.setString(10, stateCode);
+            ps.setString(11, registrationType);
+            ps.setBigDecimal(12, customer.getCreditLimit() != null ? customer.getCreditLimit() : BigDecimal.ZERO);
+            ps.setInt(13, customer.getId());
+            ps.setInt(14, TenantContext.getCurrentTenantId());
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
             logger.error("Database error in CustomerDAO", e);
@@ -308,6 +310,7 @@ public class CustomerDAO {
     private Customer mapResultSetToCustomer(ResultSet rs) throws SQLException {
         Customer customer = new Customer();
         customer.setId(JdbcUtil.safeGetInt(rs, "id"));
+        customer.setSalutation(JdbcUtil.safeGetString(rs, "salutation"));
         customer.setName(JdbcUtil.safeGetString(rs, "name"));
         customer.setLegalName(JdbcUtil.safeGetString(rs, "legal_name"));
         customer.setPhone(JdbcUtil.safeGetString(rs, "phone"));

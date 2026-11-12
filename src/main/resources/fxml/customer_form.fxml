@@ -28,7 +28,10 @@
                 
                 <VBox spacing="5" GridPane.columnIndex="0">
                     <Label text="Full Name *" styleClass="details-label"/>
-                    <TextField fx:id="nameField" promptText="Enter full name" styleClass="premium-text-field"/>
+                    <HBox spacing="8" alignment="CENTER_LEFT">
+                        <ComboBox fx:id="salutationComboBox" prefWidth="100" promptText="Title" styleClass="premium-combo"/>
+                        <TextField fx:id="nameField" promptText="Enter full name" styleClass="premium-text-field" HBox.hgrow="ALWAYS"/>
+                    </HBox>
                 </VBox>
                 
                 <VBox spacing="5" GridPane.columnIndex="1">

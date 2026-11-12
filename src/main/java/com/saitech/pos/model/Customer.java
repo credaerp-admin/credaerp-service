@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class Customer {
     private int id;
+    private String salutation;
     private String name;
     private String legalName;
     private String phone;
