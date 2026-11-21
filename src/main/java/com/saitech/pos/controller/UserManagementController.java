@@ -24,6 +24,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.ResourceBundle;
@@ -143,8 +144,37 @@ public class UserManagementController implements Initializable {
     }
 
     private void setupRoleCombo() {
-        roleCombo.setItems(FXCollections.observableArrayList("ADMIN", "MANAGER", "PHARMACIST", "CASHIER", "STAFF"));
-        roleCombo.setValue("CASHIER");
+        Task<List<String>> task = new Task<>() {
+            @Override
+            protected List<String> call() {
+                List<com.saitech.pos.model.RoleEntry> roles = new com.saitech.pos.dao.RoleDAO().getAllRoles();
+                List<String> names = new ArrayList<>();
+                for (com.saitech.pos.model.RoleEntry r : roles) {
+                    names.add(r.getName());
+                }
+                return names;
+            }
+
+            @Override
+            protected void succeeded() {
+                List<String> roleNames = getValue();
+                if (roleNames != null && !roleNames.isEmpty()) {
+                    roleCombo.setItems(FXCollections.observableArrayList(roleNames));
+                } else {
+                    roleCombo.setItems(FXCollections.observableArrayList("ADMIN", "MANAGER", "CASHIER"));
+                }
+                if (!roleCombo.getItems().isEmpty() && roleCombo.getValue() == null) {
+                    roleCombo.setValue(roleCombo.getItems().contains("CASHIER") ? "CASHIER" : roleCombo.getItems().get(0));
+                }
+            }
+
+            @Override
+            protected void failed() {
+                roleCombo.setItems(FXCollections.observableArrayList("ADMIN", "MANAGER", "CASHIER"));
+                roleCombo.setValue("CASHIER");
+            }
+        };
+        AppExecutor.runTask(task);
     }
 
     private void loadUsers() {

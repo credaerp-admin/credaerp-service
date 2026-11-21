@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.text.*?>
+
+<VBox xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="com.saitech.pos.controller.RoleManagementController"
+      fx:id="rootPane"
+      spacing="0"
+      prefWidth="1000" prefHeight="720"
+      style="-fx-background-color: -color-bg-default;">
+
+    <!-- ── Title Bar ──────────────────────────────────────────────────────── -->
+    <HBox alignment="CENTER_LEFT" spacing="12"
+          style="-fx-background-color: -color-bg-subtle; -fx-border-color: -color-border; -fx-border-width: 0 0 1 0; -fx-padding: 16 20;">
+        <Label text="🛡️ Role Management"
+               style="-fx-font-size: 22px; -fx-font-weight: 800; -fx-text-fill: -color-text;"/>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Button fx:id="newRoleBtn" text="+ New Role" onAction="#handleNewRole"
+                style="-fx-background-color: -color-primary; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8 18; -fx-cursor: hand; -fx-background-radius: 6;"/>
+    </HBox>
+
+    <!-- ── Main Split ─────────────────────────────────────────────────────── -->
+    <HBox VBox.vgrow="ALWAYS" spacing="0">
+
+        <!-- Left Panel: Role List -->
+        <VBox prefWidth="260" minWidth="220"
+              style="-fx-background-color: -color-bg-subtle; -fx-border-color: -color-border; -fx-border-width: 0 1 0 0;">
+            <VBox.margin><Insets top="0"/></VBox.margin>
+
+            <Label text="ROLES" style="-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: -color-text-muted; -fx-padding: 14 16 6 16; -fx-letter-spacing: 1px;"/>
+
+            <ListView fx:id="roleListView" VBox.vgrow="ALWAYS"
+                      style="-fx-background-color: transparent; -fx-border-width: 0; -fx-padding: 0 8;"/>
+
+            <Separator/>
+            <HBox alignment="CENTER" style="-fx-padding: 10;">
+                <Label fx:id="roleCountLabel" text="" style="-fx-text-fill: -color-text-muted; -fx-font-size: 12px;"/>
+            </HBox>
+        </VBox>
+
+        <!-- Right Panel: Permission Editor -->
+        <StackPane HBox.hgrow="ALWAYS" fx:id="rightPanel"
+                   style="-fx-background-color: -color-bg-default;">
+
+            <!-- Placeholder when no role selected -->
+            <VBox fx:id="noSelectionPane" alignment="CENTER" spacing="12"
+                  style="-fx-padding: 60;">
+                <Label text="🛡️" style="-fx-font-size: 60px;"/>
+                <Label text="Select a role to view or edit its permissions"
+                       style="-fx-text-fill: -color-text-muted; -fx-font-size: 15px;" wrapText="true"/>
+            </VBox>
+
+            <!-- Editor content (hidden until role selected) -->
+            <VBox fx:id="editorPane" spacing="0" visible="false" managed="false">
+
+                <!-- Role header -->
+                <VBox style="-fx-padding: 20 24 16 24; -fx-border-color: -color-border; -fx-border-width: 0 0 1 0;">
+                    <HBox alignment="CENTER_LEFT" spacing="12">
+                        <Label fx:id="roleTitleLabel" text="Role Name"
+                               style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;"/>
+                        <Label fx:id="systemBadge" text="🔒 SYSTEM ROLE"
+                               style="-fx-background-color: -color-warning-subtle; -fx-text-fill: -color-warning-fg; -fx-padding: 3 10; -fx-background-radius: 20; -fx-font-size: 11px; -fx-font-weight: bold;"
+                               visible="false" managed="false"/>
+                    </HBox>
+                    <HBox spacing="12" alignment="CENTER_LEFT" style="-fx-padding-top: 10;">
+                        <Label text="Description:" style="-fx-text-fill: -color-text-muted; -fx-font-size: 13px;"/>
+                        <TextField fx:id="descriptionField" promptText="Role description (optional)"
+                                   HBox.hgrow="ALWAYS"
+                                   style="-fx-font-size: 13px;"/>
+                    </HBox>
+                </VBox>
+
+                <!-- Permission checkboxes in a ScrollPane -->
+                <ScrollPane VBox.vgrow="ALWAYS" fitToWidth="true" fitToHeight="false"
+                            style="-fx-background-color: transparent; -fx-border-width: 0;">
+                    <VBox spacing="6" style="-fx-padding: 20 24;">
+
+                        <!-- ── Sales ───────────────────────────────────────── -->
+                        <TitledPane text="🛒  Sales" expanded="true"
+                                    style="-fx-font-weight: bold; -fx-font-size: 13px;">
+                            <VBox spacing="6" style="-fx-padding: 10 0 6 10;">
+                                <CheckBox fx:id="perm_SALES" text="Sales — Basic POS billing and sale creation">
+                                    <tooltip><Tooltip text="Allow this role to create sales transactions at the POS counter."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_DISCOUNT_OVERRIDE" text="Discount Override — Apply non-standard discounts">
+                                    <tooltip><Tooltip text="Allow overriding the standard discount percentage on a sale."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_PRICE_OVERRIDE" text="Price Override — Change item selling price at billing">
+                                    <tooltip><Tooltip text="Allow overriding the listed sale price of an item during billing."/></tooltip>
+                                </CheckBox>
+                            </VBox>
+                        </TitledPane>
+
+                        <!-- ── Returns ─────────────────────────────────────── -->
+                        <TitledPane text="↩️  Returns" expanded="true"
+                                    style="-fx-font-weight: bold; -fx-font-size: 13px;">
+                            <VBox spacing="6" style="-fx-padding: 10 0 6 10;">
+                                <CheckBox fx:id="perm_SALE_RETURN" text="Sale Return — Process customer returns and credit notes">
+                                    <tooltip><Tooltip text="Allow processing sale returns and issuing credit notes."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_PURCHASE_RETURN" text="Purchase Return — Return goods to vendor">
+                                    <tooltip><Tooltip text="Allow creating purchase returns to vendor / debit notes."/></tooltip>
+                                </CheckBox>
+                            </VBox>
+                        </TitledPane>
+
+                        <!-- ── Procurement ─────────────────────────────────── -->
+                        <TitledPane text="📦  Procurement" expanded="true"
+                                    style="-fx-font-weight: bold; -fx-font-size: 13px;">
+                            <VBox spacing="6" style="-fx-padding: 10 0 6 10;">
+                                <CheckBox fx:id="perm_PURCHASE" text="Purchase — View and create purchase orders / invoices">
+                                    <tooltip><Tooltip text="Allow creating and viewing purchase invoices from vendors."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_PURCHASE_EDIT" text="Purchase Edit — Edit saved purchase invoices">
+                                    <tooltip><Tooltip text="Allow editing a purchase invoice after it has been saved."/></tooltip>
+                                </CheckBox>
+                            </VBox>
+                        </TitledPane>
+
+                        <!-- ── Inventory ───────────────────────────────────── -->
+                        <TitledPane text="🏷️  Inventory" expanded="true"
+                                    style="-fx-font-weight: bold; -fx-font-size: 13px;">
+                            <VBox spacing="6" style="-fx-padding: 10 0 6 10;">
+                                <CheckBox fx:id="perm_INVENTORY_VIEW" text="Inventory View — Browse inventory and stock levels">
+                                    <tooltip><Tooltip text="Allow viewing the inventory screen and stock details."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_STOCK_ADJUSTMENT" text="Stock Adjustment — Make manual stock quantity changes">
+                                    <tooltip><Tooltip text="Allow creating manual stock adjustments (e.g. damage write-offs)."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_EXPIRY_MANAGEMENT" text="Expiry Management — Handle expiry write-offs and returns">
+                                    <tooltip><Tooltip text="Allow expiry write-off and expiry return workflows."/></tooltip>
+                                </CheckBox>
+                            </VBox>
+                        </TitledPane>
+
+                        <!-- ── Finance ─────────────────────────────────────── -->
+                        <TitledPane text="💰  Finance" expanded="false"
+                                    style="-fx-font-weight: bold; -fx-font-size: 13px;">
+                            <VBox spacing="6" style="-fx-padding: 10 0 6 10;">
+                                <CheckBox fx:id="perm_DAY_CLOSURE" text="Day Closure — Perform end-of-day / shift closure">
+                                    <tooltip><Tooltip text="Allow running the daily shift closure and cash reconciliation."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_YEAR_END" text="Year End — Financial year archival (irreversible)">
+                                    <tooltip><Tooltip text="Allow running the year-end financial archival. This is irreversible."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_JOURNAL_VOUCHER" text="Journal Voucher — Create manual journal entries">
+                                    <tooltip><Tooltip text="Allow creating manual journal voucher entries in the general ledger."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_CA_DASHBOARD" text="CA Dashboard — View chartered accountant dashboard">
+                                    <tooltip><Tooltip text="Allow access to the CA / accountant dashboard view."/></tooltip>
+                                </CheckBox>
+                            </VBox>
+                        </TitledPane>
+
+                        <!-- ── GST / Compliance ────────────────────────────── -->
+                        <TitledPane text="🧾  GST / Compliance" expanded="false"
+                                    style="-fx-font-weight: bold; -fx-font-size: 13px;">
+                            <VBox spacing="6" style="-fx-padding: 10 0 6 10;">
+                                <CheckBox fx:id="perm_GST_FILING" text="GST Filing — Generate and submit GST returns">
+                                    <tooltip><Tooltip text="Allow generating GSTR-1, GSTR-3B and other GST return filings."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_E_INVOICE" text="E-Invoice — Manage IRN / e-invoice generation">
+                                    <tooltip><Tooltip text="Allow generating and managing e-invoices (IRN) on the GST portal."/></tooltip>
+                                </CheckBox>
+                            </VBox>
+                        </TitledPane>
+
+                        <!-- ── Reports ─────────────────────────────────────── -->
+                        <TitledPane text="📈  Reports" expanded="false"
+                                    style="-fx-font-weight: bold; -fx-font-size: 13px;">
+                            <VBox spacing="6" style="-fx-padding: 10 0 6 10;">
+                                <CheckBox fx:id="perm_REPORTS_VIEW" text="Reports View — View business reports and dashboards">
+                                    <tooltip><Tooltip text="Allow viewing sales, purchase, and other business reports."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_REPORTS_EXPORT" text="Reports Export — Export reports to PDF / Excel">
+                                    <tooltip><Tooltip text="Allow exporting reports to PDF or Excel format."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_BUSINESS_ASSISTANT" text="Business Assistant — AI-powered business query tool">
+                                    <tooltip><Tooltip text="Allow using the natural-language AI business assistant."/></tooltip>
+                                </CheckBox>
+                            </VBox>
+                        </TitledPane>
+
+                        <!-- ── Clinical ────────────────────────────────────── -->
+                        <TitledPane text="🩺  Clinical" expanded="false"
+                                    style="-fx-font-weight: bold; -fx-font-size: 13px;">
+                            <VBox spacing="6" style="-fx-padding: 10 0 6 10;">
+                                <CheckBox fx:id="perm_CLINICAL_DATA" text="Clinical Data — Access prescription and clinical records">
+                                    <tooltip><Tooltip text="Allow viewing and entering clinical / prescription data (Schedule-X compliance)."/></tooltip>
+                                </CheckBox>
+                            </VBox>
+                        </TitledPane>
+
+                        <!-- ── Master Data ─────────────────────────────────── -->
+                        <TitledPane text="📝  Master Data" expanded="false"
+                                    style="-fx-font-weight: bold; -fx-font-size: 13px;">
+                            <VBox spacing="6" style="-fx-padding: 10 0 6 10;">
+                                <CheckBox fx:id="perm_MASTER_DATA_EDIT" text="Master Data Edit — Edit items, vendors, customers, categories">
+                                    <tooltip><Tooltip text="Allow editing master records such as items, categories, vendors and customers."/></tooltip>
+                                </CheckBox>
+                            </VBox>
+                        </TitledPane>
+
+                        <!-- ── Administration ──────────────────────────────── -->
+                        <TitledPane text="⚙️  Administration" expanded="false"
+                                    style="-fx-font-weight: bold; -fx-font-size: 13px;">
+                            <VBox spacing="6" style="-fx-padding: 10 0 6 10;">
+                                <CheckBox fx:id="perm_USER_MANAGEMENT" text="User Management — Create and manage staff user accounts">
+                                    <tooltip><Tooltip text="Allow creating, editing and deactivating staff user accounts and assigning roles."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_ROLE_MANAGEMENT" text="Role Management — Create roles and configure permissions">
+                                    <tooltip><Tooltip text="Allow accessing this Role Management screen to configure per-role access rights."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_DATABASE_SETTINGS" text="Database Settings — Backup, restore, and DB maintenance">
+                                    <tooltip><Tooltip text="Allow access to the database backup and restore settings."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_AUDIT_LOGS" text="Audit Logs — View system activity and login history">
+                                    <tooltip><Tooltip text="Allow viewing the full system audit log."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_SUPPORT_DIAGNOSTICS" text="Support Diagnostics — Run health checks and diagnostic tools">
+                                    <tooltip><Tooltip text="Allow running support diagnostics and system health checks."/></tooltip>
+                                </CheckBox>
+                                <CheckBox fx:id="perm_SYSTEM_SETTINGS" text="System Settings — Access printer, loyalty and system config">
+                                    <tooltip><Tooltip text="Allow access to the system settings launcher (printer, loyalty, company profile etc.)."/></tooltip>
+                                </CheckBox>
+                            </VBox>
+                        </TitledPane>
+
+                    </VBox>
+                </ScrollPane>
+
+                <!-- Action bar -->
+                <HBox alignment="CENTER_RIGHT" spacing="12"
+                      style="-fx-padding: 14 24; -fx-border-color: -color-border; -fx-border-width: 1 0 0 0; -fx-background-color: -color-bg-subtle;">
+                    <Button fx:id="deleteRoleBtn" text="🗑️  Delete Role" onAction="#handleDeleteRole"
+                            style="-fx-background-color: -color-danger; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8 18; -fx-cursor: hand; -fx-background-radius: 6;"
+                            visible="false" managed="false"/>
+                    <Button fx:id="savePermissionsBtn" text="💾  Save Permissions" onAction="#handleSavePermissions"
+                            style="-fx-background-color: -color-success; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8 18; -fx-cursor: hand; -fx-background-radius: 6;"/>
+                </HBox>
+
+            </VBox>
+        </StackPane>
+    </HBox>
+</VBox>

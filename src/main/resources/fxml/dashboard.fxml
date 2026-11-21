@@ -164,7 +164,7 @@
             </VBox>
         </HBox>
 
-        <!-- Charts Section (Row 3) -->
+        <!-- Charts Section (Row 3: Revenue & Hourly Rush Analytics) -->
         <HBox spacing="16" VBox.vgrow="ALWAYS">
             <!-- Area Chart (Monthly Revenue) -->
             <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card">
@@ -175,10 +175,47 @@
                 </AreaChart>
             </VBox>
 
+            <!-- Hourly Sales Velocity (Option A) -->
+            <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card">
+                <HBox alignment="CENTER_LEFT" spacing="10">
+                    <Label text="Hourly Sales Velocity (Rush Hours)" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
+                    <Region HBox.hgrow="ALWAYS" />
+                    <!-- Filter buttons -->
+                    <HBox spacing="4" style="-fx-background-color: -color-bg-subtle; -fx-background-radius: 6; -fx-padding: 2;">
+                        <Button fx:id="hourlyFilterTodayBtn" text="Today" onAction="#handleHourlyFilterToday"
+                                style="-fx-font-size: 11px; -fx-padding: 3 8; -fx-font-weight: bold; -fx-cursor: hand;" />
+                        <Button fx:id="hourlyFilterWeekBtn" text="7 Days" onAction="#handleHourlyFilterWeek"
+                                style="-fx-font-size: 11px; -fx-padding: 3 8; -fx-cursor: hand;" />
+                        <Button fx:id="hourlyFilterMonthBtn" text="30 Days" onAction="#handleHourlyFilterMonth"
+                                style="-fx-font-size: 11px; -fx-padding: 3 8; -fx-cursor: hand;" />
+                    </HBox>
+                </HBox>
+                <BarChart fx:id="hourlyVelocityChart" animated="false" HBox.hgrow="ALWAYS" prefHeight="300" legendVisible="false" categoryGap="4.0" barGap="1.0">
+                    <xAxis><CategoryAxis side="BOTTOM" label="Hour of Day" animated="false" /></xAxis>
+                    <yAxis><NumberAxis side="LEFT" label="Revenue (₹)" forceZeroInRange="true" /></yAxis>
+                </BarChart>
+            </VBox>
+        </HBox>
+
+        <!-- Charts Section (Row 3.5: Payment Split & Credit Aging Breakdown) -->
+        <HBox spacing="16" VBox.vgrow="ALWAYS">
             <!-- Pie Chart (Payment Split) -->
             <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card" prefWidth="380">
                 <Label text="Payment Collection Split" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
-                <PieChart fx:id="paymentPieChart" animated="false" HBox.hgrow="ALWAYS" prefHeight="300" labelsVisible="false" />
+                <PieChart fx:id="paymentPieChart" animated="false" HBox.hgrow="ALWAYS" prefHeight="280" labelsVisible="false" />
+            </VBox>
+
+            <!-- Bar Chart (Credit Aging Receivables - Option B) -->
+            <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card">
+                <HBox alignment="CENTER_LEFT" spacing="10">
+                    <Label text="Customer Receivables Aging" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
+                    <Region HBox.hgrow="ALWAYS" />
+                    <Label text="Outstanding Balances" styleClass="badge, badge-warning" />
+                </HBox>
+                <BarChart fx:id="creditAgingChart" animated="false" HBox.hgrow="ALWAYS" prefHeight="280" legendVisible="false" categoryGap="16.0" barGap="2.0">
+                    <xAxis><CategoryAxis side="BOTTOM" label="Overdue Period" animated="false" /></xAxis>
+                    <yAxis><NumberAxis side="LEFT" label="Due Amount (₹)" forceZeroInRange="true" /></yAxis>
+                </BarChart>
             </VBox>
         </HBox>
 

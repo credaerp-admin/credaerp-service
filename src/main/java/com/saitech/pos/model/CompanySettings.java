@@ -97,6 +97,9 @@ public class CompanySettings {
     private String geminiModel = "gemini-3.6-flash";
     private boolean whatsappEnabled = true;
 
+    // Day Closure & Shift Management Enforcement (false = optional by default)
+    private boolean dayClosureEnforced = false;
+
     /**
      * Get formatted full address for invoice printing
      */

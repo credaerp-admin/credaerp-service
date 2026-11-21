@@ -89,6 +89,13 @@ public class DashboardController implements Initializable {
     private Label overdueCreditAlertLabel;
     @FXML
     private PieChart paymentPieChart;
+    @FXML
+    private BarChart<String, Number> hourlyVelocityChart;
+    @FXML
+    private BarChart<String, Number> creditAgingChart;
+    @FXML
+    private Button hourlyFilterTodayBtn, hourlyFilterWeekBtn, hourlyFilterMonthBtn;
+    private int selectedHourlyDays = 0;
 
     @FXML
     private HBox footerAlertBar;
@@ -145,6 +152,12 @@ public class DashboardController implements Initializable {
         com.saitech.pos.util.UiUtil.installChartTooltips(paymentPieChart);
         com.saitech.pos.util.UiUtil.installChartTooltips(topItemsChart);
         com.saitech.pos.util.UiUtil.installChartTooltips(topDoctorsChart);
+        if (hourlyVelocityChart != null) {
+            com.saitech.pos.util.UiUtil.installChartTooltips(hourlyVelocityChart);
+        }
+        if (creditAgingChart != null) {
+            com.saitech.pos.util.UiUtil.installChartTooltips(creditAgingChart);
+        }
     }
 
     private void handleSaleCompleted(SaleCompletedEvent event) {
@@ -416,6 +429,8 @@ public class DashboardController implements Initializable {
                 }
                 d.overdueDays = creditSettingsDAO.getOverdueDays();
                 d.overdueCreditStats = customerDAO.getOverdueCreditStats(d.overdueDays);
+                d.hourlySalesVelocity = saleDAO.getHourlySalesVelocity(selectedHourlyDays);
+                d.creditAgingBreakdown = customerDAO.getCreditAgingBreakdown();
                 d.stats = stats;
                 
                 return d;
@@ -463,8 +478,7 @@ public class DashboardController implements Initializable {
         // Show GST-inclusive amounts on both cards so they are comparable (what was billed vs what was paid)
         todaySaleLabel.setText(String.format("Rs. %,.2f",
                 stats.getTodaySaleNet() != null ? stats.getTodaySaleNet() : java.math.BigDecimal.ZERO));
-        todayPurchaseLabel.setText(String.format("Rs. %,.2f",
-                stats.getTodayPurchase() != null ? stats.getTodayPurchase() : java.math.BigDecimal.ZERO));
+        // todayPurchaseLabel set below after privilege check
         expiryLabel.setText(stats.getExpiringSoonItems() + " Items");
 
         BigDecimal monthSale    = stats.getMonthSale()    != null ? stats.getMonthSale()    : java.math.BigDecimal.ZERO; // taxable (ex-GST) — used for margin %
@@ -473,10 +487,25 @@ public class DashboardController implements Initializable {
 
         // Show the total billed amount (incl. GST) — what the pharmacist understands as "total sales"
         monthSaleLabel.setText(String.format("Rs. %,.2f", monthSaleNet));
-        profitLabel.setText(String.format("Rs. %,.2f", grossProfit));
+
+        boolean isPrivileged = com.saitech.pos.util.SessionManager.hasPermission(com.saitech.pos.util.Permission.REPORTS_VIEW);
+        if (isPrivileged) {
+            profitLabel.setText(String.format("Rs. %,.2f", grossProfit));
+            todayPurchaseLabel.setText(String.format("Rs. %,.2f",
+                    stats.getTodayPurchase() != null ? stats.getTodayPurchase() : java.math.BigDecimal.ZERO));
+        } else {
+            profitLabel.setText("[Restricted]");
+            todayPurchaseLabel.setText("[Restricted]");
+        }
 
         if (marginPercentLabel != null) {
-            if (monthSale.compareTo(BigDecimal.ZERO) > 0) {
+            if (!isPrivileged) {
+                marginPercentLabel.setText("");
+                if (costWarningLabel != null) {
+                    costWarningLabel.setVisible(false);
+                    costWarningLabel.setManaged(false);
+                }
+            } else if (monthSale.compareTo(BigDecimal.ZERO) > 0) {
                 // Margin is calculated on taxable value (ex-GST) — correct accounting basis
                 BigDecimal margin = grossProfit.multiply(new BigDecimal("100")).divide(monthSale, 1, java.math.RoundingMode.HALF_UP);
                 marginPercentLabel.setText(String.format("(%,.1f%%)", margin));
@@ -552,6 +581,30 @@ public class DashboardController implements Initializable {
             topDoctorsChart.getData().add(topDoctorsSeries);
         }
 
+        // Hourly Sales Velocity Chart (Option A)
+        if (hourlyVelocityChart != null) {
+            hourlyVelocityChart.getData().clear();
+            XYChart.Series<String, Number> hourlySeries = new XYChart.Series<>();
+            hourlySeries.setName("Hourly Revenue");
+            if (resolvedData.hourlySalesVelocity != null) {
+                resolvedData.hourlySalesVelocity.forEach((hour, amount) ->
+                        hourlySeries.getData().add(new XYChart.Data<>(hour, amount != null ? amount : BigDecimal.ZERO)));
+            }
+            hourlyVelocityChart.getData().add(hourlySeries);
+        }
+
+        // Customer Receivables Aging Chart (Option B)
+        if (creditAgingChart != null) {
+            creditAgingChart.getData().clear();
+            XYChart.Series<String, Number> agingSeries = new XYChart.Series<>();
+            agingSeries.setName("Receivables");
+            if (resolvedData.creditAgingBreakdown != null) {
+                resolvedData.creditAgingBreakdown.forEach((bucket, amount) ->
+                        agingSeries.getData().add(new XYChart.Data<>(bucket, amount != null ? amount : BigDecimal.ZERO)));
+            }
+            creditAgingChart.getData().add(agingSeries);
+        }
+
         // Value at Risk
         valueAtRiskLabel.setText(String.format("Rs. %,.2f", resolvedData.riskValue != null ? resolvedData.riskValue : BigDecimal.ZERO));
 
@@ -605,6 +658,8 @@ public class DashboardController implements Initializable {
         List<ItemBatch> expiringBatches;
         CustomerDAO.OverdueCreditStats overdueCreditStats;
         int overdueDays = CreditSettingsDAO.DEFAULT_OVERDUE_DAYS;
+        Map<String, BigDecimal> hourlySalesVelocity;
+        Map<String, BigDecimal> creditAgingBreakdown;
     }
 
     private void registerLifecycleHooks() {
@@ -621,6 +676,53 @@ public class DashboardController implements Initializable {
     private boolean isViewAttached() {
         // Returns true only when dashboardRoot exists AND has a scene (i.e. is visible)
         return dashboardRoot != null && dashboardRoot.getScene() != null;
+    }
+
+    // Hourly Velocity Filter Handlers
+    @FXML
+    private void handleHourlyFilterToday() {
+        setHourlyFilter(0, hourlyFilterTodayBtn);
+    }
+
+    @FXML
+    private void handleHourlyFilterWeek() {
+        setHourlyFilter(7, hourlyFilterWeekBtn);
+    }
+
+    @FXML
+    private void handleHourlyFilterMonth() {
+        setHourlyFilter(30, hourlyFilterMonthBtn);
+    }
+
+    private void setHourlyFilter(int days, Button selectedBtn) {
+        this.selectedHourlyDays = days;
+        if (hourlyFilterTodayBtn != null) hourlyFilterTodayBtn.setStyle("-fx-font-size: 11px; -fx-padding: 3 8; -fx-cursor: hand;");
+        if (hourlyFilterWeekBtn != null) hourlyFilterWeekBtn.setStyle("-fx-font-size: 11px; -fx-padding: 3 8; -fx-cursor: hand;");
+        if (hourlyFilterMonthBtn != null) hourlyFilterMonthBtn.setStyle("-fx-font-size: 11px; -fx-padding: 3 8; -fx-cursor: hand;");
+        if (selectedBtn != null) selectedBtn.setStyle("-fx-font-size: 11px; -fx-padding: 3 8; -fx-font-weight: bold; -fx-cursor: hand; -fx-background-color: -color-primary; -fx-text-fill: white; -fx-background-radius: 4;");
+
+        // Reload hourly data asynchronously without resetting the entire dashboard
+        javafx.concurrent.Task<Map<String, BigDecimal>> hourlyTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected Map<String, BigDecimal> call() {
+                return saleDAO.getHourlySalesVelocity(days);
+            }
+
+            @Override
+            protected void succeeded() {
+                if (hourlyVelocityChart != null && isViewAttached()) {
+                    hourlyVelocityChart.getData().clear();
+                    XYChart.Series<String, Number> series = new XYChart.Series<>();
+                    series.setName("Hourly Revenue");
+                    Map<String, BigDecimal> map = getValue();
+                    if (map != null) {
+                        map.forEach((hour, amt) -> series.getData().add(new XYChart.Data<>(hour, amt != null ? amt : BigDecimal.ZERO)));
+                    }
+                    hourlyVelocityChart.getData().add(series);
+                }
+            }
+        };
+        BACKGROUND_EXECUTOR.execute(hourlyTask);
     }
 
     // Navigation Handlers

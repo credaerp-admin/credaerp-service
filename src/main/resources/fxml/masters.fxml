@@ -16,7 +16,13 @@
         <!-- User Management -->
         <VBox fx:id="userSetupCard" spacing="10" styleClass="kpi-card" prefWidth="250" style="-fx-padding: 20; -fx-cursor: hand;" onMouseClicked="#handleUserSetup">
             <Label text="👤 User Management" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -color-primary;" />
-            <Label text="Manage staff accounts, roles, and access permissions" wrapText="true" style="-fx-text-fill: -color-text-muted;" />
+            <Label text="Manage staff accounts, credentials, and user status" wrapText="true" style="-fx-text-fill: -color-text-muted;" />
+        </VBox>
+
+        <!-- Role Management -->
+        <VBox fx:id="roleSetupCard" spacing="10" styleClass="kpi-card" prefWidth="250" style="-fx-padding: 20; -fx-cursor: hand;" onMouseClicked="#handleRoleSetup">
+            <Label text="🛡️ Role Management" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -color-primary;" />
+            <Label text="Create custom roles and configure in-depth feature access" wrapText="true" style="-fx-text-fill: -color-text-muted;" />
         </VBox>
 
         <!-- Company Profile -->

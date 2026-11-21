@@ -829,8 +829,8 @@ public class PurchaseDAO {
             }
         }
 
-        String insertSql = "INSERT INTO item_batch (item_id, batch_no, expiry_date, quantity, purchase_rate, mrp, vendor_id, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
+        String insertSql = "INSERT INTO item_batch (item_id, batch_no, expiry_date, quantity, purchase_rate, mrp, vendor_id, tenant_id, pack_size) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
         try (PreparedStatement insertPs = conn.prepareStatement(insertSql)) {
             insertPs.setInt(1, item.getItemId());
             insertPs.setString(2, item.getBatchNo());
@@ -844,6 +844,11 @@ public class PurchaseDAO {
                 insertPs.setNull(7, Types.INTEGER);
             }
             insertPs.setInt(8, tenantId);
+            BigDecimal effectiveBatchPackSize = item.getPackSize() != null && item.getPackSize().compareTo(BigDecimal.ZERO) > 0
+                    ? item.getPackSize()
+                    : (item.getUnitRatio() != null && item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0
+                        ? item.getUnitRatio() : BigDecimal.ONE);
+            insertPs.setBigDecimal(9, effectiveBatchPackSize);
             try (ResultSet rs = insertPs.executeQuery()) {
                 if (rs.next()) {
                     return rs.getInt(1);

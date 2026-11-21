@@ -2520,4 +2520,48 @@ public class SaleDAO {
             logger.error("Error updating IRN status for invoice {}", invoiceId, e);
         }
     }
+
+    /**
+     * Retrieves hourly billing summary (00:00 to 23:00) for a given number of days.
+     * days = 0 means today only, days = 7 means last 7 days, days = 30 means last 30 days.
+     * Returns a linked map with key as formatted hour string (e.g. "09:00", "10:00") and value as total net amount.
+     */
+    public Map<String, BigDecimal> getHourlySalesVelocity(int days) {
+        Map<String, BigDecimal> hourlyMap = new java.util.LinkedHashMap<>();
+        // Pre-fill common retail hours 08:00 - 22:00 for smooth visualization
+        for (int h = 8; h <= 22; h++) {
+            hourlyMap.put(String.format("%02d:00", h), BigDecimal.ZERO);
+        }
+
+        String sql;
+        if (days <= 0) {
+            sql = "SELECT EXTRACT(HOUR FROM invoice_date)::int AS hr, COALESCE(SUM(net_amount), 0) AS total " +
+                  "FROM sales_invoice " +
+                  "WHERE tenant_id = ? AND DATE(invoice_date) = CURRENT_DATE AND (status IS NULL OR status != 'CANCELLED') " +
+                  "GROUP BY hr ORDER BY hr";
+        } else {
+            sql = "SELECT EXTRACT(HOUR FROM invoice_date)::int AS hr, COALESCE(SUM(net_amount), 0) AS total " +
+                  "FROM sales_invoice " +
+                  "WHERE tenant_id = ? AND invoice_date >= CURRENT_DATE - (? * INTERVAL '1 day') AND (status IS NULL OR status != 'CANCELLED') " +
+                  "GROUP BY hr ORDER BY hr";
+        }
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            if (days > 0) {
+                ps.setInt(2, days);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int hr = rs.getInt("hr");
+                    BigDecimal total = JdbcUtil.safeGetBigDecimal(rs, "total");
+                    hourlyMap.put(String.format("%02d:00", hr), total != null ? total : BigDecimal.ZERO);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving hourly sales velocity for days: {}", days, e);
+        }
+        return hourlyMap;
+    }
 }

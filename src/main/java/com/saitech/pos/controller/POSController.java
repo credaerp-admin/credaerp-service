@@ -20,6 +20,8 @@ import com.saitech.pos.model.Item;
 import com.saitech.pos.model.ItemBatch;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleItem;
+import com.saitech.pos.model.AdvanceOrder;
+import com.saitech.pos.model.AdvanceOrderItem;
 import com.saitech.pos.model.SalePayment;
 import com.saitech.pos.model.SaleReturn;
 import com.saitech.pos.util.PrinterUtil;
@@ -498,6 +500,10 @@ public class POSController implements Initializable {
         com.saitech.pos.util.EventBus.clear(com.saitech.pos.event.CheckoutRequestEvent.class);
         com.saitech.pos.util.EventBus.subscribe(
                 com.saitech.pos.event.CheckoutRequestEvent.class, this::handleCheckoutRequest);
+
+        com.saitech.pos.util.EventBus.clear(com.saitech.pos.event.CreateAdvanceOrderRequestEvent.class);
+        com.saitech.pos.util.EventBus.subscribe(
+                com.saitech.pos.event.CreateAdvanceOrderRequestEvent.class, this::handleCreateAdvanceOrderRequest);
                 
         com.saitech.pos.util.EventBus.clear(com.saitech.pos.event.UpdateItemDiscountEvent.class);
         com.saitech.pos.util.EventBus.subscribe(
@@ -655,8 +661,12 @@ public class POSController implements Initializable {
      * The actual count ("7 TABS" -> 7) is parsed from netContent as a fallback.
      */
     private int parsePackCount(SaleItem si) {
+        BigDecimal configuredPack = si.getUnitRatio();
+        if (configuredPack != null && configuredPack.compareTo(BigDecimal.ONE) > 0) {
+            return configuredPack.setScale(0, RoundingMode.HALF_UP).intValue();
+        }
         return com.saitech.pos.util.PharmacyQuantityUtil.effectiveStockMultiplier(
-                null, si.getUnitRatio(), si.getNetContent(), null)
+                null, configuredPack, si.getNetContent(), null)
                 .setScale(0, RoundingMode.HALF_UP)
                 .intValue();
     }
@@ -1365,6 +1375,16 @@ public class POSController implements Initializable {
 
         if (existing.isPresent()) {
             SaleItem existingItem = existing.get();
+            // Refresh pack-size and loose-sale eligibility from live item master / batch.
+            // If pack_size was changed in Inventory since this item was added to the
+            // bill, the new value takes effect the next time the barcode is scanned.
+            BigDecimal effPack = (batch != null && batch.getEffectivePackSize().compareTo(BigDecimal.ONE) > 0)
+                    ? batch.getEffectivePackSize()
+                    : item.getEffectivePackSize();
+            existingItem.setUnitRatio(effPack);
+            existingItem.setNetContent(item.getPackingDisplay());
+            existingItem.setLoose(item.isLooseSale() && item.isLooseSaleEligible());
+
             int requestedTotalPieces = (existingItem.getQuantity() + 1) * existingItem.getUnitRatio().intValue()
                     + existingItem.getLooseQuantity() + existingItem.getFreeQuantity();
 
@@ -1410,7 +1430,10 @@ public class POSController implements Initializable {
             saleItem.setQuantity(1);
             saleItem.setLooseQuantity(0);
             saleItem.setLoose(item.isLooseSale() && item.isLooseSaleEligible());
-            saleItem.setUnitRatio(item.getEffectivePackSize());
+            BigDecimal effectivePack = (batch != null && batch.getEffectivePackSize().compareTo(BigDecimal.ONE) > 0)
+                    ? batch.getEffectivePackSize()
+                    : item.getEffectivePackSize();
+            saleItem.setUnitRatio(effectivePack);
             saleItem.setDiscountPercent(BigDecimal.ZERO);
             saleItem.setTaxPercent(item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO);
             saleItem.setCessPercent(item.getCessPercent() != null ? item.getCessPercent() : BigDecimal.ZERO);
@@ -4245,24 +4268,49 @@ public class POSController implements Initializable {
                 // intentionally left unchanged; remote scans must never fall
                 // through to the batchless MAX_VALUE fallback when the item
                 // has no stock available for sale.
-                long availableStock = !batches.isEmpty()
-                        ? sellable.stream().mapToLong(b -> Math.max(0, b.getQuantity())).sum()
-                        : Math.max(0, item.getCurrentStock());
-                Optional<SaleItem> existingRemoteItem = billItems.stream()
-                        .filter(si -> si.getItemId() == item.getId()
-                                && (batch == null || sameBatchSelection(si, batch)))
-                        .findFirst();
-                long alreadyInCart = existingRemoteItem
-                        .map(si -> (long) si.getTotalPieces()).orElse(0L);
+                //
+                // When a specific batch is selected, guard only against THAT batch's
+                // available quantity — not the item-wide total. This prevents:
+                //   (a) overselling a single batch when total stock > batch stock, and
+                //   (b) the reverse: blocking a valid sale when item.currentStock differs
+                //       from the sellable batch sum (denormalization drift).
+                long availableStock;
+                long alreadyInCart;
+                if (batch != null) {
+                    // Specific batch selected: guard only against that batch's available stock.
+                    // Match by ID (preferred) or batchNo to find the target batch in sellable list.
+                    availableStock = sellable.stream()
+                            .filter(b -> (b.getId() > 0 && b.getId() == batch.getId())
+                                    || Objects.equals(b.getBatchNo(), batch.getBatchNo()))
+                            .mapToLong(b -> Math.max(0, b.getQuantity()))
+                            .sum();
+                    // alreadyInCart: only units of THIS specific batch already in the bill
+                    alreadyInCart = billItems.stream()
+                            .filter(si -> si.getItemId() == item.getId() && sameBatchSelection(si, batch))
+                            .mapToLong(si -> (long) si.getTotalPieces())
+                            .sum();
+                } else {
+                    // No specific batch requested: guard against total sellable stock (all batches summed)
+                    availableStock = !batches.isEmpty()
+                            ? sellable.stream().mapToLong(b -> Math.max(0, b.getQuantity())).sum()
+                            : Math.max(0, item.getCurrentStock());
+                    // alreadyInCart: total units of this item in the bill (any batch)
+                    alreadyInCart = billItems.stream()
+                            .filter(si -> si.getItemId() == item.getId())
+                            .mapToLong(si -> (long) si.getTotalPieces())
+                            .sum();
+                }
                 int packCount = Math.max(1, item.getEffectivePackSize().setScale(0, RoundingMode.HALF_UP).intValue());
                 long requestedStock = alreadyInCart + (long) Math.max(1, qty) * packCount;
                 if (availableStock <= 0 || requestedStock > availableStock) {
                     String message = availableStock <= 0
                             ? "Product is out of stock: " + item.getName()
                             : "Insufficient stock for " + item.getName()
-                                    + ". Available: " + availableStock;
-                    logger.warn("Remote scan rejected by stock guard: barcode={}, item={}, available={}, requested={}, device={}",
-                            barcode, item.getName(), availableStock, requestedStock, event.deviceId());
+                                    + ". Available: " + availableStock
+                                    + (batch != null ? " in batch " + batch.getBatchNo() : "");
+                    logger.warn("Remote scan rejected by stock guard: barcode={}, item={}, batch={}, available={}, requested={}, device={}",
+                            barcode, item.getName(), batch != null ? batch.getBatchNo() : "any",
+                            availableStock, requestedStock, event.deviceId());
                     if (ws != null) {
                         ws.broadcast(com.saitech.pos.service.ScannerWebSocketServer.buildMessage(
                                 "ERROR", m -> {
@@ -4282,6 +4330,22 @@ public class POSController implements Initializable {
 
                 if (existing.isPresent()) {
                     SaleItem existingItem = existing.get();
+                    // Refresh pack-size fields from the live item master / batch on every rescan.
+                    // This ensures that if pack_size was changed in Inventory after the
+                    // item was first added to the bill, the new value takes effect
+                    // immediately without requiring a new bill or clearing the cart.
+                    BigDecimal effPack = (batch != null && batch.getEffectivePackSize().compareTo(BigDecimal.ONE) > 0)
+                            ? batch.getEffectivePackSize()
+                            : item.getEffectivePackSize();
+                    existingItem.setUnitRatio(effPack);
+                    existingItem.setNetContent(item.getPackingDisplay());
+                    existingItem.setLoose(item.isLooseSale() && item.isLooseSaleEligible());
+                    // Also refresh MRP from batch if one is pinned, or from item master
+                    if (batch != null) {
+                        existingItem.setMrp(batch.getMrp() != null ? batch.getMrp() : BigDecimal.ZERO);
+                    } else {
+                        existingItem.setMrp(item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO);
+                    }
                     existingItem.setQuantity(existingItem.getQuantity() + Math.max(1, qty));
                     recalculateItemTaxes(existingItem);
                     int idx = billItems.indexOf(existingItem);
@@ -4314,7 +4378,10 @@ public class POSController implements Initializable {
                         saleItem.setPurchaseRate(item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO);
                         saleItem.setAvailableQuantity(Integer.MAX_VALUE);
                     }
-                    saleItem.setUnitRatio(item.getEffectivePackSize());
+                    BigDecimal effPack = (batch != null && batch.getEffectivePackSize().compareTo(BigDecimal.ONE) > 0)
+                            ? batch.getEffectivePackSize()
+                            : item.getEffectivePackSize();
+                    saleItem.setUnitRatio(effPack);
                     saleItem.setQuantity(Math.max(1, qty));
                     saleItem.setLooseQuantity(0);
                     saleItem.setLoose(item.isLooseSale() && item.isLooseSaleEligible());
@@ -4451,6 +4518,12 @@ public class POSController implements Initializable {
                 java.util.Map<String, Object> res = new java.util.HashMap<>();
                 res.put("item", matched);
                 res.put("batches", batches);
+                // Compute effective sellable stock: use batch sum when batches exist
+                // so the mobile UI shows the same stock figure that the scan guard uses.
+                long sellableStock = !batches.isEmpty()
+                        ? batches.stream().mapToLong(b -> Math.max(0, b.getQuantity())).sum()
+                        : Math.max(0, matched.getCurrentStock());
+                res.put("sellableStock", sellableStock);
                 return res;
             }
 
@@ -4469,13 +4542,19 @@ public class POSController implements Initializable {
                     
                     if (result != null) {
                         Item item = (Item) result.get("item");
+                        long sellableStock = (long) result.get("sellableStock");
                         com.fasterxml.jackson.databind.node.ObjectNode itemNode = root.putObject("item");
                         itemNode.put("id", item.getId());
                         itemNode.put("name", item.getName());
                         itemNode.put("barcode", item.getBarcode());
                         itemNode.put("category", item.getCategoryName());
-                        itemNode.put("currentStock", item.getCurrentStock());
+                        // Send sellableStock (sum of active sellable batches) so the
+                        // displayed stock matches what the scan guard actually enforces.
+                        itemNode.put("currentStock", sellableStock);
                         itemNode.put("mrp", item.getMrp() != null ? item.getMrp().toPlainString() : "0");
+                        itemNode.put("packSize", Math.max(1, item.getEffectivePackSize().setScale(0, RoundingMode.HALF_UP).intValue()));
+                        itemNode.put("allowLooseSale", item.isLooseSale() && item.isLooseSaleEligible());
+                        itemNode.put("packingDisplay", item.getPackingDisplay() != null ? item.getPackingDisplay() : "");
                         
                         @SuppressWarnings("unchecked")
                         java.util.List<com.saitech.pos.model.ItemBatch> batches = (java.util.List<com.saitech.pos.model.ItemBatch>) result.get("batches");
@@ -4499,6 +4578,7 @@ public class POSController implements Initializable {
         });
     }
 
+
     private void handleCatalogSyncRequest(com.saitech.pos.event.CatalogSyncRequestEvent event) {
         AppExecutor.runTask(new Task<java.util.List<Item>>() {
             @Override
@@ -4521,6 +4601,7 @@ public class POSController implements Initializable {
                     com.fasterxml.jackson.databind.node.ArrayNode arr = root.putArray("items");
                     for (Item item : items) {
                         com.fasterxml.jackson.databind.node.ObjectNode n = arr.addObject();
+                        n.put("id",         item.getId());
                         n.put("barcode",    item.getBarcode()       != null ? item.getBarcode()       : "");
                         n.put("name",       item.getName());
                         n.put("mrp",        item.getMrp()           != null ? item.getMrp().toPlainString()           : "0");
@@ -4528,6 +4609,10 @@ public class POSController implements Initializable {
                         n.put("unitCode",   item.getUnitCode()      != null ? item.getUnitCode()      : "");
                         n.put("category",   item.getCategoryName()  != null ? item.getCategoryName()  : "");
                         n.put("availableNetQty", Math.max(0, item.getCurrentStock()));
+                        int packCount = Math.max(1, item.getEffectivePackSize().setScale(0, RoundingMode.HALF_UP).intValue());
+                        n.put("packSize",   packCount);
+                        n.put("allowLooseSale", item.isLooseSale() && item.isLooseSaleEligible());
+                        n.put("packingDisplay", item.getPackingDisplay() != null ? item.getPackingDisplay() : "");
                     }
                     root.put("syncedAt", java.time.Instant.now().toString());
                     ws.send(event.requesterConn(), om.writeValueAsString(root));
@@ -4615,12 +4700,40 @@ public class POSController implements Initializable {
             return;
         }
 
-        // Apply payment mode from phone (Cash / Card / UPI)
+        // Apply Credit Note if specified from mobile
+        if (event.creditNoteNo() != null && !event.creditNoteNo().isBlank()) {
+            String noteNo = event.creditNoteNo().trim();
+            SaleReturn note = saleDAO.getCreditNoteByNo(noteNo);
+            if (note == null || note.getRedeemableAmount().compareTo(BigDecimal.ZERO) <= 0) {
+                com.saitech.pos.service.ScannerWebSocketServer ws =
+                        com.saitech.pos.service.ScannerManager.getInstance().getWsServer();
+                if (ws != null) {
+                    ws.broadcast(com.saitech.pos.service.ScannerWebSocketServer.buildMessage(
+                            "ERROR", m -> m.put("message", "Invalid or already redeemed Credit Note: " + noteNo)));
+                }
+                return;
+            }
+            if (!ensureCreditNoteCustomerContext(note)) {
+                return;
+            }
+            appliedCreditNote = note;
+            if (creditNoteField != null) {
+                creditNoteField.setText(note.getReturnNo());
+            }
+            if (creditBox != null) {
+                creditBox.setVisible(true);
+                creditBox.setManaged(true);
+            }
+            updateTotals();
+        }
+
+        // Apply payment mode from phone (Cash / Card / UPI / Credit / Credit Note)
         String mode = event.paymentMode();
         switch (mode.toLowerCase()) {
             case "card" -> setPaymentModeCard();
             case "upi"  -> setPaymentModeUPI();
             case "credit" -> setPaymentModeCredit();
+            case "credit note", "credit_note" -> applySinglePaymentMode("Credit Note");
             default     -> setPaymentModeCash();
         }
 
@@ -4666,6 +4779,272 @@ public class POSController implements Initializable {
         // patch it there. For now we call saveBill() directly; the broadcast is wired below.
         activeRemoteCheckoutDeviceId = event.deviceId();
         saveBill();
+    }
+
+    private void handleCreateAdvanceOrderRequest(com.saitech.pos.event.CreateAdvanceOrderRequestEvent event) {
+        logger.info("Remote advance order request: device={}, customer={}, phone={}, advancePaid={}, mode={}",
+                event.deviceId(), event.customerName(), event.customerPhone(), event.advanceAmountPaid(), event.paymentMode());
+
+        com.saitech.pos.service.ScannerWebSocketServer ws =
+                com.saitech.pos.service.ScannerManager.getInstance().getWsServer();
+
+        // 1. Validate customer
+        String customerPhone = event.customerPhone() != null ? event.customerPhone().trim() : "";
+        String customerName = event.customerName() != null ? event.customerName().trim() : "";
+        if (customerName.isBlank()) {
+            if (ws != null) {
+                ws.broadcast(com.saitech.pos.service.ScannerWebSocketServer.buildMessage(
+                        "ERROR", m -> m.put("message", "Customer Name is required for Advance Orders.")));
+            }
+            return;
+        }
+
+        // 2. Resolve items: Check if mobile provided specific advance order items (itemsJson)
+        List<AdvanceOrderItem> aoiList = new ArrayList<>();
+        BigDecimal computedTotal = BigDecimal.ZERO;
+
+        if (event.itemsJson() != null && !event.itemsJson().isBlank()) {
+            try {
+                com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper();
+                com.fasterxml.jackson.databind.JsonNode itemsArray = om.readTree(event.itemsJson());
+                if (itemsArray.isArray() && !itemsArray.isEmpty()) {
+                    for (com.fasterxml.jackson.databind.JsonNode itemNode : itemsArray) {
+                        int itemId = itemNode.path("itemId").asInt(0);
+                        if (itemId <= 0 && itemNode.has("id")) {
+                            itemId = itemNode.path("id").asInt(0);
+                        }
+                        String itemName = itemNode.path("itemName").asText("").trim();
+                        if (itemName.isEmpty() && itemNode.has("name")) {
+                            itemName = itemNode.path("name").asText("").trim();
+                        }
+                        String barcode = itemNode.path("barcode").asText("").trim();
+                        int qty = Math.max(1, itemNode.path("quantity").asInt(1));
+                        double mrpVal = itemNode.path("unitMrp").asDouble(0.0);
+                        if (mrpVal <= 0 && itemNode.has("mrp")) {
+                            mrpVal = itemNode.path("mrp").asDouble(0.0);
+                        }
+                        BigDecimal unitMrp = BigDecimal.valueOf(mrpVal);
+
+                        if (itemId <= 0 && !barcode.isEmpty()) {
+                            Item resolved = itemDAO.findByBarcode(barcode);
+                            if (resolved != null) {
+                                itemId = resolved.getId();
+                                if (itemName.isEmpty()) itemName = resolved.getName();
+                                if (unitMrp.compareTo(BigDecimal.ZERO) <= 0 && resolved.getMrp() != null) {
+                                    unitMrp = resolved.getMrp();
+                                }
+                            }
+                        }
+                        if (itemId <= 0 && !itemName.isEmpty()) {
+                            Item exact = itemDAO.findExactByName(itemName);
+                            if (exact != null) {
+                                itemId = exact.getId();
+                                if (unitMrp.compareTo(BigDecimal.ZERO) <= 0 && exact.getMrp() != null) {
+                                    unitMrp = exact.getMrp();
+                                }
+                            }
+                        }
+
+                        if (itemId > 0) {
+                            AdvanceOrderItem aoi = new AdvanceOrderItem();
+                            aoi.setItemId(itemId);
+                            aoi.setItemName(itemName);
+                            aoi.setQuantity(qty);
+                            aoi.setUnitMrp(unitMrp);
+                            aoiList.add(aoi);
+                            computedTotal = computedTotal.add(unitMrp.multiply(BigDecimal.valueOf(qty)));
+                        } else {
+                            logger.warn("Could not resolve itemId for advance order item '{}' (barcode: '{}')", itemName, barcode);
+                        }
+                    }
+                }
+            } catch (Exception ex) {
+                logger.error("Error parsing itemsJson from mobile advance order", ex);
+            }
+        }
+
+        // Fallback to active desktop billItems if no mobile itemsJson was supplied
+        if (aoiList.isEmpty()) {
+            if (billItems.isEmpty()) {
+                if (ws != null) {
+                    ws.broadcast(com.saitech.pos.service.ScannerWebSocketServer.buildMessage(
+                            "ERROR", m -> m.put("message", "No medicines specified for the advance order.")));
+                }
+                return;
+            }
+            for (SaleItem si : billItems) {
+                AdvanceOrderItem aoi = new AdvanceOrderItem();
+                aoi.setItemId(si.getItemId());
+                aoi.setItemName(si.getItemName());
+                aoi.setQuantity(si.getQuantity());
+                aoi.setUnitMrp(si.getMrp() != null ? si.getMrp() : BigDecimal.ZERO);
+                aoiList.add(aoi);
+                if (si.getNetAmount() != null) {
+                    computedTotal = computedTotal.add(si.getNetAmount());
+                }
+            }
+        }
+
+        final List<AdvanceOrderItem> finalAoiList = aoiList;
+        final BigDecimal grandTotal = computedTotal;
+
+        AppExecutor.runTask(new Task<AdvanceOrder>() {
+            @Override
+            protected AdvanceOrder call() throws Exception {
+                // Ensure customer exists or create new
+                Customer customer = null;
+                if (!customerPhone.isEmpty()) {
+                    customer = customerDAO.getCustomerByPhone(customerPhone);
+                }
+                if (customer == null) {
+                    customer = new Customer();
+                    customer.setName(customerName);
+                    customer.setPhone(customerPhone);
+                    try {
+                        customerDAO.saveCustomer(customer);
+                    } catch (Exception e) {
+                        logger.warn("Could not save customer for advance order", e);
+                    }
+                } else if (!customerName.equalsIgnoreCase(customer.getName()) && !customerName.isBlank()) {
+                    customer.setName(customerName);
+                    try {
+                        customerDAO.saveCustomer(customer);
+                    } catch (Exception e) {
+                        logger.warn("Could not update customer name", e);
+                    }
+                }
+
+                // Build AdvanceOrder model
+                AdvanceOrder order = new AdvanceOrder();
+                if (customer != null && customer.getId() > 0) {
+                    order.setCustomerId(customer.getId());
+                }
+                order.setCustomerName(customerName);
+                order.setCustomerPhone(customerPhone);
+                order.setDoctorName(event.doctorName() != null && !event.doctorName().isBlank() ? event.doctorName().trim() : "Self");
+                order.setPrescriptionNo(event.prescriptionNo() != null ? event.prescriptionNo().trim() : null);
+
+                if (event.requiredByDate() != null && !event.requiredByDate().isBlank()) {
+                    try {
+                        order.setRequiredByDate(LocalDate.parse(event.requiredByDate().trim()));
+                    } catch (Exception ex) {
+                        order.setRequiredByDate(LocalDate.now().plusDays(1));
+                    }
+                } else {
+                    order.setRequiredByDate(LocalDate.now().plusDays(1));
+                }
+
+                BigDecimal advancePaid = event.advanceAmountPaid() != null && event.advanceAmountPaid() > 0
+                        ? BigDecimal.valueOf(event.advanceAmountPaid())
+                        : BigDecimal.ZERO;
+                order.setAdvanceAmountPaid(advancePaid);
+                order.setPaymentMode(event.paymentMode() != null && !event.paymentMode().isBlank() ? event.paymentMode() : "Cash");
+                order.setNotes(event.notes() != null && !event.notes().isBlank() ? event.notes().trim() : "Mobile App Order");
+                order.setEstimatedTotalAmount(grandTotal);
+                order.setItems(finalAoiList);
+
+                String orderNo = advanceOrderDAO.createAdvanceOrder(order);
+                if (orderNo == null) {
+                    throw new RuntimeException("Failed to save advance order in database.");
+                }
+                return advanceOrderDAO.getAdvanceOrderByNo(orderNo);
+            }
+
+            @Override
+            protected void succeeded() {
+                AdvanceOrder savedOrder = getValue();
+                if (savedOrder == null) {
+                    if (ws != null) {
+                        ws.broadcast(com.saitech.pos.service.ScannerWebSocketServer.buildMessage(
+                                "ERROR", m -> m.put("message", "Failed to retrieve saved advance order.")));
+                    }
+                    return;
+                }
+
+                // Clear POS cart on desktop only if billItems were used
+                if (event.itemsJson() == null || event.itemsJson().isBlank()) {
+                    resetBillState();
+                    broadcastCartState();
+                }
+
+                // Generate PDF and WhatsApp message
+                String orderNo = savedOrder.getOrderNo();
+                double total = savedOrder.getEstimatedTotalAmount() != null ? savedOrder.getEstimatedTotalAmount().doubleValue() : 0.0;
+                double advPaid = savedOrder.getAdvanceAmountPaid() != null ? savedOrder.getAdvanceAmountPaid().doubleValue() : 0.0;
+                double balance = Math.max(0.0, total - advPaid);
+
+                com.saitech.pos.model.CompanySettings cs =
+                        com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+                String businessName = cs != null && cs.getPharmacyName() != null && !cs.getPharmacyName().isBlank()
+                        ? cs.getPharmacyName() : "CredaRX Pharmacy";
+                String recipientName = savedOrder.getCustomerName() != null && !savedOrder.getCustomerName().isBlank()
+                        ? savedOrder.getCustomerName() : "Customer";
+
+                String whatsappMessage = "Dear " + recipientName
+                        + ",\n\nYour advance order *" + orderNo + "* has been successfully registered at *" + businessName
+                        + "*.\n\nEstimated Total: Rs. " + String.format("%.2f", total)
+                        + "\nAdvance Paid: Rs. " + String.format("%.2f", advPaid)
+                        + "\nBalance Due: Rs. " + String.format("%.2f", balance)
+                        + (savedOrder.getRequiredByDate() != null ? "\nExpected By: " + savedOrder.getRequiredByDate().format(DateTimeFormatter.ofPattern("dd-MMM-yyyy")) : "")
+                        + "\n\nPlease find your advance order receipt attached."
+                        + "\n\nRegards,\n" + businessName;
+
+                String pdfBase64 = null;
+                try {
+                    java.io.File pdfFile = PrinterUtil.generateAdvanceOrderPdfTempFile(savedOrder);
+                    if (pdfFile != null && pdfFile.exists()) {
+                        byte[] fileBytes = java.nio.file.Files.readAllBytes(pdfFile.toPath());
+                        pdfBase64 = java.util.Base64.getEncoder().encodeToString(fileBytes);
+                    }
+                } catch (Exception e) {
+                    logger.error("Failed to generate advance order PDF for mobile share", e);
+                }
+
+                // Generate thermal receipt text
+                StringBuilder sb = new StringBuilder();
+                sb.append("      ADVANCE ORDER RECEIPT      \n");
+                sb.append("--------------------------------\n");
+                sb.append("Order No : ").append(orderNo).append("\n");
+                sb.append("Customer : ").append(savedOrder.getCustomerName()).append("\n");
+                if (savedOrder.getCustomerPhone() != null && !savedOrder.getCustomerPhone().isBlank()) {
+                    sb.append("Phone    : ").append(savedOrder.getCustomerPhone()).append("\n");
+                }
+                sb.append("Date     : ").append(LocalDate.now().format(DateTimeFormatter.ofPattern("dd-MMM-yyyy"))).append("\n");
+                sb.append("--------------------------------\n");
+                if (savedOrder.getItems() != null) {
+                    for (AdvanceOrderItem itm : savedOrder.getItems()) {
+                        double itemTot = (itm.getUnitMrp() != null ? itm.getUnitMrp() : BigDecimal.ZERO)
+                                .multiply(BigDecimal.valueOf(itm.getQuantity())).doubleValue();
+                        sb.append(String.format("%-18s %3d  %7.2f\n",
+                                itm.getItemName().length() > 18 ? itm.getItemName().substring(0, 18) : itm.getItemName(),
+                                itm.getQuantity(),
+                                itemTot));
+                    }
+                }
+                sb.append("--------------------------------\n");
+                sb.append(String.format("Total Amount : Rs. %10.2f\n", total));
+                sb.append(String.format("Advance Paid : Rs. %10.2f\n", advPaid));
+                sb.append(String.format("Balance Due  : Rs. %10.2f\n", balance));
+                sb.append("--------------------------------\n");
+                sb.append(" Thank you! Track with Order No \n");
+
+                if (ws != null) {
+                    ws.broadcastAdvanceOrderCreated(orderNo, total, advPaid, balance, sb.toString(),
+                            pdfBase64, savedOrder.getCustomerName(), savedOrder.getCustomerPhone(), whatsappMessage);
+                }
+
+                showScannerNotification("📋 Advance Order created: " + orderNo, true);
+            }
+
+            @Override
+            protected void failed() {
+                logger.error("Failed to create remote advance order", getException());
+                if (ws != null) {
+                    ws.broadcast(com.saitech.pos.service.ScannerWebSocketServer.buildMessage(
+                            "ERROR", m -> m.put("message", "Error: " + getException().getMessage())));
+                }
+            }
+        });
     }
 
     private void handleMobileBillAcknowledged(com.saitech.pos.event.MobileBillAcknowledgedEvent event) {

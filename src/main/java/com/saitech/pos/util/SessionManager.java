@@ -4,6 +4,8 @@ import com.saitech.pos.model.User;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.Set;
 
 /**
  * Session manager with timeout tracking, role-based access helpers,
@@ -20,6 +22,18 @@ public class SessionManager {
     @Getter
     private static boolean trainingMode;
 
+    /**
+     * Per-session permission cache loaded from {@code role_permissions} DB table at login.
+     * Queried by {@link Permission#isAllowedFor(String)} to enable dynamic RBAC.
+     * Null/empty means: fall back to static enum defaults (pre-V100 or during boot).
+     */
+    private static Set<String> sessionPermissions = Collections.emptySet();
+
+    /** Called by {@link Permission#isAllowedFor(String)} — package-friendly accessor. */
+    public static Set<String> getSessionPermissions() {
+        return sessionPermissions;
+    }
+
     public static void setCurrentUser(User user) {
         currentUser = copyUser(user);
         liveUser = copyUser(user);
@@ -27,6 +41,22 @@ public class SessionManager {
         loginTime = LocalDateTime.now();
         lastActivityTime = LocalDateTime.now();
         lastSessionCheckTime = LocalDateTime.now();
+        // Load per-role permissions from DB into session cache (enables dynamic RBAC)
+        try {
+            if (user != null && user.getRole() != null && user.getTenantId() > 0) {
+                com.saitech.pos.dao.RoleDAO roleDAO = new com.saitech.pos.dao.RoleDAO();
+                Set<String> perms = roleDAO.getPermissionsForRole(user.getRole(), user.getTenantId());
+                sessionPermissions = perms.isEmpty() ? Collections.emptySet() : Collections.unmodifiableSet(perms);
+            } else {
+                sessionPermissions = Collections.emptySet();
+            }
+        } catch (Exception e) {
+            // On any DB failure, fall back to enum-hardcoded defaults gracefully
+            sessionPermissions = Collections.emptySet();
+            org.slf4j.LoggerFactory.getLogger(SessionManager.class)
+                .warn("Could not load role permissions from DB for user={}; falling back to enum defaults",
+                      user != null ? user.getUsername() : "null", e);
+        }
     }
 
     public static int getBaseTenantId() {
@@ -179,6 +209,7 @@ public class SessionManager {
         lastActivityTime = null;
         lastSessionCheckTime = null;
         trainingMode = false;
+        sessionPermissions = Collections.emptySet();
         TenantContext.clear();
     }
 

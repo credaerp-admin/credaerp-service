@@ -34,26 +34,50 @@ public final class BusinessChatService {
     private static final Pattern CUSTOMER_QUERY = Pattern.compile("(?:customer|grahak|client|buyer|udhar|baki|paona)");
 
     public ChatResponse answer(String rawQuestion) {
+        String role = com.saitech.pos.util.SessionManager.getCurrentUser() != null
+                ? com.saitech.pos.util.SessionManager.getCurrentUser().getRole()
+                : "CASHIER";
+        return answer(rawQuestion, role);
+    }
+
+    public ChatResponse answer(String rawQuestion, String userRole) {
         if (!LicenseManager.hasFeature(LicenseFeature.BUSINESS_ASSISTANT)) {
             return new ChatResponse("Business Assistant is not available for the current license.",
                     "license_required", false);
         }
-        return answer(rawQuestion, false);
+        String effectiveRole = (userRole != null && !userRole.isBlank()) ? userRole.trim().toUpperCase() : "CASHIER";
+        return answer(rawQuestion, effectiveRole, false);
     }
 
-    private ChatResponse answer(String rawQuestion, boolean canonicalAttempted) {
+    private ChatResponse answer(String rawQuestion, String userRole, boolean canonicalAttempted) {
         if (containsNonLatinLetter(rawQuestion)) {
             return new ChatResponse("Please type using English letters only. For example: 'ajker bikri koto', 'aaj ka sale', or 'is paracetamol available?'.", "roman_input_only", false);
         }
         String question = normalize(rawQuestion);
         if (question.isBlank()) return new ChatResponse("Please type a business question.", "empty", false);
+
+        boolean canViewProfits = com.saitech.pos.util.Permission.REPORTS_VIEW.isAllowedFor(userRole)
+                && com.saitech.pos.util.Permission.PURCHASE.isAllowedFor(userRole);
+        boolean canViewPurchases = com.saitech.pos.util.Permission.PURCHASE.isAllowedFor(userRole);
+
         if (isGreeting(question)) {
-            return new ChatResponse("👋 Welcome to Creda Business Assistant!\nI can assist you across all key roles in your store:\n\n"
-                    + "• 👑 Owner: 'business overview', 'today profit', 'this month sales'\n"
-                    + "• 💳 Cashier: 'Paracetamol stock', 'substitute of Dolo 650', 'where is Januvia'\n"
-                    + "• 📦 Manager: 'low stock items', 'reorder list', 'fast moving medicines', 'near expiry'\n"
-                    + "• 📑 CA / Accounts: 'this month gst', 'customer pending amount', 'today day closure'\n\n"
-                    + "Type in English, Hinglish, or Banglish (e.g. 'ajker bikri koto', 'kal ka profit', 'vendor baki').", "greeting", false);
+            if (canViewProfits) {
+                return new ChatResponse("👋 Welcome to Creda Business Assistant!\nI can assist you across all key roles in your store:\n\n"
+                        + "• 👑 Owner: 'business overview', 'today profit', 'this month sales'\n"
+                        + "• 💳 Cashier: 'Paracetamol stock', 'substitute of Dolo 650', 'where is Januvia'\n"
+                        + "• 📦 Manager: 'low stock items', 'reorder list', 'fast moving medicines', 'near expiry'\n"
+                        + "• 📑 CA / Accounts: 'this month gst', 'customer pending amount', 'today day closure'\n\n"
+                        + "Type in English, Hinglish, or Banglish (e.g. 'ajker bikri koto', 'kal ka profit', 'vendor baki').", "greeting", false);
+            } else {
+                return new ChatResponse("👋 Welcome to Creda Business Assistant (Cashier Terminal)!\n"
+                        + "Here are some quick things you can ask:\n\n"
+                        + "• 💊 Stock & Rates: 'Paracetamol stock', 'mrp of Crocin', 'Azithromycin rate'\n"
+                        + "• 🔄 Salt Substitutes: 'substitute of Dolo 650', 'Augmentin 625 substitute'\n"
+                        + "• 📍 Medicine Location: 'where is Januvia', 'rack of Pantocid'\n"
+                        + "• 💰 Counter Sales: 'ajker bikri koto', 'today sales', 'cash upi card'\n"
+                        + "• 👥 Customer Balance: 'customer balance Rahul', 'customer list'\n\n"
+                        + "Type in English, Hinglish, or Banglish.", "greeting", false);
+            }
         }
 
         try (Connection connection = DatabaseUtil.getConnection()) {
@@ -64,9 +88,15 @@ public final class BusinessChatService {
             }
             if (requestedPeriod != null) {
                 if (containsAny(question, "profit", "margin", "munafa", "munapha", "labh", "gross profit", "net profit")) {
+                    if (!canViewProfits) {
+                        return new ChatResponse("🔒 Access Denied: Profit and margin metrics are restricted to Store Manager and Owner accounts. Cashiers may query medicine stock, locations, generic substitutes, and sales totals.", "access_denied_profit", false);
+                    }
                     return profitResponse(connection, tenantId, requestedPeriod);
                 }
                 if (containsAny(question, "purchase", "procurement", "kena", "kroy", "kinechi", "inward")) {
+                    if (!canViewPurchases) {
+                        return new ChatResponse("🔒 Access Denied: Purchase rates and supplier procurement history are restricted to Store Manager and Admin accounts.", "access_denied_purchase", false);
+                    }
                     return purchaseResponse(connection, tenantId, requestedPeriod);
                 }
                 if (containsAny(question, "sale", "sales", "bikri", "becha", "collection", "revenue")) {
@@ -81,6 +111,9 @@ public final class BusinessChatService {
                 return amountResponse(connection, tenantId, LocalDate.now(), LocalDate.now(), "Today’s sales");
             }
             if (containsAny(question, "purchase", "procurement", "kena", "kroy", "koto kinechi", "koto purchase", "purchase koto", "inward koto")) {
+                if (!canViewPurchases) {
+                    return new ChatResponse("🔒 Access Denied: Purchase rates and supplier procurement history are restricted to Store Manager and Admin accounts.", "access_denied_purchase", false);
+                }
                 return purchaseResponse(connection, tenantId);
             }
             if (containsAny(question, "daily summary", "today summary", "sales summary", "business summary", "day summary", "ajker hisab", "aaj ka hisab", "daily report")) {
@@ -97,9 +130,15 @@ public final class BusinessChatService {
                 return topCustomerResponse(connection, tenantId);
             }
             if (containsAny(question, "top supplier", "best supplier", "highest supplier", "which supplier supplies most", "vendor purchase ranking")) {
+                if (!canViewPurchases) {
+                    return new ChatResponse("🔒 Access Denied: Supplier purchase rankings are restricted to Store Manager and Admin accounts.", "access_denied_purchase", false);
+                }
                 return topSupplierResponse(connection, tenantId);
             }
             if (containsAny(question, "kon kon vendor", "which vendors", "vendor list", "supplier list", "all vendors", "vendor ache", "supplier ache")) {
+                if (!canViewPurchases) {
+                    return new ChatResponse("🔒 Access Denied: Supplier directory is restricted to Store Manager and Admin accounts.", "access_denied_purchase", false);
+                }
                 return vendorListResponse(connection, tenantId);
             }
             if (containsAny(question, "customer list", "customer names", "customers ache", "customer ache", "kon kon customer", "which customers", "all customers", "grahak list", "client list", "customer count", "how many customers", "total customer", "total customers", "customer details", "customer info", "customer information", "customer data", "customer related")) {
@@ -109,16 +148,22 @@ public final class BusinessChatService {
                 return customerBalanceResponse(connection, tenantId, rawQuestion);
             }
             if (containsAny(question, "vendor due", "vendor balance", "supplier due", "supplier baki", "vendor paona", "supplier paona", "supplier hisab", "vendor baki", "vendor pending", "supplier pending", "pending vendor", "pending supplier", "vendor outstanding", "supplier outstanding", "vendor credit", "supplier credit", "credit to vendor")) {
+                if (!canViewPurchases) {
+                    return new ChatResponse("🔒 Access Denied: Supplier/vendor balance details are restricted to Store Manager and Admin accounts.", "access_denied_purchase", false);
+                }
                 return supplierBalanceResponse(connection, tenantId, rawQuestion);
             }
             // Keep recommendation questions ahead of broad inventory/stock
-            // matching. “What medicine should I order?” is a procurement
+            // matching. "What medicine should I order?" is a procurement
             // decision, not a request to print the whole inventory.
             if (isReorderQuestion(question)) {
+                if (!canViewPurchases) {
+                    return new ChatResponse("🔒 Access Denied: Procurement reorder recommendations are restricted to Store Manager and Admin accounts.", "access_denied_purchase", false);
+                }
                 return reorderRecommendationResponse(connection, tenantId);
             }
             if (isInventorySummaryQuestion(question)) {
-                return inventoryResponse(connection, tenantId, question);
+                return inventoryResponse(connection, tenantId, question, canViewProfits);
             }
             if (containsAny(question, "fast moving", "fast selling", "best selling", "top selling", "which medicine moving", "medicine moving fast", "kon medicine beshi chole", "kon medicine beshi bikri", "popular medicine", "most sold")) {
                 return fastMovingResponse(connection, tenantId);
@@ -130,6 +175,9 @@ public final class BusinessChatService {
                 return dayClosureResponse(connection, tenantId);
             }
             if (containsAny(question, "business overview", "business health", "owner dashboard", "owner summary", "overall business", "complete business", "360 view", "business status", "shop summary", "complete report", "aaj ka complete hisab", "ajker complete hisab", "business kemon", "business kaisa")) {
+                if (!canViewProfits) {
+                    return new ChatResponse("🔒 Access Denied: Business overview with profit and cost metrics is restricted to Store Manager and Owner accounts.", "access_denied_profit", false);
+                }
                 return businessOverviewResponse(connection, tenantId);
             }
             if (containsAny(question, "held bill", "held sale", "parked bill", "saved bill", "pending bill", "hold sale")) {
@@ -139,6 +187,9 @@ public final class BusinessChatService {
                 return advanceOrderResponse(connection, tenantId);
             }
             if (containsAny(question, "purchase invoice", "purchase bill", "supplier invoice", "vendor invoice")) {
+                if (!canViewPurchases) {
+                    return new ChatResponse("🔒 Access Denied: Purchase invoice history is restricted to Store Manager and Admin accounts.", "access_denied_purchase", false);
+                }
                 return purchaseInvoiceResponse(connection, tenantId, rawQuestion);
             }
             if (containsAny(question, "stock adjustment", "inventory adjustment", "stock adjusted", "stock audit", "stock correction")) {
@@ -159,14 +210,20 @@ public final class BusinessChatService {
                 return forecastResponse(connection, tenantId, rawQuestion);
             }
             if (containsAny(question, "data quality", "missing data", "incomplete data", "missing barcode", "missing hsn", "missing rack", "missing purchase rate", "inventory data check", "audit data")) {
+                if (!canViewProfits) {
+                    return new ChatResponse("🔒 Access Denied: Inventory data quality audit with purchase rate gaps is restricted to Store Manager and Admin accounts.", "access_denied_purchase", false);
+                }
                 return dataQualityResponse(connection, tenantId);
             }
             if (containsAny(question, "latest sale", "last sale", "recent sale", "last bill", "latest bill", "last invoice", "recent invoice")) {
                 return latestSaleResponse(connection, tenantId);
             }
             if (containsAny(question, "profit", "margin", "munafa", "munapha", "labh", "lab", "gross profit", "net profit", "profit koto")) {
+                if (!canViewProfits) {
+                    return new ChatResponse("🔒 Access Denied: Profit and margin metrics are restricted to Store Manager and Owner accounts. Cashiers may query medicine stock, locations, generic substitutes, and sales totals.", "access_denied_profit", false);
+                }
                 YearMonth month = YearMonth.now();
-                return profitResponse(connection, tenantId, new DateRange(month.atDay(1), month.atEndOfMonth(), "This month’s"));
+                return profitResponse(connection, tenantId, new DateRange(month.atDay(1), month.atEndOfMonth(), "This month's"));
             }
             if (containsAny(question, "low stock", "reorder", "kom stock", "kom ache", "kam stock", "stock kom", "stock sesh", "out of stock", "short stock")) {
                 return lowStockResponse(connection, tenantId);
@@ -205,14 +262,14 @@ public final class BusinessChatService {
             if (!canonicalAttempted) {
                 String canonicalQuestion = canonicalizeNaturalQuestion(question);
                 if (canonicalQuestion != null && !canonicalQuestion.equals(question)) {
-                    return answer(canonicalQuestion, true);
+                    return answer(canonicalQuestion, userRole, true);
                 }
             }
 
             // Direct entity / product lookup fallback:
             // When a user types a product/medicine name directly ("benadryl", "dolo 650", "crocin"),
             // a barcode, or a customer/supplier name without question keywords:
-            ChatResponse directLookup = tryDirectEntityLookup(connection, tenantId, rawQuestion);
+            ChatResponse directLookup = tryDirectEntityLookup(connection, tenantId, rawQuestion, canViewPurchases);
             if (directLookup != null) {
                 return directLookup;
             }
@@ -748,7 +805,7 @@ public final class BusinessChatService {
         return new ChatResponse("No matching product was found for ‘" + term + "’.", "product", false);
     }
 
-    private ChatResponse tryDirectEntityLookup(Connection c, int tenant, String raw) throws SQLException {
+    private ChatResponse tryDirectEntityLookup(Connection c, int tenant, String raw, boolean canViewPurchases) throws SQLException {
         if (raw == null || raw.trim().length() < 2) return null;
         String term = extractProductTerm(raw);
         if (term.isBlank()) term = raw.trim();
@@ -765,25 +822,27 @@ public final class BusinessChatService {
             return cust;
         }
 
-        // 3. Try supplier search
-        String supSql = "SELECT name, phone, outstanding_balance FROM vendor WHERE tenant_id=? AND is_active=true AND (name ILIKE ? OR phone ILIKE ?) ORDER BY name LIMIT 5";
-        try (PreparedStatement ps = c.prepareStatement(supSql)) {
-            ps.setInt(1, tenant); ps.setString(2, "%" + term + "%"); ps.setString(3, "%" + term + "%");
-            try (ResultSet rs = ps.executeQuery()) {
-                List<String> supRows = new ArrayList<>();
-                while (rs.next()) {
-                    supRows.add("• " + safe(rs.getString(1)) + " (Supplier) — phone " + safe(rs.getString(2)) + ", payable " + money(rs.getBigDecimal(3)));
+        // 3. Try supplier search — only for users who can view purchase/supplier data
+        if (canViewPurchases) {
+            String supSql = "SELECT name, phone, outstanding_balance FROM vendor WHERE tenant_id=? AND is_active=true AND (name ILIKE ? OR phone ILIKE ?) ORDER BY name LIMIT 5";
+            try (PreparedStatement ps = c.prepareStatement(supSql)) {
+                ps.setInt(1, tenant); ps.setString(2, "%" + term + "%"); ps.setString(3, "%" + term + "%");
+                try (ResultSet rs = ps.executeQuery()) {
+                    List<String> supRows = new ArrayList<>();
+                    while (rs.next()) {
+                        supRows.add("• " + safe(rs.getString(1)) + " (Supplier) — phone " + safe(rs.getString(2)) + ", payable " + money(rs.getBigDecimal(3)));
+                    }
+                    if (!supRows.isEmpty()) {
+                        return new ChatResponse(String.join("\n", supRows), "supplier_search", false);
+                    }
                 }
-                if (!supRows.isEmpty()) {
-                    return new ChatResponse(String.join("\n", supRows), "supplier_search", false);
-                }
-            }
-        } catch (SQLException ignored) {}
+            } catch (SQLException ignored) {}
+        }
 
         return null;
     }
 
-    private ChatResponse inventoryResponse(Connection c, int tenant, String question) throws SQLException {
+    private ChatResponse inventoryResponse(Connection c, int tenant, String question, boolean canViewProfits) throws SQLException {
         boolean wantsList = containsAny(question, "list", "kon kon", "which items", "all items");
         if (wantsList) {
             String sql = "SELECT name, current_stock, reorder_level, mrp FROM item WHERE tenant_id=? AND is_active=true ORDER BY name LIMIT 50";
@@ -807,12 +866,16 @@ public final class BusinessChatService {
             ps.setInt(1, tenant);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                return new ChatResponse("Inventory summary:\nActive items: " + rs.getInt(1)
-                        + "\nTotal units: " + rs.getInt(2)
-                        + "\nPurchase-value estimate: " + money(rs.getBigDecimal(3))
-                        + "\nMRP-value estimate: " + money(rs.getBigDecimal(4))
-                        + "\nItems at or below reorder level: " + rs.getInt(5)
-                        + "\nFor batch-wise expiry and stock movement, open Inventory Reports.", "inventory_summary", false);
+                StringBuilder sb = new StringBuilder();
+                sb.append("Inventory summary:\nActive items: ").append(rs.getInt(1))
+                        .append("\nTotal units: ").append(rs.getInt(2));
+                if (canViewProfits) {
+                    sb.append("\nPurchase-value estimate: ").append(money(rs.getBigDecimal(3)));
+                }
+                sb.append("\nMRP-value estimate: ").append(money(rs.getBigDecimal(4)))
+                        .append("\nItems at or below reorder level: ").append(rs.getInt(5))
+                        .append("\nFor batch-wise expiry and stock movement, open Inventory Reports.");
+                return new ChatResponse(sb.toString(), "inventory_summary", false);
             }
         }
     }

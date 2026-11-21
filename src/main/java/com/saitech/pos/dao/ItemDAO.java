@@ -213,6 +213,29 @@ public class ItemDAO {
         return items;
     }
 
+    /**
+     * Loads stocked items (current_stock > 0) for mobile sync to prevent
+     * pushing all 600,000+ items over WebSocket to mobile devices.
+     */
+    public List<Item> getStockedItemsFresh() {
+        List<Item> items = new ArrayList<>();
+        String sql = ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
+                "WHERE i.is_active = true AND i.current_stock > 0 AND i.tenant_id = ? " +
+                "ORDER BY i.name";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    items.add(mapResultSetToItem(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving stocked catalog items for mobile", e);
+        }
+        return items;
+    }
+
     private Item findSingleTemplate(String whereClause, Object... params) {
         String sql = ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS + whereClause;
 
@@ -230,9 +253,49 @@ public class ItemDAO {
             }
         } catch (SQLException e) {
             logger.error("Error finding historical template item", e);
-        }
+    }
+    return null;
+}
+
+public Item findExactByName(String name) {
+    if (name == null || name.trim().isEmpty()) {
         return null;
     }
+    return findSingleTemplate(
+            "WHERE i.is_active = true AND i.tenant_id = ? AND LOWER(i.name) = LOWER(?) ORDER BY i.id ASC LIMIT 1",
+            name.trim());
+}
+
+public List<Item> findResolutionCandidates(String searchText, int limit) {
+    if (searchText == null || searchText.trim().isEmpty()) {
+        return Collections.emptyList();
+    }
+    String trimmed = searchText.trim();
+    List<Item> items = new ArrayList<>();
+    String sql = ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
+            "WHERE i.is_active = true AND i.tenant_id = ? " +
+            "  AND (i.name % ? OR i.name ILIKE ?) " +
+            "ORDER BY similarity(i.name, ?) DESC " +
+            "LIMIT ?";
+
+    try (Connection conn = DatabaseUtil.getConnection();
+         PreparedStatement ps = conn.prepareStatement(sql)) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        ps.setInt(1, tenantId);
+        ps.setString(2, trimmed);
+        ps.setString(3, trimmed + "%");
+        ps.setString(4, trimmed);
+        ps.setInt(5, Math.max(1, limit));
+        try (ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                items.add(mapResultSetToItem(rs));
+            }
+        }
+    } catch (SQLException e) {
+        logger.error("Error finding resolution candidates for: {}", trimmed, e);
+    }
+    return items;
+}
 
     public List<Item> getItemsPaginated(int offset, int limit) {
         List<Item> items = new ArrayList<>();
@@ -713,7 +776,13 @@ public class ItemDAO {
 
     public List<ItemBatch> getBatchesForItem(int itemId) {
         List<ItemBatch> batches = new ArrayList<>();
-        String sql = "SELECT ib.*, i.name as item_name, i.net_content, i.pack_size, i.ratio, v.name as vendor_name FROM item_batch ib " +
+        // Select ib.pack_size first (batch-specific), fall back to item.pack_size and item.ratio.
+        // This allows each batch to carry its own pack configuration independently of
+        // the current item master value (e.g. old 10-pack batches and new 15-pack batches
+        // can coexist for the same medicine).
+        String sql = "SELECT ib.*, i.name as item_name, i.net_content, " +
+                "COALESCE(NULLIF(ib.pack_size, 0), NULLIF(i.pack_size, 0), i.ratio) as effective_pack_size, " +
+                "i.ratio, v.name as vendor_name FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id " +
                 "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = ib.tenant_id " +
                 "WHERE ib.item_id = ? AND ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ? " +
@@ -739,10 +808,8 @@ public class ItemDAO {
                     batch.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
                     batch.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                     batch.setNetContent(JdbcUtil.safeGetString(rs, "net_content"));
-                    BigDecimal psVal = JdbcUtil.safeGetBigDecimal(rs, "pack_size");
-                    if (psVal == null || psVal.compareTo(BigDecimal.ONE) <= 0) {
-                        psVal = JdbcUtil.safeGetBigDecimal(rs, "ratio");
-                    }
+                    // effective_pack_size = ib.pack_size ?? i.pack_size ?? i.ratio
+                    BigDecimal psVal = JdbcUtil.safeGetBigDecimal(rs, "effective_pack_size");
                     batch.setPackSize(psVal);
                     batches.add(batch);
                 }
@@ -752,6 +819,7 @@ public class ItemDAO {
         }
         return batches;
     }
+
 
     public List<ItemBatch> getBatchesForSale(int itemId) {
         return getBatchesForSale(itemId, null);

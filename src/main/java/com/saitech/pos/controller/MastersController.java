@@ -44,6 +44,24 @@ public class MastersController implements Initializable {
     }
 
     @FXML
+    private void handleRoleSetup() {
+        try {
+            FXMLLoader loader = createSettingsLoader("/fxml/role_management.fxml");
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Role Management - Permissions & Access Control");
+            Window owner = UiUtil.getActiveWindow();
+            UiUtil.configureModal(dialogStage, owner);
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error showing role management dialog", e);
+            AlertUtil.showError("Error", "Could not open Role Management: " + e.getMessage());
+        }
+    }
+
+    @FXML
     private void handleCheckForUpdates() {
         AlertUtil.showInfo("Checking for Updates", com.saitech.pos.util.FeatureFlags.getBrandName() + " is checking for the latest release. Please wait...");
         com.saitech.pos.service.AutoUpdateService.getInstance().checkForUpdates(true, null);

@@ -307,6 +307,57 @@ public class CustomerDAO {
         return false;
     }
 
+    /**
+     * Calculates customer credit aging breakdown across buckets:
+     * - "0-15 Days"
+     * - "16-30 Days"
+     * - "31-60 Days"
+     * - "60+ Days"
+     * Returns a linked map of Bucket -> Total Outstanding Amount.
+     */
+    public java.util.Map<String, BigDecimal> getCreditAgingBreakdown() {
+        java.util.Map<String, BigDecimal> agingMap = new java.util.LinkedHashMap<>();
+        agingMap.put("0-15 Days", BigDecimal.ZERO);
+        agingMap.put("16-30 Days", BigDecimal.ZERO);
+        agingMap.put("31-60 Days", BigDecimal.ZERO);
+        agingMap.put("60+ Days", BigDecimal.ZERO);
+
+        String sql = "SELECT " +
+                "  CASE " +
+                "    WHEN days_old <= 15 THEN '0-15 Days' " +
+                "    WHEN days_old <= 30 THEN '16-30 Days' " +
+                "    WHEN days_old <= 60 THEN '31-60 Days' " +
+                "    ELSE '60+ Days' " +
+                "  END AS age_bucket, " +
+                "  COALESCE(SUM(current_balance), 0) AS bucket_total " +
+                "FROM ( " +
+                "  SELECT c.id, c.current_balance, " +
+                "    COALESCE(CURRENT_DATE - MIN(l.transaction_date), 0) AS days_old " +
+                "  FROM customer c " +
+                "  JOIN customer_ledger l ON l.customer_id = c.id AND l.tenant_id = c.tenant_id " +
+                "  WHERE c.tenant_id = ? AND c.current_balance > 0 AND l.debit_amount > 0 " +
+                "  GROUP BY c.id, c.current_balance " +
+                ") sub " +
+                "GROUP BY age_bucket";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String bucket = rs.getString("age_bucket");
+                    BigDecimal total = JdbcUtil.safeGetBigDecimal(rs, "bucket_total");
+                    if (bucket != null && agingMap.containsKey(bucket)) {
+                        agingMap.put(bucket, total != null ? total : BigDecimal.ZERO);
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving credit aging breakdown", e);
+        }
+        return agingMap;
+    }
+
     private Customer mapResultSetToCustomer(ResultSet rs) throws SQLException {
         Customer customer = new Customer();
         customer.setId(JdbcUtil.safeGetInt(rs, "id"));

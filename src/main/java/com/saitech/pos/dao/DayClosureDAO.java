@@ -32,7 +32,25 @@ public class DayClosureDAO {
         return LocalDateTime.now().minusHours(6).toLocalDate();
     }
 
+    /**
+     * Checks if Day Closure / Shift management is enforced for the current tenant.
+     * When false (default), Day Closure is optional and billing/purchasing/returns
+     * are never blocked by till status.
+     */
+    public static boolean isDayClosureEnforced() {
+        try {
+            com.saitech.pos.model.CompanySettings settings = CompanySettingsDAO.getCachedSettings();
+            return settings != null && settings.isDayClosureEnforced();
+        } catch (Exception e) {
+            logger.debug("Could not determine day closure enforcement setting: {}", e.getMessage());
+            return false;
+        }
+    }
+
     public boolean hasActiveShift() {
+        if (!isDayClosureEnforced()) {
+            return true;
+        }
         String sql = "SELECT 1 FROM day_closure WHERE UPPER(status) = 'OPEN' AND closure_date = (CURRENT_TIMESTAMP - INTERVAL '6 hours')::DATE AND tenant_id = ? LIMIT 1";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -47,6 +65,9 @@ public class DayClosureDAO {
     }
 
     public boolean hasStaleOpenShift() {
+        if (!isDayClosureEnforced()) {
+            return false;
+        }
         return findStaleShift() != null;
     }
 
@@ -54,6 +75,9 @@ public class DayClosureDAO {
      * Message shown when billing/purchase is blocked due to shift state.
      */
     public String getTransactionBlockMessage() {
+        if (!isDayClosureEnforced()) {
+            return "";
+        }
         DayClosure stale = findStaleShift();
         if (stale != null) {
             return "An unclosed shift from " + stale.getClosureDate()
@@ -71,6 +95,9 @@ public class DayClosureDAO {
      * Finds the oldest unclosed shift from a previous date.
      */
     public DayClosure findStaleShift() {
+        if (!isDayClosureEnforced()) {
+            return null;
+        }
         // A shift is stale if it was started on a previous business day and is still OPEN.
         // This is used for reconciliation guidance in the management UI.
         String sql = "SELECT * FROM day_closure WHERE closure_date < (CURRENT_TIMESTAMP - INTERVAL '6 hours')::DATE AND UPPER(status) = 'OPEN' AND tenant_id = ? ORDER BY closure_date ASC LIMIT 1";

@@ -500,9 +500,7 @@ public class UserDAO {
              PreparedStatement insertStmt = conn.prepareStatement(insertSql)) {
             insertRole(insertStmt, "ADMIN", "Administrator with full access");
             insertRole(insertStmt, "MANAGER", "Manager with elevated privileges");
-            insertRole(insertStmt, "PHARMACIST", "Licensed pharmacist with dispensing and inventory access");
-            insertRole(insertStmt, "CASHIER", "Cashier with basic POS access");
-            insertRole(insertStmt, "STAFF", "Legacy staff role with limited sales and inventory access");
+            insertRole(insertStmt, "CASHIER", "Cashier with POS, returns, and inventory view access");
         } catch (SQLException e) {
             logger.error("Failed to initialize roles", e);
         }

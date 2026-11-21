@@ -317,6 +317,9 @@ public class MainController implements Initializable {
     }
 
     private boolean hasOpenShift() {
+        if (!DayClosureDAO.isDayClosureEnforced()) {
+            return false;
+        }
         DayClosureDAO dao = new DayClosureDAO();
         return dao.hasActiveShift() || dao.findStaleShift() != null;
     }
@@ -332,6 +335,9 @@ public class MainController implements Initializable {
     }
 
     private void checkShiftStatusOnStartup() {
+        if (!DayClosureDAO.isDayClosureEnforced()) {
+            return;
+        }
         javafx.application.Platform.runLater(() -> {
             try {
                 com.saitech.pos.dao.DayClosureDAO dcDAO = new com.saitech.pos.dao.DayClosureDAO();

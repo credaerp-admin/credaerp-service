@@ -37,8 +37,20 @@ public final class PharmacyQuantityUtil {
         return packPrice.multiply(effectivePackCount).setScale(2, RoundingMode.HALF_UP);
     }
 
+    private static final Pattern EXPLICIT_NAME_PACK_PATTERN =
+            Pattern.compile("(?:STRIP\\s+OF\\s+|BOX\\s+OF\\s+|PACK\\s+OF\\s+|1\\s*[xX*]\\s*)(\\d+)|\\b(\\d+)\\s*'\\s*S\\b|\\b(\\d+)\\s*S\\b|(?:\\[|\\(|\\b)(\\d+)\\s*(?:TAB|TABLET|CAP|CAPSULE|PILL|PC|NOS|STRIP)S?(?:\\]|\\)|\\b)");
+
+    private static final java.util.Set<Integer> COMMON_DOSAGE_STRENGTHS = java.util.Set.of(
+            1, 2, 4, 5, 8, 10, 16, 20, 25, 40, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 625, 650, 800, 1000
+    );
+
     public static BigDecimal effectiveStockMultiplier(BigDecimal packSize, BigDecimal unitRatio,
                                                        String netContent, String unitCode) {
+        return effectiveStockMultiplier(packSize, unitRatio, netContent, unitCode, null);
+    }
+
+    public static BigDecimal effectiveStockMultiplier(BigDecimal packSize, BigDecimal unitRatio,
+                                                       String netContent, String unitCode, String name) {
         if (isWholeContainerStock(unitCode, netContent)) {
             return BigDecimal.ONE;
         }
@@ -53,7 +65,38 @@ public final class PharmacyQuantityUtil {
             return parsedDiscreteCount;
         }
 
+        if (name != null && !name.isBlank()) {
+            BigDecimal parsedFromName = parseDiscreteCountFromName(name);
+            if (parsedFromName.compareTo(BigDecimal.ONE) > 0) {
+                return parsedFromName;
+            }
+        }
+
         return configured;
+    }
+
+    public static BigDecimal parseDiscreteCountFromName(String name) {
+        if (name == null || name.isBlank()) return BigDecimal.ONE;
+        String upper = name.toUpperCase(Locale.ENGLISH).trim();
+        Matcher m = EXPLICIT_NAME_PACK_PATTERN.matcher(upper);
+        while (m.find()) {
+            String digits = m.group(1) != null ? m.group(1) : (m.group(2) != null ? m.group(2) : (m.group(3) != null ? m.group(3) : m.group(4)));
+            if (digits != null) {
+                try {
+                    int val = Integer.parseInt(digits);
+                    if (val > 1) {
+                        boolean isExplicit = m.group(1) != null || m.group(2) != null || m.group(3) != null;
+                        if (isExplicit && val <= 500) {
+                            return BigDecimal.valueOf(val);
+                        }
+                        if (!COMMON_DOSAGE_STRENGTHS.contains(val) && val <= 120) {
+                            return BigDecimal.valueOf(val);
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+        return BigDecimal.ONE;
     }
 
     public static BigDecimal computeNetQuantityUnits(int packs, int looseUnits, BigDecimal packSize,

@@ -69,7 +69,18 @@ public class Item {
     private String unitCode;
 
     public String getPackingDisplay() {
-        return formatPackingDisplay(netContent, unitCode);
+        String pd = formatPackingDisplay(netContent, unitCode);
+        BigDecimal eff = getEffectivePackSize();
+        boolean isBareUnit = pd == null || pd.isBlank() 
+                || pd.equalsIgnoreCase("TAB") || pd.equalsIgnoreCase("TABS") || pd.equalsIgnoreCase("TABLET") || pd.equalsIgnoreCase("TABLETS")
+                || pd.equalsIgnoreCase("CAP") || pd.equalsIgnoreCase("CAPS") || pd.equalsIgnoreCase("CAPSULE") || pd.equalsIgnoreCase("CAPSULES")
+                || pd.equalsIgnoreCase("STRIP") || pd.equalsIgnoreCase("STRIPS")
+                || pd.equalsIgnoreCase("NOS") || pd.equalsIgnoreCase("PIECE") || pd.equalsIgnoreCase("PCS")
+                || pd.equalsIgnoreCase("1 Unit");
+        if (isBareUnit && eff.compareTo(BigDecimal.ONE) > 0) {
+            return "Pack of " + eff.intValue();
+        }
+        return pd;
     }
 
     public static String formatPackingDisplay(String netContent, String unitCode) {
@@ -143,7 +154,7 @@ public class Item {
 
     public BigDecimal getEffectivePackSize() {
         return com.saitech.pos.util.PharmacyQuantityUtil.effectiveStockMultiplier(
-                packSize, ratio, netContent, unitCode);
+                packSize, ratio, netContent, unitCode, name);
     }
 
     public BigDecimal getDerivedUnitSalePrice() {

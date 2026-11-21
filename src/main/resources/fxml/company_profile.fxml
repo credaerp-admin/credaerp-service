@@ -245,6 +245,13 @@
                 </GridPane>
             </TitledPane>
 
+            <TitledPane text="Day Closure &amp; Shift Management" expanded="true">
+                <VBox spacing="8" style="-fx-padding: 10;">
+                    <CheckBox fx:id="dayClosureEnforcedCheck" text="Enforce Day Closure &amp; Shift Management" style="-fx-font-weight: bold; -fx-font-size: 13px;" />
+                    <Label text="When enabled (checked), cashiers must start a shift in the morning before billing/purchasing and reconcile the till before exiting the application. When disabled (unchecked, default), Day Closure is optional and transactions are never blocked." wrapText="true" style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" />
+                </VBox>
+            </TitledPane>
+
             <TitledPane fx:id="ownerReportSettingsPane" text="Owner Daily Operations Report" expanded="true">
                 <VBox spacing="8" style="-fx-padding: 10;">
                     <Label text="Automatically email the owner a daily sales, returns, procurement, payment, inventory and accounting report using Gmail." style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" wrapText="true" />

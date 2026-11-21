@@ -173,7 +173,7 @@ public class CustomerPaymentController implements Initializable {
                 return;
             }
 
-            if (dayClosureDAO.isDateClosed(paymentDate.getValue())) {
+            if (DayClosureDAO.isDayClosureEnforced() && dayClosureDAO.isDateClosed(paymentDate.getValue())) {
                 showAlert(Alert.AlertType.WARNING, "Closed Business Day",
                         "Business day " + paymentDate.getValue() + " has already been CLOSED.\n\n"
                         + "Reason: Day closure has already been completed for this date.\n"

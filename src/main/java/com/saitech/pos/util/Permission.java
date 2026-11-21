@@ -22,7 +22,7 @@ public enum Permission {
 
     // ─── Returns ───────────────────────────────────────────────
     /** Processing a sale return / credit note */
-    SALE_RETURN("PHARMACIST", "MANAGER", "ADMIN"),
+    SALE_RETURN("CASHIER", "PHARMACIST", "MANAGER", "ADMIN"),
     /** Processing a purchase return to vendor */
     PURCHASE_RETURN("MANAGER", "ADMIN"),
 
@@ -34,7 +34,7 @@ public enum Permission {
 
     // ─── Inventory ─────────────────────────────────────────────
     /** Viewing and browsing the inventory screen */
-    INVENTORY_VIEW("PHARMACIST", "MANAGER", "ADMIN"),
+    INVENTORY_VIEW("CASHIER", "PHARMACIST", "MANAGER", "ADMIN"),
     /** Making manual stock adjustments */
     STOCK_ADJUSTMENT("PHARMACIST", "MANAGER", "ADMIN"),
     /** Expiry write-off and expiry return workflows */
@@ -75,6 +75,8 @@ public enum Permission {
     // ─── Administration ─────────────────────────────────────────
     /** User account creation, role assignment, password resets */
     USER_MANAGEMENT("ADMIN"),
+    /** Creating, editing and configuring per-role permission sets */
+    ROLE_MANAGEMENT("ADMIN"),
     /** Database settings, backup, and restore */
     DATABASE_SETTINGS("ADMIN"),
     /** Viewing the audit log */
@@ -91,10 +93,25 @@ public enum Permission {
     }
 
     /**
-     * Returns true if the given role name (case-insensitive) has this permission.
+     * Returns true if the given role name has this permission.
+     *
+     * <p>Resolution order:
+     * <ol>
+     *   <li>If {@link SessionManager} has a live session permission cache (populated from
+     *       {@code role_permissions} DB table at login), use that — enables fully dynamic RBAC.</li>
+     *   <li>Otherwise fall back to the hardcoded {@code allowedRoles} set in this enum constant,
+     *       which mirrors the original static behaviour (safe fallback, used during first-boot
+     *       before the DB migration has run or when SessionManager is not yet initialised).</li>
+     * </ol>
      */
     public boolean isAllowedFor(String role) {
         if (role == null) return false;
+        // Prefer live DB-backed session cache if available
+        java.util.Set<String> sessionPerms = SessionManager.getSessionPermissions();
+        if (sessionPerms != null && !sessionPerms.isEmpty()) {
+            return sessionPerms.contains(this.name());
+        }
+        // Static enum fallback
         return allowedRoles.contains(role.trim().toUpperCase());
     }
 

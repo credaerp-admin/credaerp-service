@@ -132,8 +132,8 @@ public class CompanySettingsDAO {
                 "ped_enabled, ped_provider, ped_connection_mode, ped_ip_address, ped_config, " +
                 "phonepe_merchant_id, phonepe_terminal_id, phonepe_salt_key, phonepe_salt_index, " +
                 "address_line_2, cin_no, footer_message, gst_no, drug_license_no, fssai_no, " +
-                "loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, e_invoice_enabled, valuation_method, is_composition_scheme, gst_filing_scheme, annual_aggregate_turnover, gemini_api_key, gemini_model, whatsapp_enabled, print_orientation, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, e_invoice_enabled, valuation_method, is_composition_scheme, gst_filing_scheme, annual_aggregate_turnover, gemini_api_key, gemini_model, whatsapp_enabled, print_orientation, day_closure_enforced, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -146,7 +146,8 @@ public class CompanySettingsDAO {
             ps.setString(55, s.getGeminiModel());
             ps.setBoolean(56, s.isWhatsappEnabled());
             ps.setString(57, normalizePrintOrientation(s.getPrintOrientation()));
-            ps.setInt(58, TenantContext.getCurrentTenantId());
+            ps.setBoolean(58, s.isDayClosureEnforced());
+            ps.setInt(59, TenantContext.getCurrentTenantId());
             int affected = ps.executeUpdate();
             if (affected > 0) {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -172,7 +173,7 @@ public class CompanySettingsDAO {
                 "ped_enabled=?, ped_provider=?, ped_connection_mode=?, ped_ip_address=?, ped_config=?, " +
                 "phonepe_merchant_id=?, phonepe_terminal_id=?, phonepe_salt_key=?, phonepe_salt_index=?, " +
                 "address_line_2=?, cin_no=?, footer_message=?, gst_no=?, drug_license_no=?, fssai_no=?, " +
-                "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, e_invoice_enabled=?, valuation_method=?, is_composition_scheme=?, gst_filing_scheme=?, annual_aggregate_turnover=?, gemini_api_key=?, gemini_model=?, whatsapp_enabled=?, print_orientation=?, " +
+                "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, e_invoice_enabled=?, valuation_method=?, is_composition_scheme=?, gst_filing_scheme=?, annual_aggregate_turnover=?, gemini_api_key=?, gemini_model=?, whatsapp_enabled=?, print_orientation=?, day_closure_enforced=?, " +
                 "updated_at=CURRENT_TIMESTAMP " +
                 "WHERE id=? AND tenant_id=?";
 
@@ -187,8 +188,9 @@ public class CompanySettingsDAO {
             ps.setString(55, s.getGeminiModel());
             ps.setBoolean(56, s.isWhatsappEnabled());
             ps.setString(57, normalizePrintOrientation(s.getPrintOrientation()));
-            ps.setInt(58, s.getId());
-            ps.setInt(59, TenantContext.getCurrentTenantId());
+            ps.setBoolean(58, s.isDayClosureEnforced());
+            ps.setInt(59, s.getId());
+            ps.setInt(60, TenantContext.getCurrentTenantId());
             boolean result = ps.executeUpdate() > 0;
             if (result) {
                 tenantCache.put(TenantContext.getCurrentTenantId(), s);
@@ -329,6 +331,11 @@ public class CompanySettingsDAO {
         } catch (java.sql.SQLException e) {
             s.setWhatsappEnabled(true);
         }
+        try {
+            s.setDayClosureEnforced(rs.getBoolean("day_closure_enforced"));
+        } catch (java.sql.SQLException e) {
+            s.setDayClosureEnforced(false);
+        }
         if (s.getValuationMethod() == null || s.getValuationMethod().isBlank()) {
             s.setValuationMethod("WEIGHTED_AVERAGE");
         }
@@ -371,6 +378,7 @@ public class CompanySettingsDAO {
         s.setLoyaltyPointsPer100(1);
         s.setLoyaltyMinimumRedeemPoints(100);
         s.setLoyaltyValuePerPoint(java.math.BigDecimal.ONE);
+        s.setDayClosureEnforced(false);
         return s;
     }
 }

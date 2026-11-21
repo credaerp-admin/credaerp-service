@@ -317,15 +317,19 @@ public class WhatsAppUtil {
                 .replace("+", "%20");
         String url = "https://web.whatsapp.com/send?phone=" + cleanPhone + "&text=" + encodedText;
 
-        ButtonType openButton = new ButtonType("Open WhatsApp", ButtonBar.ButtonData.OK_DONE);
+        ButtonType openWebButton = new ButtonType("WhatsApp Web", ButtonBar.ButtonData.OK_DONE);
+        ButtonType openAppButton = new ButtonType("WhatsApp Desktop App", ButtonBar.ButtonData.OTHER);
         ButtonType copyButton = new ButtonType("Copy PDF + Message", ButtonBar.ButtonData.HELP);
         ButtonType cancelButton = new ButtonType("Cancel", ButtonBar.ButtonData.CANCEL_CLOSE);
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
         alert.setTitle("Share via WhatsApp");
         alert.setHeaderText(documentTitle);
-        alert.setContentText("WhatsApp availability cannot be verified automatically for this number.\n\n"
-                + "If WhatsApp reports that the number is unavailable, use 'Copy PDF + Message' and share it through another channel.");
-        alert.getButtonTypes().setAll(openButton, copyButton, cancelButton);
+        alert.setContentText("Choose how to share with " + cleanPhone + ":\n\n"
+                + "• WhatsApp Web: Opens in browser\n"
+                + "• WhatsApp Desktop App: Launches installed desktop app\n"
+                + "• Copy PDF + Message: Ready in clipboard for manual paste\n\n"
+                + "The PDF and message are already copied to your clipboard.");
+        alert.getButtonTypes().setAll(openWebButton, openAppButton, copyButton, cancelButton);
 
         Optional<ButtonType> choice = alert.showAndWait();
         if (choice.isEmpty() || choice.get() == cancelButton) {
@@ -338,13 +342,18 @@ public class WhatsAppUtil {
             copied.showAndWait();
             return;
         }
+
+        String targetUrl = (choice.get() == openAppButton)
+                ? "whatsapp://send?phone=" + cleanPhone + "&text=" + encodedText
+                : "https://web.whatsapp.com/send?phone=" + cleanPhone + "&text=" + encodedText;
+
         try {
-            if (!openWhatsAppUrl(url)) {
-                showBrowserFallback(url, documentTitle);
+            if (!openWhatsAppUrl(targetUrl)) {
+                showBrowserFallback(targetUrl, documentTitle);
             }
         } catch (Exception e) {
             logger.error("Failed to open WhatsApp URL for {}", documentTitle, e);
-            showBrowserFallback(url, documentTitle);
+            showBrowserFallback(targetUrl, documentTitle);
         }
     }
 
@@ -371,6 +380,12 @@ public class WhatsAppUtil {
 
     /** Reuses the active WhatsApp Web tab on macOS instead of opening a new tab per document. */
     private static boolean openWhatsAppUrl(String url) throws Exception {
+        if (url.startsWith("whatsapp://")) {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(new URI(url));
+                return true;
+            }
+        }
         if (System.getProperty("os.name", "").toLowerCase().contains("mac")) {
             String scriptUrl = url.replace("\\", "\\\\").replace("\"", "\\\"");
             String chromeScript = "tell application \"Google Chrome\"\n"

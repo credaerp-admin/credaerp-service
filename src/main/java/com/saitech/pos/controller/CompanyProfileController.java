@@ -80,6 +80,8 @@ public class CompanyProfileController implements Initializable {
     @FXML
     private CheckBox whatsappEnabledCheck;
     @FXML
+    private CheckBox dayClosureEnforcedCheck;
+    @FXML
     private CheckBox showGstOnBillCheck;
     @FXML
     private CheckBox showLicenseOnBillCheck;
@@ -260,6 +262,9 @@ public class CompanyProfileController implements Initializable {
         if (whatsappEnabledCheck != null) {
             whatsappEnabledCheck.setSelected(settings.isWhatsappEnabled());
         }
+        if (dayClosureEnforcedCheck != null) {
+            dayClosureEnforcedCheck.setSelected(settings.isDayClosureEnforced());
+        }
         if (gstFilingSchemeCombo != null) {
             String scheme = settings.getGstFilingScheme() != null ? settings.getGstFilingScheme().toUpperCase() : "MONTHLY";
             String target = gstFilingSchemeCombo.getItems().stream()
@@ -398,6 +403,7 @@ public class CompanyProfileController implements Initializable {
         if (showGstOnBillCheck != null) showGstOnBillCheck.setDisable(busy);
         if (showLicenseOnBillCheck != null) showLicenseOnBillCheck.setDisable(busy);
         if (whatsappEnabledCheck != null) whatsappEnabledCheck.setDisable(busy);
+        if (dayClosureEnforcedCheck != null) dayClosureEnforcedCheck.setDisable(busy);
         boolean pedBusy = busy || !FeatureFlags.isIntegratedPaymentEnabled();
         if (pedEnabledCheck != null) pedEnabledCheck.setDisable(pedBusy);
         if (pedProviderCombo != null) pedProviderCombo.setDisable(pedBusy);
@@ -583,6 +589,7 @@ public class CompanyProfileController implements Initializable {
         snapshot.setPrintLicense(showLicenseOnBillCheck != null && showLicenseOnBillCheck.isSelected());
         snapshot.setShowLicenseOnBill(showLicenseOnBillCheck != null && showLicenseOnBillCheck.isSelected());
         snapshot.setWhatsappEnabled(whatsappEnabledCheck != null && whatsappEnabledCheck.isSelected());
+        snapshot.setDayClosureEnforced(dayClosureEnforcedCheck != null && dayClosureEnforcedCheck.isSelected());
 
         // GST Filing Scheme — extract the code prefix (MONTHLY / QRMP / COMPOSITION)
         if (gstFilingSchemeCombo != null && gstFilingSchemeCombo.getValue() != null) {

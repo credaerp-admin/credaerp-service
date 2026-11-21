@@ -10,7 +10,6 @@ import org.slf4j.LoggerFactory;
 public class ProductResolutionService {
     private static final Logger logger = LoggerFactory.getLogger(ProductResolutionService.class);
     private ItemDAO itemDAO;
-    private List<Item> allItemsCache = null;
 
     public ProductResolutionService() {
         this.itemDAO = new ItemDAO();
@@ -20,23 +19,14 @@ public class ProductResolutionService {
         this.itemDAO = itemDAO;
     }
 
-    /**
-     * Resolve a list of extracted invoice line items against the existing database.
-     */
     public void resolveItems(List<InvoiceLineItem> extractedItems) {
-        try {
-            // Cache active items for batch processing to avoid redundant DB queries in loops
-            allItemsCache = itemDAO.getAllItems();
-        } catch (Exception e) {
-            logger.error("Failed to load inventory items for resolution", e);
+        if (extractedItems == null || extractedItems.isEmpty()) {
+            return;
         }
 
         for (InvoiceLineItem extItem : extractedItems) {
             resolveSingleItem(extItem);
         }
-        
-        // Clear cache
-        allItemsCache = null;
     }
 
     private void resolveSingleItem(InvoiceLineItem extItem) {
@@ -46,88 +36,66 @@ public class ProductResolutionService {
             return;
         }
 
-        // 1. Try barcode match if one is present (though invoice photos rarely extract barcodes)
-        // (Just in case it was extracted)
-        
-        // 2. Try Exact Name Match (case-insensitive)
-        if (allItemsCache != null) {
-            for (Item item : allItemsCache) {
-                if (item.getName() != null && item.getName().equalsIgnoreCase(name)) {
-                    extItem.setMatchedItemId(item.getId());
-                    extItem.setMatchedItemName(item.getName());
-                    extItem.setStatus("MATCHED");
-                    
-                    // Populate default tax details if missing from invoice
-                    if (extItem.getTaxPercent() == null || extItem.getTaxPercent().signum() == 0) {
-                        extItem.setTaxPercent(item.getTaxPercentage());
-                    }
-                    // Populate default HSN details if missing from invoice
-                    if (extItem.getHsnCode() == null || extItem.getHsnCode().trim().isEmpty()) {
-                        extItem.setHsnCode(item.getHsnCode());
-                    }
+        String trimmedName = name.trim();
 
-                    // Net Qty Translation
-                    java.math.BigDecimal ratio = item.getEffectivePackSize();
-                    if (ratio != null && ratio.compareTo(java.math.BigDecimal.ONE) > 0) {
-                        extItem.setEffectivePackSize(ratio);
-                    }
-
-                    return;
-                }
+        // 1. Try Exact Name Match (case-insensitive via DB)
+        try {
+            Item exactMatch = itemDAO.findExactByName(trimmedName);
+            if (exactMatch != null) {
+                applyMatch(extItem, exactMatch, "MATCHED");
+                return;
             }
+        } catch (Exception e) {
+            logger.warn("Error during exact item match for '{}': {}", trimmedName, e.getMessage());
         }
 
-        // 3. Try Fuzzy Name Matching
+        // 2. Try Trigram / DB Candidate Fuzzy Matching
         Item bestMatch = null;
         double highestSimilarity = 0.0;
 
-        if (allItemsCache != null) {
-            for (Item item : allItemsCache) {
-                double similarity = getSimilarity(name, item.getName());
+        try {
+            List<Item> candidates = itemDAO.findResolutionCandidates(trimmedName, 10);
+            for (Item item : candidates) {
+                double similarity = getSimilarity(trimmedName, item.getName());
                 if (similarity > highestSimilarity) {
                     highestSimilarity = similarity;
                     bestMatch = item;
                 }
             }
+        } catch (Exception e) {
+            logger.warn("Error querying resolution candidates for '{}': {}", trimmedName, e.getMessage());
         }
 
         // Set matching status based on threshold
         if (bestMatch != null && highestSimilarity >= 0.85) {
-            extItem.setMatchedItemId(bestMatch.getId());
-            extItem.setMatchedItemName(bestMatch.getName());
-            extItem.setStatus("MATCHED"); // High confidence auto-match
-            
-            if (extItem.getTaxPercent() == null || extItem.getTaxPercent().signum() == 0) {
-                extItem.setTaxPercent(bestMatch.getTaxPercentage());
-            }
-            if (extItem.getHsnCode() == null || extItem.getHsnCode().trim().isEmpty()) {
-                extItem.setHsnCode(bestMatch.getHsnCode());
-            }
-
-            java.math.BigDecimal ratio = bestMatch.getEffectivePackSize();
-            if (ratio != null && ratio.compareTo(java.math.BigDecimal.ONE) > 0) {
-                extItem.setEffectivePackSize(ratio);
-            }
+            applyMatch(extItem, bestMatch, "MATCHED"); // High confidence auto-match
         } else if (bestMatch != null && highestSimilarity >= 0.70) {
-            extItem.setMatchedItemId(bestMatch.getId());
-            extItem.setMatchedItemName(bestMatch.getName());
-            extItem.setStatus("FUZZY"); // Needs user verification
-            
-            if (extItem.getTaxPercent() == null || extItem.getTaxPercent().signum() == 0) {
-                extItem.setTaxPercent(bestMatch.getTaxPercentage());
-            }
-            if (extItem.getHsnCode() == null || extItem.getHsnCode().trim().isEmpty()) {
-                extItem.setHsnCode(bestMatch.getHsnCode());
-            }
-
-            java.math.BigDecimal ratio = bestMatch.getEffectivePackSize();
-            if (ratio != null && ratio.compareTo(java.math.BigDecimal.ONE) > 0) {
-                extItem.setEffectivePackSize(ratio);
-            }
+            applyMatch(extItem, bestMatch, "FUZZY"); // Needs user verification
         } else {
             extItem.setStatus("NEW"); // Item doesn't exist, will be created on compile
             extItem.setMatchedItemId(0);
             extItem.setMatchedItemName(null);
+        }
+    }
+
+    private void applyMatch(InvoiceLineItem extItem, Item match, String status) {
+        extItem.setMatchedItemId(match.getId());
+        extItem.setMatchedItemName(match.getName());
+        extItem.setStatus(status);
+
+        // Populate default tax details if missing from invoice
+        if (extItem.getTaxPercent() == null || extItem.getTaxPercent().signum() == 0) {
+            extItem.setTaxPercent(match.getTaxPercentage());
+        }
+        // Populate default HSN details if missing from invoice
+        if (extItem.getHsnCode() == null || extItem.getHsnCode().trim().isEmpty()) {
+            extItem.setHsnCode(match.getHsnCode());
+        }
+
+        // Net Qty Translation
+        java.math.BigDecimal ratio = match.getEffectivePackSize();
+        if (ratio != null && ratio.compareTo(java.math.BigDecimal.ONE) > 0) {
+            extItem.setEffectivePackSize(ratio);
         }
     }
 
