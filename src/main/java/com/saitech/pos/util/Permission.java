@@ -71,6 +71,8 @@ public enum Permission {
     // ─── Master Data ────────────────────────────────────────────
     /** Editing masters: items, categories, vendors, customers */
     MASTER_DATA_EDIT("PHARMACIST", "MANAGER", "ADMIN"),
+    /** Managing promotional schemes and offers */
+    PROMOTIONS_MANAGE("MANAGER", "ADMIN"),
 
     // ─── Administration ─────────────────────────────────────────
     /** User account creation, role assignment, password resets */

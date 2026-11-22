@@ -162,14 +162,14 @@
                     <graphic><Label fx:id="maintenanceChevron" text="▸" styleClass="nav-chevron" /></graphic>
                 </Button>
                 <VBox fx:id="maintenanceGroup" spacing="2" visible="false" managed="false" style="-fx-padding: 2 0 4 0;">
+                    <Button fx:id="mastersNavBtn" text="System Settings" onAction="#showMasters" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="⚙️" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
                     <Button fx:id="eodNavBtn" text="Day Closure (EOD)" onAction="#showDayClosure" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
                         <graphic><Label text="🏦" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                     </Button>
                     <Button fx:id="yearEndNavBtn" text="Financial Year End" onAction="#showYearEnd" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
                         <graphic><Label text="📅" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                    </Button>
-                    <Button fx:id="mastersNavBtn" text="System Settings" onAction="#showMasters" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
-                        <graphic><Label text="⚙️" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                     </Button>
                     <Button fx:id="supportNavBtn" text="Diagnostics" onAction="#showSupport" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
                         <graphic><Label text="🛠️" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>

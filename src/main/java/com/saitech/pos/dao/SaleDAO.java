@@ -70,7 +70,7 @@ public class SaleDAO {
             throw new IllegalStateException("The financial year for this date is already closed. No new sales allowed.");
         }
         for (SaleItem item : invoice.getItems()) {
-            if (item.getItemId() <= 0 || item.getQuantity() <= 0) {
+            if (item.getItemId() <= 0 || (item.getQuantity() <= 0 && item.getLooseQuantity() <= 0)) {
                 logger.warn("Validation failed: Invalid item ID or quantity in invoice.");
                 return 0;
             }

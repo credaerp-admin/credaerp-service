@@ -619,13 +619,18 @@ public class ScannerWebSocketServer extends WebSocketServer {
     private void handleScan(WebSocket conn, ScannerSession session, JsonNode node) {
         String barcode = node.path("barcode").asText("").trim();
         int qty = Math.max(1, node.path("qty").asInt(1));
+        int looseQty = node.path("looseQty").asInt(0); // 0 = not a loose sale
         String batchNo = node.path("batchNo").asText("").trim();
         if (barcode.isEmpty()) {
             send(conn, buildMessage("ERROR", m -> m.put("message", "Barcode is empty")));
             return;
         }
-        logger.info("Remote scan: barcode={}, batchNo={}, qty={}, device={}", barcode, batchNo, qty, session.deviceId());
-        EventBus.publish(new RemoteScanEvent(barcode, qty, session.deviceId(), batchNo.isEmpty() ? null : batchNo));
+        // When looseQty is set, the mobile is sending individual units not full packs
+        if (looseQty > 0) {
+            qty = 0; // 0 packs, N loose units
+        }
+        logger.info("Remote scan: barcode={}, batchNo={}, qty={}, looseQty={}, device={}", barcode, batchNo, qty, looseQty, session.deviceId());
+        EventBus.publish(new RemoteScanEvent(barcode, qty, looseQty, session.deviceId(), batchNo.isEmpty() ? null : batchNo));
     }
 
     private void handleRemoveItem(ScannerSession session, JsonNode node) {

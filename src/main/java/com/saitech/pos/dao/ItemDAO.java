@@ -86,7 +86,7 @@ public class ItemDAO {
 
     public com.saitech.pos.model.VariantResolution findVariantByBarcode(String barcode) {
         String sql = ITEM_SELECT_FIELDS + ", iv.id as variant_id, iv.variant_name, iv.sku as variant_sku, " +
-                "iv.barcode as variant_barcode, iv.selling_price as variant_price, iv.current_stock as variant_stock " +
+                "iv.barcode as variant_barcode, iv.selling_rate as variant_price, iv.current_stock as variant_stock " +
                 "FROM item_variant iv " +
                 "JOIN item i ON iv.item_id = i.id " +
                 ITEM_DETAIL_JOINS +

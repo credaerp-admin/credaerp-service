@@ -140,6 +140,24 @@ public class MastersController implements Initializable {
     }
 
     @FXML
+    private void handlePromotionsSetup() {
+        try {
+            FXMLLoader loader = createSettingsLoader("/fxml/promotions.fxml");
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Offers & Schemes Management");
+            Window owner = UiUtil.getActiveWindow();
+            UiUtil.configureModal(dialogStage, owner);
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error opening Offers & Schemes dialog", e);
+            AlertUtil.showError("Error", "Could not open Offers & Schemes: " + e.getMessage());
+        }
+    }
+
+    @FXML
     private void handleLogSetup() {
         try {
             FXMLLoader loader = createSettingsLoader("/fxml/audit_logs.fxml");

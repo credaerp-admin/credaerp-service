@@ -263,6 +263,10 @@ final class GstInvoiceDocumentFactory {
             packCount = parsePackCountFromNetContent(item.getNetContent());
         }
         int totalUnits = item.getQuantity() * packCount + item.getLooseQuantity();
+        if (item.getFreeQuantity() > 0) {
+            int freeUnits = item.getFreeQuantity() * packCount;
+            return totalUnits + " (+" + freeUnits + " Free)";
+        }
         return String.valueOf(totalUnits);
     }
 

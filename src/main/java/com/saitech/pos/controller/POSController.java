@@ -113,6 +113,8 @@ public class POSController implements Initializable {
     @FXML
     private TableColumn<SaleItem, String> qtyCol;
     @FXML
+    private TableColumn<SaleItem, String> freeQtyCol;
+    @FXML
     private TableColumn<SaleItem, String> looseQtyCol;
     @FXML
     private TableColumn<SaleItem, BigDecimal> mrpCol; // MRP (incl tax)
@@ -978,6 +980,16 @@ public class POSController implements Initializable {
             Platform.runLater(() -> focusBillCellForEditing(item, discCol));
         });
 
+        // Free Qty Column — shows promotional gratis units if any (e.g. "+1 FREE")
+        if (freeQtyCol != null) {
+            freeQtyCol.setVisible(false);
+            freeQtyCol.setCellValueFactory(cellData -> {
+                int freeQty = cellData.getValue().getFreeQuantity();
+                return new SimpleStringProperty(freeQty > 0 ? "+" + freeQty : "-");
+            });
+            freeQtyCol.setStyle("-fx-alignment: CENTER; -fx-font-weight: bold; -fx-text-fill: -t-success;");
+        }
+
         // Pack Size Column — shows netContent (e.g. "10 TABS", "400 ML", "1x10 CAP")
         looseQtyCol.setCellValueFactory(cellData -> {
             String nc = cellData.getValue().getNetContent();
@@ -1169,9 +1181,11 @@ public class POSController implements Initializable {
                 ? (item.getCessPercent() != null ? item.getCessPercent() : BigDecimal.ZERO)
                 : BigDecimal.ZERO;
 
-        BigDecimal discPercent = item.getDiscountPercent() != null ? item.getDiscountPercent() : BigDecimal.ZERO;
+        BigDecimal userDiscPercent = item.getDiscountPercent() != null ? item.getDiscountPercent() : BigDecimal.ZERO;
+        BigDecimal schemeDiscPercent = item.getSchemeDiscountPercent() != null ? item.getSchemeDiscountPercent() : BigDecimal.ZERO;
+        BigDecimal effectiveDiscPercent = userDiscPercent.max(schemeDiscPercent); // Take best discount
         BigDecimal flatDisc = item.getFlatDiscount() != null ? item.getFlatDiscount() : BigDecimal.ZERO;
-        BigDecimal totalDisc = mrpValue.multiply(discPercent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
+        BigDecimal totalDisc = mrpValue.multiply(effectiveDiscPercent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
                 .add(flatDisc);
         item.setDiscountAmount(totalDisc);
         BigDecimal discountedMrp = mrpValue.subtract(totalDisc);
@@ -1540,6 +1554,19 @@ public class POSController implements Initializable {
 
 
     private void updateTotals() {
+        // Automatically evaluate active promotions on cart items
+        try {
+            com.saitech.pos.service.PromotionEngine.getInstance().applyPromotions(billItems);
+        } catch (Exception e) {
+            logger.warn("Could not apply promotion offers", e);
+        }
+
+        // Dynamically toggle Free column: only visible when at least one item receives free promotional units
+        if (freeQtyCol != null) {
+            boolean hasFreeItem = billItems != null && billItems.stream().anyMatch(item -> item.getFreeQuantity() > 0);
+            freeQtyCol.setVisible(hasFreeItem);
+        }
+
         BigDecimal totalGrossMrp = billItems.stream()
                 .map(item -> {
                     BigDecimal totalPacks = new BigDecimal(item.getQuantity())
@@ -1576,8 +1603,10 @@ public class POSController implements Initializable {
                             : BigDecimal.ZERO);
             BigDecimal itemGrossMrp = item.getMrp().multiply(totalPacks);
 
-            // Apply per-item discount first
-            BigDecimal itemLevelDisc = itemGrossMrp.multiply(item.getDiscountPercent())
+            // Apply per-item discount (taking higher of user discount or scheme discount)
+            BigDecimal itemDiscPct = (item.getDiscountPercent() != null ? item.getDiscountPercent() : BigDecimal.ZERO)
+                    .max(item.getSchemeDiscountPercent() != null ? item.getSchemeDiscountPercent() : BigDecimal.ZERO);
+            BigDecimal itemLevelDisc = itemGrossMrp.multiply(itemDiscPct)
                     .divide(new BigDecimal(100), 8, RoundingMode.HALF_UP);
             BigDecimal itemAfterItemDisc = itemGrossMrp.subtract(itemLevelDisc);
 
@@ -3651,6 +3680,9 @@ public class POSController implements Initializable {
         activeAdvanceOrderNo = null;
         activeAdvanceAmountPaid = BigDecimal.ZERO;
         regulatoryWarningShownForCurrentBill = false;
+        if (freeQtyCol != null) {
+            freeQtyCol.setVisible(false);
+        }
 
         // Reset Transport Details (Phase 2)
         transporterId = null;
@@ -4183,8 +4215,10 @@ public class POSController implements Initializable {
     private void handleRemoteScan(com.saitech.pos.event.RemoteScanEvent event) {
         String barcode = event.barcode();
         Gs1BarcodeUtil.Parsed gs1 = Gs1BarcodeUtil.parse(barcode).orElse(null);
-        int qty = Math.max(1, event.quantity());
-        logger.info("Remote scan: barcode={}, qty={}, device={}", barcode, qty, event.deviceId());
+        int looseQty = Math.max(0, event.looseQuantity()); // loose units sent from mobile
+        boolean isLooseMode = looseQty > 0;
+        int qty = isLooseMode ? 0 : Math.max(1, event.quantity()); // 0 packs when loose mode
+        logger.info("Remote scan: barcode={}, qty={}, looseQty={}, device={}", barcode, qty, looseQty, event.deviceId());
 
         AppExecutor.runTask(new Task<Item>() {
             @Override
@@ -4301,7 +4335,11 @@ public class POSController implements Initializable {
                             .sum();
                 }
                 int packCount = Math.max(1, item.getEffectivePackSize().setScale(0, RoundingMode.HALF_UP).intValue());
-                long requestedStock = alreadyInCart + (long) Math.max(1, qty) * packCount;
+                // In loose mode, requested stock is the raw loose unit count.
+                // In pack mode, it's (number of packs) * packCount.
+                long requestedStock = isLooseMode
+                        ? alreadyInCart + looseQty
+                        : alreadyInCart + (long) Math.max(1, qty) * packCount;
                 if (availableStock <= 0 || requestedStock > availableStock) {
                     String message = availableStock <= 0
                             ? "Product is out of stock: " + item.getName()
@@ -4347,6 +4385,11 @@ public class POSController implements Initializable {
                         existingItem.setMrp(item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO);
                     }
                     existingItem.setQuantity(existingItem.getQuantity() + Math.max(1, qty));
+                    if (isLooseMode) {
+                        // Loose sale from mobile: accumulate loose units, packs stay at 0
+                        existingItem.setLooseQuantity(existingItem.getLooseQuantity() + looseQty);
+                        existingItem.setQuantity(0);
+                    }
                     recalculateItemTaxes(existingItem);
                     int idx = billItems.indexOf(existingItem);
                     billItems.set(idx, existingItem);
@@ -4382,8 +4425,10 @@ public class POSController implements Initializable {
                             ? batch.getEffectivePackSize()
                             : item.getEffectivePackSize();
                     saleItem.setUnitRatio(effPack);
-                    saleItem.setQuantity(Math.max(1, qty));
-                    saleItem.setLooseQuantity(0);
+                    // Loose sale from mobile: 0 packs, N loose units.
+                    // Normal sale: at least 1 pack, 0 loose units.
+                    saleItem.setQuantity(isLooseMode ? 0 : Math.max(1, qty));
+                    saleItem.setLooseQuantity(isLooseMode ? looseQty : 0);
                     saleItem.setLoose(item.isLooseSale() && item.isLooseSaleEligible());
                     saleItem.setDiscountPercent(BigDecimal.ZERO);
                     saleItem.setTaxPercent(item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO);
@@ -4646,6 +4691,8 @@ public class POSController implements Initializable {
             m.put("mrp",     si.getMrp());
             m.put("lineTotal", si.getNetAmount());
             m.put("discountPercent", si.getDiscountPercent());
+            m.put("freeQty", si.getFreeQuantity());
+            m.put("schemeDiscountPercent", si.getSchemeDiscountPercent());
             return m;
         }).toList();
 

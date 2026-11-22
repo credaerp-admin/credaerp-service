@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="com.saitech.pos.controller.PromotionFormDialogController"
+      spacing="16" prefWidth="640" prefHeight="650"
+      style="-fx-background-color: -color-bg-default; -fx-padding: 24;">
+
+    <VBox spacing="4">
+        <Label fx:id="dialogTitleLabel" text="Create Promotional Offer"
+               style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;"/>
+        <Label text="Define rule trigger, reward type, and scheduled validity timeline"
+               style="-fx-font-size: 13px; -fx-text-fill: -color-text-muted;"/>
+    </VBox>
+
+    <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" style="-fx-background-color: transparent;">
+        <VBox spacing="16">
+            <!-- Offer Basics -->
+            <VBox spacing="10" style="-fx-background-color: -color-bg-subtle; -fx-padding: 16; -fx-background-radius: 8; -fx-border-color: -color-border; -fx-border-radius: 8;">
+                <Label text="1. Basic Rule Configuration" style="-fx-font-weight: bold; -fx-font-size: 14px; -fx-text-fill: -color-primary;"/>
+                
+                <VBox spacing="4">
+                    <Label text="Offer Name *" style="-fx-font-weight: bold;"/>
+                    <TextField fx:id="nameField" promptText="e.g. Summer Dolo BOGO, Weekend 20% Off"/>
+                </VBox>
+
+                <HBox spacing="16">
+                    <VBox spacing="4" HBox.hgrow="ALWAYS">
+                        <Label text="Offer Type *" style="-fx-font-weight: bold;"/>
+                        <ComboBox fx:id="offerTypeCombo" maxWidth="Infinity"/>
+                    </VBox>
+                    <VBox spacing="4" HBox.hgrow="ALWAYS">
+                        <Label text="Applies To Scope *" style="-fx-font-weight: bold;"/>
+                        <ComboBox fx:id="appliesToCombo" maxWidth="Infinity"/>
+                    </VBox>
+                </HBox>
+
+                <!-- Dynamic Item Selection -->
+                <VBox fx:id="targetSelectionBox" spacing="4">
+                    <Label fx:id="targetLabel" text="Target Item / Barcode *" style="-fx-font-weight: bold;"/>
+                    <TextField fx:id="targetItemField" promptText="Type item name or scan barcode..."/>
+                    <Label fx:id="selectedItemLabel" text="No item selected" style="-fx-font-size: 11px; -fx-text-fill: -color-text-muted;"/>
+                </VBox>
+            </VBox>
+
+            <!-- Reward Parameters -->
+            <VBox spacing="10" style="-fx-background-color: -color-bg-subtle; -fx-padding: 16; -fx-background-radius: 8; -fx-border-color: -color-border; -fx-border-radius: 8;">
+                <Label text="2. Trigger &amp; Reward Quantities" style="-fx-font-weight: bold; -fx-font-size: 14px; -fx-text-fill: -color-primary;"/>
+                
+                <GridPane hgap="16" vgap="12">
+                    <columnConstraints>
+                        <ColumnConstraints percentWidth="50"/>
+                        <ColumnConstraints percentWidth="50"/>
+                    </columnConstraints>
+
+                    <VBox spacing="4" GridPane.columnIndex="0" GridPane.rowIndex="0">
+                        <Label text="Buy Quantity (Required Packs)" style="-fx-font-weight: bold;"/>
+                        <TextField fx:id="buyQuantityField" promptText="1"/>
+                    </VBox>
+
+                    <VBox fx:id="getQtyBox" spacing="4" GridPane.columnIndex="1" GridPane.rowIndex="0">
+                        <Label text="Get Quantity (Free Packs)" style="-fx-font-weight: bold;"/>
+                        <TextField fx:id="getQuantityField" promptText="1"/>
+                    </VBox>
+
+                    <VBox fx:id="discountPercentBox" spacing="4" GridPane.columnIndex="1" GridPane.rowIndex="0" visible="false" managed="false">
+                        <Label text="Discount Percentage (%)" style="-fx-font-weight: bold;"/>
+                        <TextField fx:id="discountPercentField" promptText="20"/>
+                    </VBox>
+                </GridPane>
+            </VBox>
+
+            <!-- Validity Timeline -->
+            <VBox spacing="10" style="-fx-background-color: -color-bg-subtle; -fx-padding: 16; -fx-background-radius: 8; -fx-border-color: -color-border; -fx-border-radius: 8;">
+                <Label text="3. Schedule &amp; Timeline" style="-fx-font-weight: bold; -fx-font-size: 14px; -fx-text-fill: -color-primary;"/>
+
+                <HBox spacing="16">
+                    <VBox spacing="4" HBox.hgrow="ALWAYS">
+                        <Label text="Start Date *" style="-fx-font-weight: bold;"/>
+                        <DatePicker fx:id="startDatePicker" maxWidth="Infinity"/>
+                    </VBox>
+                    <VBox spacing="4" HBox.hgrow="ALWAYS">
+                        <Label text="End Date (Optional)" style="-fx-font-weight: bold;"/>
+                        <DatePicker fx:id="endDatePicker" maxWidth="Infinity" promptText="Leave empty for ongoing"/>
+                    </VBox>
+                </HBox>
+
+                <CheckBox fx:id="activeCheckbox" text="Offer is Active immediately" selected="true" style="-fx-font-weight: bold;"/>
+            </VBox>
+        </VBox>
+    </ScrollPane>
+
+    <!-- Dialog Actions -->
+    <HBox spacing="12" alignment="CENTER_RIGHT">
+        <Button text="Cancel" onAction="#handleCancel"
+                style="-fx-background-color: transparent; -fx-text-fill: -color-text; -fx-font-weight: bold;"/>
+        <Button text="Save Offer" onAction="#handleSave"
+                style="-fx-background-color: -color-primary; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8 20; -fx-background-radius: 6;"/>
+    </HBox>
+</VBox>

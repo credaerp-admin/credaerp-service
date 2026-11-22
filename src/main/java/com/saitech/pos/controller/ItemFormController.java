@@ -439,11 +439,33 @@ public class ItemFormController {
         // Requirement: MRP should reflect in Sale Price automatically, but remain editable.
         mrpField.textProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null && !newVal.trim().isEmpty()) {
-                // Only auto-update if selling price is empty or same as old MRP 
-                // (to avoid overwriting intentional manual overrides)
-                String currentSalePrice = sellingRateField.getText().trim();
-                if (currentSalePrice.isEmpty() || currentSalePrice.equals(oldVal != null ? oldVal.trim() : "")) {
-                    sellingRateField.setText(newVal.trim());
+                String trimmedNew = newVal.trim();
+                String currentSalePrice = sellingRateField.getText() != null ? sellingRateField.getText().trim() : "";
+                
+                boolean shouldUpdate = false;
+                if (currentSalePrice.isEmpty()) {
+                    shouldUpdate = true;
+                } else {
+                    try {
+                        BigDecimal curSale = new BigDecimal(currentSalePrice);
+                        // If current selling price is zero, or matches old MRP, or matches old numeric value
+                        if (curSale.compareTo(BigDecimal.ZERO) == 0) {
+                            shouldUpdate = true;
+                        } else if (oldVal != null && !oldVal.trim().isEmpty()) {
+                            try {
+                                BigDecimal oldMrpNum = new BigDecimal(oldVal.trim());
+                                if (curSale.compareTo(oldMrpNum) == 0) {
+                                    shouldUpdate = true;
+                                }
+                            } catch (NumberFormatException ignored) {}
+                        }
+                    } catch (NumberFormatException e) {
+                        shouldUpdate = true;
+                    }
+                }
+
+                if (shouldUpdate) {
+                    sellingRateField.setText(trimmedNew);
                 }
             }
         });

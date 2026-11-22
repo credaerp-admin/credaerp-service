@@ -55,6 +55,12 @@
             <Label text="Configure point earning rates and redemption rules" wrapText="true" style="-fx-text-fill: -color-text-muted;" />
         </VBox>
 
+        <!-- Offers & Promotions -->
+        <VBox fx:id="promotionsCard" spacing="10" styleClass="kpi-card" prefWidth="250" style="-fx-padding: 20; -fx-cursor: hand;" onMouseClicked="#handlePromotionsSetup">
+            <Label text="🎉 Offers &amp; Schemes" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -color-primary;" />
+            <Label text="Manage retail offers, BOGO schemes, and promotional discounts" wrapText="true" style="-fx-text-fill: -color-text-muted;" />
+        </VBox>
+
         <!-- System Logs -->
         <VBox fx:id="auditLogsCard" spacing="10" styleClass="kpi-card" prefWidth="250" style="-fx-padding: 20; -fx-cursor: hand;" onMouseClicked="#handleLogSetup">
             <Label text="📋 Audit Logs" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -color-primary;" />

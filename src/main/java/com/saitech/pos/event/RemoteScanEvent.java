@@ -7,10 +7,17 @@ package com.saitech.pos.event;
 public record RemoteScanEvent(
         String barcode,
         int quantity,
+        int looseQuantity,
         String deviceId,
         String batchNo
 ) {
+    /** Convenience constructor — no loose quantity, no batch. */
     public RemoteScanEvent(String barcode, int quantity, String deviceId) {
-        this(barcode, quantity, deviceId, null);
+        this(barcode, quantity, 0, deviceId, null);
+    }
+
+    /** Convenience constructor — no loose quantity, with batch. */
+    public RemoteScanEvent(String barcode, int quantity, String deviceId, String batchNo) {
+        this(barcode, quantity, 0, deviceId, batchNo);
     }
 }
