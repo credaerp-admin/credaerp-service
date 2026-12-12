@@ -95,6 +95,7 @@ jobs:
     # macos-14 resolves to an ARM64 configuration that is not available for
     # this private repository. Use the supported Intel label for private repos.
     runs-on: macos-15-intel
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: firebase/assistant_flutter
@@ -105,5 +106,16 @@ jobs:
           flutter-version: "3.38.5"
           channel: stable
           cache: true
+      - name: Cache CocoaPods dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods
+            firebase/assistant_flutter/ios/Pods
+            firebase/assistant_flutter/ios/Podfile.lock
+          key: ${{ runner.os }}-assistant-pods-${{ hashFiles('firebase/assistant_flutter/ios/Podfile', 'firebase/assistant_flutter/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-assistant-pods-
       - run: flutter pub get
       - run: flutter build ios --no-codesign --no-pub
