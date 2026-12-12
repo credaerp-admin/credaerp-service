@@ -13,7 +13,6 @@ import com.saitech.pos.model.HeldSale;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleItem;
 import com.saitech.pos.model.SalePayment;
-import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.SalePaymentUtil;
 import com.saitech.pos.util.SessionManager;
@@ -27,7 +26,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Converts one retail provisional bill into the existing official sale flow.
+ * Converts one business-neutral provisional bill into the existing official
+ * sale flow.
  *
  * <p>The assistant snapshot is treated as an untrusted request. The current
  * local item master, current MRP, tenant, customer and payment decision are
@@ -59,7 +59,6 @@ public class RetailAssistantBillConversionService {
      * posted here; the owner must finish the existing POS checkout flow.
      */
     public HeldSale preparePosHeldSale(RetailAssistantBill bill) {
-        if (FeatureFlags.isPharmacy()) throw new IllegalStateException("Retail assistant conversion is disabled for pharmacy deployments");
         List<String> errors = RetailAssistantBillValidator.validate(bill);
         if (!errors.isEmpty()) throw new IllegalArgumentException(String.join("; ", errors));
 
@@ -115,15 +114,12 @@ public class RetailAssistantBillConversionService {
             throw new IllegalArgumentException("Whole bill discount cannot exceed the bill total");
         }
         held.setTotalAmount(totalNet.subtract(basketDiscount).setScale(2, RoundingMode.HALF_UP));
-        held.setNotes("RETAIL_ASSISTANT_REQUEST:" + bill.getRequestId()
+        held.setNotes("ASSISTANT_REQUEST:" + bill.getRequestId()
                 + "|BASKET_DISCOUNT:" + basketDiscount.setScale(2, RoundingMode.HALF_UP).toPlainString());
         return held;
     }
 
     public SaleInvoice convert(RetailAssistantBill bill, RetailAssistantConversionDecision decision) {
-        if (FeatureFlags.isPharmacy()) {
-            throw new IllegalStateException("Retail assistant conversion is disabled for pharmacy deployments");
-        }
         List<String> errors = RetailAssistantBillValidator.validate(bill);
         if (!errors.isEmpty()) throw new IllegalArgumentException(String.join("; ", errors));
         if (decision == null) throw new IllegalArgumentException("Owner conversion decision is required");
@@ -274,7 +270,7 @@ public class RetailAssistantBillConversionService {
         invoice.setBalanceAmount(SalePaymentUtil.amountForMode(payments, "Credit"));
         invoice.setCashReceived(positive(decision.cashReceived()));
         invoice.setChangeDue(positive(decision.changeDue()));
-        invoice.setNotes("Converted from retail assistant provisional bill " + bill.getRequestId()
+        invoice.setNotes("Converted from assistant provisional bill " + bill.getRequestId()
                 + (blank(decision.notes()) ? "" : " | " + decision.notes().trim()));
         invoice.setCreatedBy(SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0);
         invoice.setCreatedByUsername(SessionManager.getCurrentUser() != null

@@ -190,7 +190,7 @@ class ProvisionalDocument {
     String two(int value) => value.toString().padLeft(2, '0');
     final stamp =
         '${local.year}${two(local.month)}${two(local.day)}-${two(local.hour)}${two(local.minute)}${two(local.second)}';
-    return 'CredaERP-Retail-Provisional-$stamp-${bill.requestId.split('-').first.toUpperCase()}.pdf';
+    return 'CredaERP-Assistant-Provisional-$stamp-${bill.requestId.split('-').first.toUpperCase()}.pdf';
   }
 
   static String _phone(String value) {

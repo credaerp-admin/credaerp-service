@@ -646,10 +646,11 @@ public class MainController implements Initializable {
         applyPermission(intelligenceNavBtn, com.saitech.pos.util.Permission.INVENTORY_VIEW);
         applyPermission(advanceOrderNavBtn, com.saitech.pos.util.Permission.SALES);
 
-        // Assistant bills are an owner review/conversion workflow, never an
-        // assistant or cashier workflow. Keep the navigation hidden for
-        // pharmacy deployments until that vertical has its own design.
-        boolean assistantBillsVisible = SessionManager.isSeniorStaff() && !FeatureFlags.isPharmacy();
+        // Assistant bills are a business-neutral owner review/conversion
+        // workflow. The mobile app only captures barcode, price, quantity,
+        // discount, and customer details; the active POS vertical remains
+        // responsible for pharmacy or retail validation during review.
+        boolean assistantBillsVisible = SessionManager.isSeniorStaff();
         if (retailAssistantNavBtn != null) {
             retailAssistantNavBtn.setVisible(assistantBillsVisible);
             retailAssistantNavBtn.setManaged(assistantBillsVisible);

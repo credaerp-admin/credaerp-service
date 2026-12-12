@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Retail-only provisional sale captured by an assistant device.
+ * Business-neutral provisional sale captured by an Assistant device.
  *
  * <p>This is not an invoice and must never directly post inventory, GST, or
  * accounting entries. The desktop converts it through the existing sale flow

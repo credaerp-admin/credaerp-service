@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 
 /**
- * Immutable-at-upload snapshot of one retail item entered by an assistant.
+ * Immutable-at-upload snapshot of one item entered by an Assistant.
  *
  * <p>The price fields are intentionally copied into the provisional bill. The
  * catalog may change before the owner converts the bill, so conversion must

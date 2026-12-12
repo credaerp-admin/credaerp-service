@@ -877,7 +877,7 @@ class _BillingPageState extends State<BillingPage> with WidgetsBindingObserver {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Retail Assistant',
+              'CredaERP Assistant',
               style: TextStyle(fontWeight: FontWeight.w800),
             ),
             Text(
@@ -1281,7 +1281,7 @@ class _TransactionHistoryPageState extends State<TransactionHistoryPage> {
               style: TextStyle(fontWeight: FontWeight.w800),
             ),
             Text(
-              'Your provisional retail bills',
+              'Your provisional bills',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
             ),
           ],

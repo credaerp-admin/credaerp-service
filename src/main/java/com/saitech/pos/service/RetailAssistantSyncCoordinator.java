@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Pulls provisional retail bills into the offline desktop database.
+ * Pulls business-neutral provisional bills into the offline desktop database.
  *
  * <p>Cloud availability is optional. A failed pull leaves the local accounting
  * database untouched. Official invoice creation remains a separate owner
@@ -67,7 +67,7 @@ public class RetailAssistantSyncCoordinator {
         } catch (RetailAssistantCloudException cleanupFailure) {
             // Queue cleanup must never prevent new pending bills from reaching
             // the owner. The next sync will retry the bounded purge.
-            logger.info("Completed retail assistant queue cleanup deferred", cleanupFailure);
+            logger.info("Completed assistant queue cleanup deferred", cleanupFailure);
         }
         return new PullResult(remoteBills.size(), imported, skipped, failed);
     }

@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Local durable mirror of retail assistant bills received from the cloud.
+ * Local durable mirror of Assistant provisional bills received from the cloud.
  *
  * <p>All methods use the logged-in desktop tenant. The cloud tenant key is
  * treated as an identity assertion and is never used to widen the SQL scope.
@@ -114,7 +114,7 @@ public class RetailAssistantBillDAO {
                 conn.setAutoCommit(previousAutoCommit);
             }
         } catch (SQLException e) {
-            logger.error("Could not import retail assistant bill {}", bill.getRequestId(), e);
+            logger.error("Could not import assistant provisional bill {}", bill.getRequestId(), e);
             return false;
         }
     }
@@ -136,7 +136,7 @@ public class RetailAssistantBillDAO {
                 }
             }
         } catch (SQLException e) {
-            logger.error("Could not load pending retail assistant bills", e);
+            logger.error("Could not load pending assistant provisional bills", e);
         }
         return result;
     }
@@ -156,7 +156,7 @@ public class RetailAssistantBillDAO {
                 return bill;
             }
         } catch (SQLException e) {
-            logger.error("Could not load retail assistant bill {}", requestId, e);
+            logger.error("Could not load assistant provisional bill {}", requestId, e);
             return null;
         }
     }
@@ -174,7 +174,7 @@ public class RetailAssistantBillDAO {
                 while (rs.next()) result.add(mapBill(rs));
             }
         } catch (SQLException e) {
-            logger.error("Could not load completed retail assistant bills awaiting cloud acknowledgement", e);
+            logger.error("Could not load completed assistant bills awaiting cloud acknowledgement", e);
         }
         return result;
     }
@@ -229,7 +229,7 @@ public class RetailAssistantBillDAO {
             }
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
-            logger.error("Could not update retail assistant bill state", e);
+            logger.error("Could not update assistant bill state", e);
             return false;
         }
     }
