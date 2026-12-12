@@ -33,6 +33,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
+          cache-dependency-path: firebase/assistant_flutter/android/gradle/wrapper/gradle-wrapper.properties
       - name: Show Android build Java
         run: java -version
       - run: flutter pub get
@@ -45,7 +47,18 @@ jobs:
             echo "Release preflight unexpectedly accepted missing Firebase configuration" >&2
             exit 1
           fi
-      - run: flutter build apk --debug --no-pub
+      - name: Build Android debug APK with Maven retry
+        run: |
+          for attempt in 1 2 3; do
+            if flutter build apk --debug --no-pub; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Android dependency download/build failed; retrying after backoff (attempt $attempt/3)."
+              sleep $((attempt * 20))
+            fi
+          done
+          exit 1
 
   assistant-pwa-reference:
     runs-on: ubuntu-latest

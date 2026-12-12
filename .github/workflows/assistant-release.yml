@@ -44,6 +44,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: firebase/assistant_flutter/android/gradle/wrapper/gradle-wrapper.properties
       - name: Prepare Android release signing
         env:
           KEYSTORE_BASE64: ${{ secrets.ASSISTANT_ANDROID_KEYSTORE_BASE64 }}
@@ -68,8 +70,16 @@ jobs:
         run: |
           APP_VERSION="${APP_VERSION#assistant-v}"
           export APP_VERSION
-          bash tool/build_release.sh apk
-          bash tool/build_release.sh appbundle
+          for attempt in 1 2 3; do
+            if bash tool/build_release.sh apk && bash tool/build_release.sh appbundle; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Android dependency download/build failed; retrying after backoff (attempt $attempt/3)."
+            sleep $((attempt * 20))
+          done
           cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/credaerp-assistant.apk"
           cp build/app/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/credaerp-assistant.aab"
       - name: Generate checksum
