@@ -79,7 +79,9 @@ jobs:
       - run: npm test
 
   assistant-ios:
-    runs-on: macos-14
+    # macos-14 resolves to an ARM64 configuration that is not available for
+    # this private repository. Use the supported Intel label for private repos.
+    runs-on: macos-15-intel
     defaults:
       run:
         working-directory: firebase/assistant_flutter
