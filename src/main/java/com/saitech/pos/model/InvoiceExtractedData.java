@@ -21,7 +21,11 @@ public class InvoiceExtractedData {
     
     private BigDecimal subTotal = BigDecimal.ZERO;
     private BigDecimal taxAmount = BigDecimal.ZERO;
+    private BigDecimal otherCharges = BigDecimal.ZERO;
+    private String otherChargesReason;
+    private BigDecimal roundOff = BigDecimal.ZERO;
     private BigDecimal grandTotal = BigDecimal.ZERO;
+    private String eWayBillNo;
     
     // Resolution status
     private String status = "REVIEW"; // READY, REVIEW, NEW_VENDOR
@@ -30,10 +34,14 @@ public class InvoiceExtractedData {
     
     // File reference
     private String filePath;
+    private String sourceDocumentHash;
+    private String extractionEngine;
+    private String extractedAt;
     private boolean isPdf = false;
     
     // Payment workflow
     private String paymentMode = "Cash";
     private String paymentStatus = "Paid"; // Defaulting to Paid as per existing behavior, user can change it
     private BigDecimal paidAmount = BigDecimal.ZERO;
+    private int committedPurchaseId;
 }

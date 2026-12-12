@@ -33,9 +33,9 @@ public final class TransactionPrintLayout {
     private static final double CONTENT_WIDTH = PAGE_WIDTH - 24;
     private static final double FIRST_PAGE_ROW_BUDGET = 520;
     private static final double CONTINUATION_ROW_BUDGET = 680;
-    private static final String COLOR_TEXT = "#111111";
-    private static final String COLOR_MUTED = "#111111";
-    private static final String COLOR_BORDER = "#111111";
+    private static final String COLOR_TEXT = "#000000";
+    private static final String COLOR_MUTED = "#000000";
+    private static final String COLOR_BORDER = "#000000";
     private static final String COLOR_SOFT = "#f3f3f3";
 
     private TransactionPrintLayout() {
@@ -259,15 +259,23 @@ public final class TransactionPrintLayout {
     }
 
     private static Node createInvoicePatientRow(Map<String, String> fields) {
+        boolean isPharmacy = com.saitech.pos.util.FeatureFlags.isPharmacy();
         HBox row = new HBox(12);
         row.setPadding(new Insets(4, 6, 4, 6));
         row.setStyle("-fx-border-color: " + COLOR_BORDER + "; -fx-border-width: 0 0 1 0;");
-        row.getChildren().addAll(
-                invoiceMetaLine("PATIENT NAME", fields.get("Customer")),
-                invoiceMetaLine("MOBILE", fields.get("Mobile")),
-                invoiceMetaLine("REF. BY", fields.get("Doctor")),
-                invoiceMetaLine("POS", fields.get("POS")),
-                invoiceMetaLine("GSTIN", fields.get("Customer GSTIN")));
+        row.getChildren().add(invoiceMetaLine(isPharmacy ? "PATIENT NAME" : "CUSTOMER", fields.get("Customer")));
+        if (hasValue(fields.get("Mobile"))) {
+            row.getChildren().add(invoiceMetaLine("MOBILE", fields.get("Mobile")));
+        }
+        if (isPharmacy && hasValue(fields.get("Doctor"))) {
+            row.getChildren().add(invoiceMetaLine("REF. BY", fields.get("Doctor")));
+        }
+        if (hasValue(fields.get("POS"))) {
+            row.getChildren().add(invoiceMetaLine("POS", fields.get("POS")));
+        }
+        if (hasValue(fields.get("Customer GSTIN"))) {
+            row.getChildren().add(invoiceMetaLine("GSTIN", fields.get("Customer GSTIN")));
+        }
         return row;
     }
 
@@ -332,9 +340,12 @@ public final class TransactionPrintLayout {
         root.getChildren().add(createInvoiceHeader(settings, fields, document.signedQrCode(), "Advance Order Receipt"));
         root.getChildren().add(createAdvanceOrderRow(fields));
 
+        String tableTitle = document.tableTitle() != null && !document.tableTitle().isBlank()
+                ? document.tableTitle()
+                : (com.saitech.pos.util.FeatureFlags.isPharmacy() ? "Ordered Medicines" : "Ordered Items");
         String caption = startRow > 0
-                ? String.format("Ordered Medicines  |  Rows %d-%d of %d", startRow, endRow, document.rows().size())
-                : "Ordered Medicines";
+                ? String.format("%s  |  Rows %d-%d of %d", tableTitle, startRow, endRow, document.rows().size())
+                : tableTitle;
         root.getChildren().add(PrintDesignSupport.createItemsSection(
                 caption, createWrappedTable(document.columns(), rows, widths)));
 
@@ -428,9 +439,11 @@ public final class TransactionPrintLayout {
         row.setStyle("-fx-border-color: " + COLOR_BORDER + "; -fx-border-width: 0 0 1 0;");
         row.getChildren().addAll(
                 invoiceMetaLine("CUSTOMER", fields.get("Customer")),
-                invoiceMetaLine("MOBILE", fields.get("Mobile")),
-                invoiceMetaLine("REF. BY", fields.get("Doctor")),
-                invoiceMetaLine("STATUS", fields.get("Status")));
+                invoiceMetaLine("MOBILE", fields.get("Mobile")));
+        if (com.saitech.pos.util.FeatureFlags.isPharmacy() && hasValue(fields.get("Doctor"))) {
+            row.getChildren().add(invoiceMetaLine("REF. BY", fields.get("Doctor")));
+        }
+        row.getChildren().add(invoiceMetaLine("STATUS", fields.get("Status")));
         return row;
     }
 
@@ -575,7 +588,7 @@ public final class TransactionPrintLayout {
         row.setStyle("-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-border-width: 1 0 0 0;");
         Label label = new Label("No line items available.");
-        label.setFont(Font.font("Courier New", FontWeight.BOLD, 8.4));
+        label.setFont(Font.font("Arial", FontWeight.BOLD, 8.6));
         label.setTextFill(Color.web(COLOR_MUTED));
         label.setWrapText(true);
         label.setPadding(new Insets(6, 6, 6, 6));
@@ -608,8 +621,8 @@ public final class TransactionPrintLayout {
 
             Label label = new Label(text == null || text.isBlank() ? "-" : text);
             label.setWrapText(true);
-            label.setFont(Font.font("Courier New", FontWeight.BOLD, header ? 8.4 : 8.3));
-            label.setTextFill(Color.web(header ? COLOR_TEXT : COLOR_TEXT));
+            label.setFont(Font.font("Arial", FontWeight.BOLD, header ? 8.6 : 8.5));
+            label.setTextFill(Color.web(COLOR_TEXT));
             label.setPadding(new Insets(header ? 5 : 4, 5, header ? 5 : 4, 5));
             label.setMaxWidth(width - 2);
             label.setMinWidth(width - 2);

@@ -58,6 +58,8 @@ public class PromotionOffer {
     private LocalTime endTime;
     private String applicableDays = "ALL";
     private boolean active = true;
+    private int priority = 0;
+    private boolean stackable = false;
     private int tenantId = 1;
 
     // Target references: item IDs, category IDs, or brand IDs
@@ -114,6 +116,12 @@ public class PromotionOffer {
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
 
+    public int getPriority() { return priority; }
+    public void setPriority(int priority) { this.priority = priority; }
+
+    public boolean isStackable() { return stackable; }
+    public void setStackable(boolean stackable) { this.stackable = stackable; }
+
     public int getTenantId() { return tenantId; }
     public void setTenantId(int tenantId) { this.tenantId = tenantId; }
 
@@ -123,15 +131,48 @@ public class PromotionOffer {
     public String getTargetDisplayNames() { return targetDisplayNames; }
     public void setTargetDisplayNames(String targetDisplayNames) { this.targetDisplayNames = targetDisplayNames; }
 
+    public String getRuleSummary() {
+        StringBuilder sb = new StringBuilder();
+        if (offerType != null) {
+            switch (offerType) {
+                case BOGO -> sb.append("Buy 1 Get 1 Free");
+                case BUY_X_GET_Y_FREE -> sb.append("Buy ").append(Math.max(1, buyQuantity))
+                        .append(" Get ").append(Math.max(1, getQuantity)).append(" Free");
+                case BUY_X_GET_DISCOUNT_PERCENT -> sb.append("Buy ").append(Math.max(1, buyQuantity))
+                        .append("+ Get ").append(discountPercent != null ? discountPercent.stripTrailingZeros().toPlainString() : "0")
+                        .append("% Off");
+                case FLAT_DISCOUNT -> sb.append("Flat Rs. ")
+                        .append(flatDiscountAmount != null ? flatDiscountAmount.stripTrailingZeros().toPlainString() : "0")
+                        .append(" Off");
+            }
+        }
+        if (minBillAmount != null && minBillAmount.compareTo(BigDecimal.ZERO) > 0) {
+            sb.append(" (Min Bill Rs. ").append(minBillAmount.stripTrailingZeros().toPlainString()).append(")");
+        }
+        return sb.toString();
+    }
+
     public boolean isCurrentlyValid(LocalDate currentDate, LocalTime currentTime) {
         if (!active) return false;
-        if (startDate != null && currentDate.isBefore(startDate)) return false;
-        if (endDate != null && currentDate.isAfter(endDate)) return false;
+        if (currentDate != null) {
+            if (startDate != null && currentDate.isBefore(startDate)) return false;
+            if (endDate != null && currentDate.isAfter(endDate)) return false;
+        }
 
-        if (startTime != null && currentTime != null && currentTime.isBefore(startTime)) return false;
-        if (endTime != null && currentTime != null && currentTime.isAfter(endTime)) return false;
+        if (currentTime != null && (startTime != null || endTime != null)) {
+            if (startTime != null && endTime != null && !startTime.isAfter(endTime)) {
+                if (currentTime.isBefore(startTime) || currentTime.isAfter(endTime)) return false;
+            } else if (startTime != null && endTime != null) {
+                // Overnight window (e.g., 21:00 -> 02:00)
+                if (currentTime.isBefore(startTime) && currentTime.isAfter(endTime)) return false;
+            } else {
+                if (startTime != null && currentTime.isBefore(startTime)) return false;
+                if (endTime != null && currentTime.isAfter(endTime)) return false;
+            }
+        }
 
-        if (applicableDays != null && !applicableDays.isBlank() && !"ALL".equalsIgnoreCase(applicableDays)) {
+        if (currentDate != null && applicableDays != null && !applicableDays.isBlank()
+                && !"ALL".equalsIgnoreCase(applicableDays)) {
             String dayOfWeek = currentDate.getDayOfWeek().name().substring(0, 3).toUpperCase();
             if (!applicableDays.toUpperCase().contains(dayOfWeek)) {
                 return false;

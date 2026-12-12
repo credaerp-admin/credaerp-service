@@ -55,6 +55,7 @@ import javafx.scene.control.ListCell;
 import javafx.application.Platform;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Tooltip;
+import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.beans.property.SimpleStringProperty;
 
@@ -85,6 +86,10 @@ public class InventoryController implements Initializable {
 
     @FXML
     private TableColumn<Item, Item> mrpCol;
+    @FXML
+    private TableColumn<Item, Item> salePriceCol;
+    @FXML
+    private TableColumn<Item, Item> wholesaleCol;
 
     @FXML
     private TableColumn<Item, Item> stockCol;
@@ -116,13 +121,16 @@ public class InventoryController implements Initializable {
     @FXML
     private Button nextPageBtn;
     @FXML
-    private Button syncCloudBtn, addMedicineBtn, doctorSetupBtn, rackSetupBtn, groupSetupBtn, scheduleSetupBtn, itemSetupBtn, contentSetupBtn;
+    private Button syncCloudBtn, addMedicineBtn, doctorSetupBtn, manufacturerSetupBtn, rackSetupBtn, groupSetupBtn, scheduleSetupBtn, itemSetupBtn, contentSetupBtn, expiryIssueBtn, expiryRegisterBtn;
+    @FXML
+    private Label stockSectionLabel;
 
     private int currentPage = 0;
     private static final int ITEMS_PER_PAGE = 10; // Global rule: 10 records per page
     private int totalItems = 0;
 
     private final ItemDAO itemDAO = new ItemDAO();
+    private final com.saitech.pos.dao.ItemVariantDAO itemVariantDAO = new com.saitech.pos.dao.ItemVariantDAO();
     private final BrandDAO brandDAO = new BrandDAO();
     private final UnitDAO unitDAO = new UnitDAO();
     private final CategoryDAO categoryDAO = new CategoryDAO();
@@ -161,9 +169,18 @@ public class InventoryController implements Initializable {
         if (addMedicineBtn != null) {
             addMedicineBtn.setText(isPharmacy ? "➕ Add Medicine" : "➕ Add Item");
         }
+        if (searchField != null) {
+            searchField.setPromptText(isPharmacy
+                    ? "Search items by name, barcode or generic..."
+                    : "Search items by name, barcode or brand...");
+        }
         if (doctorSetupBtn != null) {
             doctorSetupBtn.setVisible(isPharmacy);
             doctorSetupBtn.setManaged(isPharmacy);
+        }
+        if (manufacturerSetupBtn != null) {
+            manufacturerSetupBtn.setVisible(isPharmacy);
+            manufacturerSetupBtn.setManaged(isPharmacy);
         }
         if (scheduleSetupBtn != null) {
             scheduleSetupBtn.setVisible(isPharmacy);
@@ -175,6 +192,29 @@ public class InventoryController implements Initializable {
         }
         if (itemSetupBtn != null) {
             itemSetupBtn.setText(isPharmacy ? "💊 Item Setup" : "📦 Product Setup");
+        }
+        if (stockSectionLabel != null) {
+            stockSectionLabel.setText(isPharmacy ? "Stock Management & Expiry" : "Stock Management");
+        }
+        if (expiryIssueBtn != null) {
+            expiryIssueBtn.setVisible(isPharmacy);
+            expiryIssueBtn.setManaged(isPharmacy);
+        }
+        if (expiryRegisterBtn != null) {
+            expiryRegisterBtn.setVisible(isPharmacy);
+            expiryRegisterBtn.setManaged(isPharmacy);
+        }
+        if (salePriceCol != null) {
+            salePriceCol.setVisible(!isPharmacy);
+        }
+        if (wholesaleCol != null) {
+            wholesaleCol.setVisible(!isPharmacy && com.saitech.pos.util.Capabilities.supportsPartyPricing());
+        }
+        if (netContentCol != null) {
+            netContentCol.setVisible(isPharmacy);
+        }
+        if (mfrCol != null && !isPharmacy) {
+            mfrCol.setText("Brand");
         }
     }
 
@@ -220,9 +260,15 @@ public class InventoryController implements Initializable {
         AppExecutor.runTask(loadCategoriesTask);
 
         // Populate Status
-        statusCombo.setItems(FXCollections.observableArrayList(
-                "All Status", "In Stock", "Low Stock", "Out of Stock"
-        ));
+        if (FeatureFlags.isPharmacy()) {
+            statusCombo.setItems(FXCollections.observableArrayList(
+                    "All Status", "In Stock", "Low Stock", "Out of Stock"
+            ));
+        } else {
+            statusCombo.setItems(FXCollections.observableArrayList(
+                    "All Status", "Needs Pricing", "In Stock", "Low Stock", "Out of Stock"
+            ));
+        }
         statusCombo.getSelectionModel().selectFirst();
 
         // Add Listeners
@@ -324,9 +370,16 @@ public class InventoryController implements Initializable {
         rackCol.setMinWidth(60);
         rackCol.setMaxWidth(100);
 
-        mrpCol.setPrefWidth(100);
-        mrpCol.setMinWidth(80);
-        mrpCol.setMaxWidth(120);
+        mrpCol.setPrefWidth(95);
+        mrpCol.setMinWidth(75);
+        mrpCol.setMaxWidth(115);
+
+        if (salePriceCol != null) {
+            salePriceCol.prefWidthProperty().unbind();
+            salePriceCol.setPrefWidth(95);
+            salePriceCol.setMinWidth(75);
+            salePriceCol.setMaxWidth(115);
+        }
 
         netContentCol.setPrefWidth(90);
         netContentCol.setMinWidth(70);
@@ -340,10 +393,10 @@ public class InventoryController implements Initializable {
         reorderCol.setMinWidth(50);
         reorderCol.setMaxWidth(90);
 
-        // Actions column remains strictly fixed
-        actionCol.setPrefWidth(125);
-        actionCol.setMinWidth(125);
-        actionCol.setMaxWidth(125);
+        // Actions column sized to fit 3 action buttons comfortably on all OS platforms
+        actionCol.setPrefWidth(140);
+        actionCol.setMinWidth(135);
+        actionCol.setMaxWidth(155);
 
         if (!itemTable.getStyleClass().contains("entry-ledger-table")) {
             itemTable.getStyleClass().add("entry-ledger-table");
@@ -378,8 +431,12 @@ public class InventoryController implements Initializable {
                     Item item = getTableView().getItems().get(getIndex());
                     nameLbl.setText(item.getName() != null ? item.getName() : "");
                     String genericName = item.getGenericName() != null ? item.getGenericName().trim() : "";
+                    String variantSummary = item.getVariantSummary() != null ? item.getVariantSummary().trim() : "";
                     vBox.getChildren().setAll(nameLbl);
-                    if (!genericName.isEmpty()) {
+                    if (!variantSummary.isEmpty()) {
+                        genericLbl.setText(variantSummary);
+                        vBox.getChildren().add(genericLbl);
+                    } else if (!genericName.isEmpty()) {
                         genericLbl.setText(genericName);
                         vBox.getChildren().add(genericLbl);
                     }
@@ -405,7 +462,8 @@ public class InventoryController implements Initializable {
 
 
         
-        mfrCol.setCellValueFactory(new PropertyValueFactory<>("manufacturerName"));
+        mfrCol.setCellValueFactory(new PropertyValueFactory<>(
+                FeatureFlags.isPharmacy() ? "manufacturerName" : "brandName"));
         TableFormatUtil.setupRichCellFactory(mfrCol, ColumnType.TEXT);
 
 
@@ -453,9 +511,16 @@ public class InventoryController implements Initializable {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
+                } else if (!FeatureFlags.isPharmacy()
+                        && item.getMrpRangeDisplay() != null && !item.getMrpRangeDisplay().isBlank()) {
+                    setText(item.getMrpRangeDisplay());
                 } else {
                     BigDecimal packMrp = computePackMrp(item);
-                    setText(packMrp != null ? String.format("%,.2f", packMrp) : "");
+                    if (!FeatureFlags.isPharmacy() && (packMrp == null || packMrp.compareTo(BigDecimal.ZERO) <= 0)) {
+                        setText("-");
+                    } else {
+                        setText(packMrp != null ? String.format("%,.2f", packMrp) : "");
+                    }
                 }
             }
 
@@ -467,6 +532,53 @@ public class InventoryController implements Initializable {
                 return item.getMrp();
             }
         });
+
+        if (salePriceCol != null) {
+            salePriceCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue()));
+            salePriceCol.setStyle("-fx-alignment: CENTER-RIGHT;");
+            salePriceCol.setCellFactory(column -> new TableCell<Item, Item>() {
+                @Override
+                protected void updateItem(Item item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null) {
+                        setText(null);
+                        setStyle("");
+                    } else if (item.getSalePriceRangeDisplay() != null && !item.getSalePriceRangeDisplay().isBlank()) {
+                        setText(item.getSalePriceRangeDisplay());
+                        setStyle("");
+                    } else {
+                        BigDecimal price = (item.getSellingRate() != null && item.getSellingRate().compareTo(BigDecimal.ZERO) > 0)
+                                ? item.getSellingRate()
+                                : item.getMrp();
+                        if (price == null || price.compareTo(BigDecimal.ZERO) <= 0) {
+                            setText("Not Set");
+                            boolean selected = getTableRow() != null && getTableRow().isSelected();
+                            setStyle(selected ? "-fx-text-fill: white; -fx-font-weight: 700;" : "-fx-text-fill: #D97706; -fx-font-weight: 700;");
+                        } else {
+                            setText(String.format("%,.2f", price));
+                            setStyle("");
+                        }
+                    }
+                }
+            });
+        }
+        if (wholesaleCol != null) {
+            wholesaleCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue()));
+            wholesaleCol.setCellFactory(column -> new TableCell<Item, Item>() {
+                @Override
+                protected void updateItem(Item item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null) {
+                        setText(null);
+                    } else {
+                        BigDecimal ws = item.getWholesaleRate();
+                        setText(ws != null && ws.compareTo(BigDecimal.ZERO) > 0
+                                ? String.format("%,.2f", ws)
+                                : "-");
+                    }
+                }
+            });
+        }
 
 
 
@@ -492,6 +604,15 @@ public class InventoryController implements Initializable {
 
             private String formatStock(Item item) {
                 if (item == null) return "0";
+                java.math.BigDecimal mult = item.getEffectivePackSize();
+                if (mult != null && mult.compareTo(java.math.BigDecimal.valueOf(100)) >= 0) {
+                    java.math.BigDecimal qty = java.math.BigDecimal.valueOf(item.getCurrentStock())
+                            .divide(mult, 3, java.math.RoundingMode.HALF_UP)
+                            .stripTrailingZeros();
+                    String unitSuffix = (item.getUnitCode() != null && !item.getUnitCode().isBlank())
+                            ? " " + item.getUnitCode().trim().toUpperCase() : "";
+                    return qty.toPlainString() + unitSuffix;
+                }
                 return String.valueOf(item.getCurrentStock());
             }
 
@@ -510,7 +631,11 @@ public class InventoryController implements Initializable {
                     return;
                 }
                 int reorderLevel = rowItem != null ? rowItem.getReorderLevel() : 0;
-                if (stockQty <= reorderLevel) {
+                java.math.BigDecimal mult = rowItem != null ? rowItem.getEffectivePackSize() : java.math.BigDecimal.ONE;
+                double effectiveStock = (mult != null && mult.compareTo(java.math.BigDecimal.valueOf(100)) >= 0)
+                        ? stockQty / mult.doubleValue()
+                        : stockQty.doubleValue();
+                if (effectiveStock <= reorderLevel) {
                     setStyle("-fx-text-fill: #E11D48; -fx-font-weight: 800;");
                 } else {
                     setStyle("-fx-text-fill: #059669; -fx-font-weight: 800;");
@@ -560,28 +685,46 @@ public class InventoryController implements Initializable {
         });
 
         actionCol.setCellFactory(param -> new TableCell<>() {
-            private final Button editBtn = new Button("📝");
-            private final Button printBtn = new Button("🏷️");
+            private final Button editBtn = new Button("✎");
+            private final Button printBtn = new Button("🏷");
             private final Button deleteBtn = new Button("✖");
+            private final HBox box = new HBox(4, editBtn, printBtn, deleteBtn);
             {
-                editBtn.getStyleClass().addAll("action-button", "primary");
-                editBtn.setStyle("-fx-padding: 4 8; -fx-font-size: 13px; -fx-cursor: hand;");
+                box.setAlignment(Pos.CENTER);
+
+                editBtn.setTextOverrun(OverrunStyle.CLIP);
+                editBtn.setMinWidth(30);
+                editBtn.setPrefWidth(32);
+                editBtn.setMaxWidth(34);
+                editBtn.setMinHeight(26);
+                editBtn.setPrefHeight(26);
+                editBtn.setStyle("-fx-background-color: #2563eb; -fx-text-fill: white; -fx-padding: 2 4; -fx-font-size: 13px; -fx-font-weight: bold; -fx-background-radius: 6; -fx-cursor: hand;");
                 editBtn.setTooltip(new Tooltip("Edit Product"));
                 editBtn.setOnAction(event -> {
                     Item item = (Item) getTableRow().getItem();
                     if (item != null) editItem(item);
                 });
 
-                printBtn.getStyleClass().addAll("action-button", "info");
-                printBtn.setStyle("-fx-padding: 4 8; -fx-font-size: 13px; -fx-cursor: hand;");
+                printBtn.setTextOverrun(OverrunStyle.CLIP);
+                printBtn.setMinWidth(30);
+                printBtn.setPrefWidth(32);
+                printBtn.setMaxWidth(34);
+                printBtn.setMinHeight(26);
+                printBtn.setPrefHeight(26);
+                printBtn.setStyle("-fx-background-color: #0284c7; -fx-text-fill: white; -fx-padding: 2 4; -fx-font-size: 13px; -fx-font-weight: bold; -fx-background-radius: 6; -fx-cursor: hand;");
                 printBtn.setTooltip(new Tooltip("Print Barcode Labels"));
                 printBtn.setOnAction(event -> {
                     Item item = (Item) getTableRow().getItem();
                     if (item != null) openBarcodePrintDialog(item);
                 });
 
-                deleteBtn.getStyleClass().addAll("action-button", "danger");
-                deleteBtn.setStyle("-fx-padding: 4 8; -fx-font-size: 13px; -fx-cursor: hand;");
+                deleteBtn.setTextOverrun(OverrunStyle.CLIP);
+                deleteBtn.setMinWidth(30);
+                deleteBtn.setPrefWidth(32);
+                deleteBtn.setMaxWidth(34);
+                deleteBtn.setMinHeight(26);
+                deleteBtn.setPrefHeight(26);
+                deleteBtn.setStyle("-fx-background-color: #dc2626; -fx-text-fill: white; -fx-padding: 2 4; -fx-font-size: 13px; -fx-font-weight: bold; -fx-background-radius: 6; -fx-cursor: hand;");
                 deleteBtn.setTooltip(new Tooltip("Delete Product"));
                 deleteBtn.setOnAction(event -> {
                     Item item = (Item) getTableRow().getItem();
@@ -595,8 +738,6 @@ public class InventoryController implements Initializable {
                 if (empty || getTableRow() == null || getTableRow().getItem() == null) {
                     setGraphic(null);
                 } else {
-                    HBox box = new HBox(6, editBtn, printBtn, deleteBtn);
-                    box.setAlignment(Pos.CENTER);
                     setGraphic(box);
                 }
             }
@@ -627,8 +768,24 @@ public class InventoryController implements Initializable {
         javafx.concurrent.Task<ItemDAO.InventoryPage> pageTask = new javafx.concurrent.Task<>() {
             @Override
             protected ItemDAO.InventoryPage call() {
-                return itemDAO.getInventoryPage(searchText, category, status,
+                ItemDAO.InventoryPage page = itemDAO.getInventoryPage(searchText, category, status,
                         pageOffset * ITEMS_PER_PAGE, ITEMS_PER_PAGE);
+                if (!FeatureFlags.isPharmacy() && page.items() != null && !page.items().isEmpty()) {
+                    List<Integer> ids = page.items().stream().map(Item::getId).toList();
+                    java.util.Map<Integer, com.saitech.pos.dao.ItemVariantDAO.VariantOverview> overviewMap =
+                            itemVariantDAO.getVariantOverviewMap(ids);
+                    for (Item it : page.items()) {
+                        com.saitech.pos.dao.ItemVariantDAO.VariantOverview ov = overviewMap.get(it.getId());
+                        if (ov != null) {
+                            it.setVariantSummary(ov.summary());
+                            it.setMrpRangeDisplay(formatPriceOrRange(it.getMrp(), ov.minMrp(), ov.maxMrp()));
+                            BigDecimal baseSale = (it.getSellingRate() != null && it.getSellingRate().compareTo(BigDecimal.ZERO) > 0)
+                                    ? it.getSellingRate() : it.getMrp();
+                            it.setSalePriceRangeDisplay(formatPriceOrRange(baseSale, ov.minSalePrice(), ov.maxSalePrice()));
+                        }
+                    }
+                }
+                return page;
             }
         };
 
@@ -655,6 +812,17 @@ public class InventoryController implements Initializable {
         });
 
         AppExecutor.runTask(pageTask);
+    }
+
+    static String formatPriceOrRange(BigDecimal fallbackPrice, BigDecimal min, BigDecimal max) {
+        if (min != null && max != null && min.compareTo(BigDecimal.ZERO) > 0) {
+            if (min.compareTo(max) == 0) {
+                return String.format("%,.2f", min);
+            }
+            return String.format("%,.2f - %,.2f", min, max);
+        }
+        return (fallbackPrice != null && fallbackPrice.compareTo(BigDecimal.ZERO) > 0)
+                ? String.format("%,.2f", fallbackPrice) : "";
     }
 
     private void updatePaginationLoadingUI(int visibleItemCount) {
@@ -866,8 +1034,15 @@ public class InventoryController implements Initializable {
                     int errorCount = 0;
                     StringBuilder errors = new StringBuilder();
                     try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(file))) {
+                        String headerLine = br.readLine();
+                        if (headerLine == null) {
+                            throw new IllegalArgumentException("CSV file is empty.");
+                        }
+                        String[] headerCols = splitCsvLine(headerLine.replace("\uFEFF", ""));
+                        boolean hasSaleRateColumn = hasSaleRateColumn(headerCols);
+                        int expectedCols = hasSaleRateColumn ? 10 : 9;
+
                         String line;
-                        br.readLine(); // Skip header
                         int rowNumber = 1;
                         while ((line = br.readLine()) != null) {
                             rowNumber++;
@@ -876,44 +1051,29 @@ public class InventoryController implements Initializable {
                             }
                             try {
                                 String[] data = splitCsvLine(line);
-                                if (data.length < 10) {
-                                    throw new IllegalArgumentException("Expected 10 columns.");
-                                }
+                                ParsedCsvRow parsed = parseCsvImportRow(data, hasSaleRateColumn, expectedCols);
 
-                                String barcode = cleanCSV(data[0]);
-                                String hsn = cleanCSV(data[1]);
-                                String name = cleanCSV(data[2]).toUpperCase();
-                                BigDecimal mrp = parseRequiredPositiveAmount(cleanCSV(data[5]), "MRP");
-                                BigDecimal sellingRate = parseRequiredPositiveAmount(cleanCSV(data[6]), "Sale Rate");
-                                int reorderLevel = parseNonNegativeInteger(cleanCSV(data[8]), "Min Level");
-                                boolean prescriptionRequired = Boolean.parseBoolean(cleanCSV(data[9]));
-
-                                if (barcode.isBlank()) {
-                                    throw new IllegalArgumentException("Barcode is required.");
-                                }
-                                if (name.isBlank()) {
-                                    String itemTerm = FeatureFlags.isPharmacy() ? "Medicine" : "Item";
-                                    throw new IllegalArgumentException(itemTerm + " Name is required.");
-                                }
-                                if (sellingRate.compareTo(mrp) > 0) {
-                                    throw new IllegalArgumentException("Sale Rate cannot exceed MRP.");
-                                }
-
-                                Item item = itemDAO.findByBarcode(barcode);
+                                Item item = itemDAO.findByBarcode(parsed.barcode());
                                 if (item == null) {
                                     item = new Item();
-                                    item.setBarcode(barcode);
+                                    item.setBarcode(parsed.barcode());
                                     item.setCurrentStock(0);
                                     item.setPurchaseRate(BigDecimal.ZERO);
                                     item.setActive(true);
                                 }
 
-                                item.setHsnCode(hsn);
-                                item.setName(name);
-                                item.setMrp(mrp);
-                                item.setSellingRate(sellingRate);
-                                item.setReorderLevel(reorderLevel);
-                                item.setPrescriptionRequired(prescriptionRequired);
+                                item.setHsnCode(parsed.hsn());
+                                item.setName(parsed.name());
+                                item.setMrp(parsed.mrp());
+                                if (parsed.sellingRate() != null) {
+                                    item.setSellingRate(parsed.sellingRate());
+                                } else if (item.getSellingRate() == null
+                                        || item.getSellingRate().compareTo(BigDecimal.ZERO) <= 0
+                                        || item.getSellingRate().compareTo(parsed.mrp()) > 0) {
+                                    item.setSellingRate(parsed.mrp());
+                                }
+                                item.setReorderLevel(parsed.reorderLevel());
+                                item.setPrescriptionRequired(parsed.prescriptionRequired());
 
                                 if (itemDAO.saveItem(item)) {
                                     successCount++;
@@ -1004,14 +1164,62 @@ public class InventoryController implements Initializable {
         return value;
     }
 
-    private String cleanCSV(String value) {
+    static String cleanCSV(String value) {
         if (value == null)
             return "";
-        return value.trim().replaceAll("^\"|\"$", "").replace("\"\"", "\"");
+        return value.replace("\uFEFF", "").trim().replaceAll("^\"|\"$", "").replace("\"\"", "\"");
     }
 
     static String[] splitCsvLine(String line) {
         return line.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", -1);
+    }
+
+    static boolean hasSaleRateColumn(String[] headerCols) {
+        if (headerCols == null || headerCols.length < 10) {
+            return false;
+        }
+        String col6 = cleanCSV(headerCols[6]).toLowerCase();
+        return col6.contains("sale") || col6.contains("rate") || col6.contains("selling");
+    }
+
+    record ParsedCsvRow(String barcode, String hsn, String name, BigDecimal mrp,
+                        BigDecimal sellingRate, int reorderLevel, boolean prescriptionRequired) {}
+
+    static ParsedCsvRow parseCsvImportRow(String[] data, boolean hasSaleRateColumn, int expectedCols) {
+        if (data == null || data.length < expectedCols) {
+            throw new IllegalArgumentException("Expected " + expectedCols + " columns.");
+        }
+
+        String barcode = cleanCSV(data[0]);
+        String hsn = cleanCSV(data[1]);
+        String name = cleanCSV(data[2]).toUpperCase();
+        BigDecimal mrp = parseRequiredPositiveAmount(cleanCSV(data[5]), "MRP");
+
+        BigDecimal sellingRate = null;
+        int reorderLevel;
+        boolean prescriptionRequired;
+
+        if (hasSaleRateColumn) {
+            sellingRate = parseRequiredPositiveAmount(cleanCSV(data[6]), "Sale Rate");
+            reorderLevel = parseNonNegativeInteger(cleanCSV(data[8]), "Min Level");
+            prescriptionRequired = Boolean.parseBoolean(cleanCSV(data[9]));
+        } else {
+            reorderLevel = parseNonNegativeInteger(cleanCSV(data[7]), "Min Level");
+            prescriptionRequired = Boolean.parseBoolean(cleanCSV(data[8]));
+        }
+
+        if (barcode.isBlank()) {
+            throw new IllegalArgumentException("Barcode is required.");
+        }
+        if (name.isBlank()) {
+            String itemTerm = FeatureFlags.isPharmacy() ? "Medicine" : "Item";
+            throw new IllegalArgumentException(itemTerm + " Name is required.");
+        }
+        if (sellingRate != null && sellingRate.compareTo(mrp) > 0) {
+            throw new IllegalArgumentException("Sale Rate cannot exceed MRP.");
+        }
+
+        return new ParsedCsvRow(barcode, hsn, name, mrp, sellingRate, reorderLevel, prescriptionRequired);
     }
 
     static BigDecimal parseRequiredPositiveAmount(String text, String fieldName) {
@@ -1378,6 +1586,33 @@ public class InventoryController implements Initializable {
 
     private void openBarcodePrintDialog(Item item) {
         try {
+            if (!FeatureFlags.isPharmacy()) {
+                List<com.saitech.pos.model.ItemVariant> variants =
+                        new com.saitech.pos.dao.ItemVariantDAO().getVariantsByItemId(item.getId());
+                if (variants != null && !variants.isEmpty()) {
+                    FXMLLoader loader = new FXMLLoader(
+                            getClass().getResource("/fxml/bulk_barcode_print_dialog.fxml"));
+                    javafx.scene.Parent root = loader.load();
+
+                    Stage dialogStage = new Stage();
+                    dialogStage.setTitle("Print Variant Hang-Tags – " + item.getName());
+                    dialogStage.initModality(Modality.WINDOW_MODAL);
+                    dialogStage.initOwner(inventoryTabPane.getScene().getWindow());
+                    dialogStage.setResizable(false);
+
+                    Scene scene = new Scene(root);
+                    scene.getStylesheets().add(
+                            getClass().getResource("/css/style.css").toExternalForm());
+                    dialogStage.setScene(scene);
+
+                    BulkBarcodePrintDialogController controller = loader.getController();
+                    controller.setVariants(item, variants);
+
+                    dialogStage.showAndWait();
+                    return;
+                }
+            }
+
             FXMLLoader loader = new FXMLLoader(
                     getClass().getResource("/fxml/barcode_print_dialog.fxml"));
             javafx.scene.Parent root = loader.load();

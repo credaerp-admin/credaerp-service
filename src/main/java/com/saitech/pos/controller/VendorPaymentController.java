@@ -13,6 +13,7 @@ import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
@@ -323,8 +324,13 @@ public class VendorPaymentController implements Initializable {
                 payment.setPurchaseInvoiceId(linkedInvoice.getId());
                 payment.setPurchaseInvoiceNo(linkedInvoice.getInvoiceNo());
             } else if (amount.compareTo(defaultZero(selected.getOutstandingBalance())) > 0) {
-                showAlert("Error", "Payment amount cannot exceed the vendor outstanding balance.");
-                return;
+                Alert advance = new Alert(Alert.AlertType.CONFIRMATION);
+                advance.setTitle("Record Vendor Advance?");
+                advance.setHeaderText("Payment exceeds the current vendor balance");
+                advance.setContentText("The excess amount will be recorded as an unallocated vendor advance and can be allocated against future purchase invoices. Continue?");
+                if (advance.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
+                    return;
+                }
             }
 
             payment.setPaymentDate(paymentDate.getValue());

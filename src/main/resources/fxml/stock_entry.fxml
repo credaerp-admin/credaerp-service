@@ -50,7 +50,7 @@
 
                 <!-- Batch Details -->
                 <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="card">
-                        <Label text="2. Batch &amp; Pricing" styleClass="card-title"/>
+                        <Label fx:id="batchPricingLabel" text="2. Batch &amp; Pricing" styleClass="card-title"/>
                     <GridPane vgap="15" hgap="20">
                         <columnConstraints>
                             <ColumnConstraints prefWidth="120"/>
@@ -59,10 +59,10 @@
                             <ColumnConstraints hgrow="ALWAYS"/>
                         </columnConstraints>
 
-                        <Label text="Batch Number" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
+                        <Label fx:id="batchNoLabel" text="Batch Number" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
                         <TextField fx:id="batchNoField" promptText="e.g. B12344" GridPane.rowIndex="0" GridPane.columnIndex="1"/>
                         
-                        <Label text="Expiry (MM/YY)" GridPane.rowIndex="0" GridPane.columnIndex="2"/>
+                        <Label fx:id="expiryLabel" text="Expiry (MM/YY)" GridPane.rowIndex="0" GridPane.columnIndex="2"/>
                         <TextField fx:id="expiryField" promptText="MM/YY (e.g. 09/27)" GridPane.rowIndex="0" GridPane.columnIndex="3"/>
 
                         <Label text="Quantity" GridPane.rowIndex="1" GridPane.columnIndex="0"/>
@@ -76,6 +76,9 @@
                         
                         <Label text="Selling Rate" GridPane.rowIndex="2" GridPane.columnIndex="2"/>
                         <TextField fx:id="sellingRateField" promptText="Rs.  0.00" GridPane.rowIndex="2" GridPane.columnIndex="3"/>
+
+                        <Label fx:id="variantLabel" text="Size / Color Variant" visible="false" managed="false" GridPane.rowIndex="3" GridPane.columnIndex="0"/>
+                        <ComboBox fx:id="variantComboBox" promptText="Select Variant" visible="false" managed="false" maxWidth="Infinity" GridPane.rowIndex="3" GridPane.columnIndex="1" GridPane.columnSpan="3"/>
                     </GridPane>
                     
                     <Region VBox.vgrow="ALWAYS"/>
@@ -93,8 +96,9 @@
                 <VBox alignment="CENTER" spacing="10" maxWidth="600" styleClass="card">
                     <Label text="Upload Opening Stock File" styleClass="card-title"/>
                     <Label text="Allowed format: CSV (Comma Separated Values)" styleClass="details-label"/>
-                    <HBox spacing="10" alignment="CENTER">
-                        <Button text="📁 Select CSV File" onAction="#handleChooseFile" styleClass="secondary-button" prefWidth="250"/>
+                    <HBox spacing="12" alignment="CENTER">
+                        <Button text="⬇ Download Sample CSV" onAction="#handleDownloadSampleCsv" styleClass="secondary-button" prefWidth="210"/>
+                        <Button text="📁 Select CSV File" onAction="#handleChooseFile" styleClass="secondary-button" prefWidth="210"/>
                     </HBox>
                     <Label fx:id="fileNameLabel" text="No file selected" style="-fx-font-style: italic; -fx-text-fill: #94a3b8;"/>
                     
@@ -103,8 +107,8 @@
                     </Separator>
                     
                     <VBox spacing="5" alignment="CENTER">
-                    <Label text="Column Order: ItemCode/Barcode, BatchNo, Expiry (MM/YY), Quantity, PurchaseRate, MRP, SellingRate"
-                               style="-fx-font-size: 11px; -fx-text-fill: #64748b;"/>
+                    <Label fx:id="csvColumnOrderLabel" text="Column Order: ItemCode/Barcode, BatchNo, Expiry (MM/YY), Quantity, PurchaseRate, MRP, SellingRate"
+                               style="-fx-font-size: 11px; -fx-text-fill: #64748b;" wrapText="true"/>
                         <Label text="Vendor bills should not be loaded here. Use Procurement Entry for normal purchasing." 
                                style="-fx-font-size: 11px; -fx-text-fill: #B45309; -fx-font-weight: bold;" wrapText="true"/>
                     </VBox>

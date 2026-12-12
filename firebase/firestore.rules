@@ -1,0 +1,86 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function member(storeId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid)).data.active == true;
+    }
+    function role(storeId, expected) {
+      return member(storeId)
+        && get(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid)).data.role == expected;
+    }
+    function immutableBillFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'status', 'claimedBy', 'claimedAt', 'processedAt', 'completedAt',
+        'localInvoiceId', 'localInvoiceNo', 'rejectionReason'
+      ]);
+    }
+
+    match /stores/{storeId}/members/{uid} {
+      // A user can verify only their own membership. Initial owner/assistant
+      // membership is bootstrapped from the Firebase console or local admin tool.
+      allow get: if signedIn() && request.auth.uid == uid && member(storeId);
+      allow list: if false;
+      allow create, update, delete: if role(storeId, 'owner') && uid != request.auth.uid;
+    }
+
+    match /stores/{storeId} {
+      allow get: if role(storeId, 'owner');
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    match /stores/{storeId}/assistantBills/{billId} {
+      allow create: if role(storeId, 'assistant')
+        && request.resource.data.keys().hasAll([
+          'requestId', 'storeId', 'assistantUserId', 'deviceId', 'lines',
+          'status', 'subtotal', 'discountAmount', 'netAmount', 'capturedAt'
+        ])
+        && request.resource.data.storeId == storeId
+        && request.resource.data.requestId == billId
+        && request.resource.data.assistantUserId == request.auth.uid
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.lines.size() > 0
+        && request.resource.data.lines.size() <= 100
+        && request.resource.data.deviceId is string
+        && request.resource.data.deviceId.size() > 0
+        && request.resource.data.netAmount >= 0;
+
+      // The assistant performs a read-before-create to make retries
+      // idempotent. A missing document must therefore be readable by an
+      // authenticated assistant; existing documents remain restricted to the
+      // assistant that created them.
+      allow get: if role(storeId, 'owner')
+        || (role(storeId, 'assistant')
+          && (!exists(/databases/$(database)/documents/stores/$(storeId)/assistantBills/$(billId))
+            || resource.data.assistantUserId == request.auth.uid));
+      // Assistants may query only their own records. The Flutter client must
+      // include where assistantUserId == request.auth.uid; Firestore then
+      // evaluates this condition for every returned document.
+      allow list: if role(storeId, 'owner')
+        || (role(storeId, 'assistant')
+          && resource.data.assistantUserId == request.auth.uid);
+
+      // The desktop may acknowledge queue state, but cannot alter the sale.
+      allow update: if role(storeId, 'owner')
+        && immutableBillFields()
+        && request.resource.data.storeId == resource.data.storeId
+        && request.resource.data.requestId == resource.data.requestId
+        && request.resource.data.assistantUserId == resource.data.assistantUserId
+        && request.resource.data.lines == resource.data.lines
+        && request.resource.data.status in ['CLAIMED', 'COMPLETED', 'REJECTED', 'RETRY'];
+
+      // Terminal queue records can be removed normally. Stale records are
+      // also removable by the owner after the retention period, allowing the
+      // desktop to perform Spark-compatible cleanup without Cloud Functions.
+      allow delete: if role(storeId, 'owner')
+        && (resource.data.status in ['COMPLETED', 'REJECTED']
+          || request.time > resource.data.capturedAt + duration.value(1, 'd'));
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}

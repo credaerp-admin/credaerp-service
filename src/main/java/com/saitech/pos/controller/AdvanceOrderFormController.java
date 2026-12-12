@@ -3,10 +3,12 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.AdvanceOrderDAO;
 import com.saitech.pos.dao.CustomerDAO;
 import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.dao.ItemVariantDAO;
 import com.saitech.pos.model.AdvanceOrder;
 import com.saitech.pos.model.AdvanceOrderItem;
 import com.saitech.pos.model.Customer;
 import com.saitech.pos.model.Item;
+import com.saitech.pos.model.ItemVariant;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.PrinterUtil;
@@ -59,6 +61,13 @@ public class AdvanceOrderFormController implements Initializable {
 
     // ── FXML ────────────────────────────────────────────────────────────────
     @FXML private Label titleLabel;
+    @FXML private Label formSubHeaderLabel;
+    @FXML private VBox prescriptionCard;
+    @FXML private Label itemsSectionIconLabel;
+    @FXML private Label itemsSectionTitleLabel;
+    @FXML private Label itemColHeaderLabel;
+    @FXML private Label packOrVariantColHeaderLabel;
+    @FXML private Label qtyColHeaderLabel;
     @FXML private ComboBox<Customer> customerCombo;
     @FXML private TextField customerNameField;
     @FXML private TextField customerPhoneField;
@@ -82,6 +91,7 @@ public class AdvanceOrderFormController implements Initializable {
     private final AdvanceOrderDAO advanceOrderDAO = new AdvanceOrderDAO();
     private final CustomerDAO     customerDAO     = new CustomerDAO();
     private final ItemDAO         itemDAO         = new ItemDAO();
+    private final ItemVariantDAO  variantDAO      = new ItemVariantDAO();
 
     // ── State ────────────────────────────────────────────────────────────────
     private final ObservableList<Customer> customerOptions = FXCollections.observableArrayList();
@@ -99,6 +109,7 @@ public class AdvanceOrderFormController implements Initializable {
                 com.saitech.pos.util.Permission.SALES)
                 || !com.saitech.pos.util.LicenseManager.hasFeature(
                 com.saitech.pos.model.LicenseFeature.ADVANCE_ORDERS)) return;
+        applyVerticalFeatureGuards();
         setupCustomerCombo();
         setupPaymentModeCombo();
         if (gstRegTypeCombo != null) {
@@ -110,6 +121,29 @@ public class AdvanceOrderFormController implements Initializable {
             stateCodeField.setText(com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings().getStateCode());
         }
         addMedicineRow(); // start with one row
+    }
+
+    private void applyVerticalFeatureGuards() {
+        boolean isPharma = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        if (!isPharma) {
+            if (formSubHeaderLabel != null) {
+                formSubHeaderLabel.setText("Register customer's future item booking / pre-order");
+            }
+            if (prescriptionCard != null) {
+                prescriptionCard.setVisible(false);
+                prescriptionCard.setManaged(false);
+            }
+            if (itemsSectionIconLabel != null) itemsSectionIconLabel.setText("🛍️");
+            if (itemsSectionTitleLabel != null) itemsSectionTitleLabel.setText("Items Ordered *");
+            if (itemColHeaderLabel != null) itemColHeaderLabel.setText("Item Name / Barcode");
+            if (packOrVariantColHeaderLabel != null) {
+                packOrVariantColHeaderLabel.setText("Variant (Size / Color)");
+                packOrVariantColHeaderLabel.setPrefWidth(145);
+            }
+            if (qtyColHeaderLabel != null) qtyColHeaderLabel.setText("Qty");
+            if (addRowBtn != null) addRowBtn.setText("＋ Add Another Item");
+            if (notesArea != null) notesArea.setPromptText("Size, color preferences, alteration notes, etc.");
+        }
     }
 
     public void setOnSaved(Runnable onSaved) {
@@ -216,14 +250,31 @@ public class AdvanceOrderFormController implements Initializable {
     private void updateEstimatedTotal() {
         if (estimatedTotalLabel == null) return;
         BigDecimal total = BigDecimal.ZERO;
+        boolean isPharma = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        boolean wholesaleCustomer = isWholesaleCustomerSelected();
         for (MedicineRow row : medicineRows) {
             if (row.isValid()) {
-                BigDecimal mrp = row.selectedItem.getMrp() != null ? row.selectedItem.getMrp() : BigDecimal.ZERO;
-                BigDecimal ratio = row.selectedItem.getEffectivePackSize();
-                total = total.add(com.saitech.pos.util.PharmacyQuantityUtil.calculateTotalValue(mrp, 0, row.parseQty(), ratio));
+                if (isPharma) {
+                    BigDecimal mrp = row.selectedItem.getMrp() != null ? row.selectedItem.getMrp() : BigDecimal.ZERO;
+                    BigDecimal ratio = row.selectedItem.getEffectivePackSize();
+                    total = total.add(com.saitech.pos.util.PharmacyQuantityUtil.calculateTotalValue(mrp, 0, row.parseQty(), ratio));
+                } else {
+                    BigDecimal rate = POSController.resolveEffectiveBillingRate(
+                            row.selectedItem, row.selectedVariant, null, wholesaleCustomer);
+                    total = total.add(rate.multiply(BigDecimal.valueOf(row.parseQty())));
+                }
             }
         }
         estimatedTotalLabel.setText("Rs. " + String.format("%,.2f", total));
+    }
+
+    static boolean isWholesaleCustomer(Customer customer) {
+        return customer != null && "WHOLESALE".equalsIgnoreCase(customer.getCustomerType());
+    }
+
+    private boolean isWholesaleCustomerSelected() {
+        return !com.saitech.pos.util.FeatureFlags.isPharmacy()
+                && isWholesaleCustomer(customerCombo != null ? customerCombo.getValue() : null);
     }
 
     static String formatItemDisplayText(Item item) {
@@ -278,12 +329,15 @@ public class AdvanceOrderFormController implements Initializable {
         private final int index;
         private HBox container;
         private ComboBox<Item> medicineCombo;
+        private ComboBox<ItemVariant> variantCombo;
         private Label packSizeLabel;
         private TextField qtyField;
         private Label stockLabel;
         private final ObservableList<Item> itemOptions = FXCollections.observableArrayList();
+        private final ObservableList<ItemVariant> variantOptions = FXCollections.observableArrayList();
         private final PauseTransition itemDebounce = new PauseTransition(Duration.millis(300));
         private Item selectedItem;
+        private ItemVariant selectedVariant;
         private boolean isUpdatingSelection = false;
         private String lastSearchQuery = "";
         private javafx.concurrent.Task<List<Item>> currentSearchTask;
@@ -293,6 +347,7 @@ public class AdvanceOrderFormController implements Initializable {
         HBox getContainer() { return container; }
 
         HBox buildUI() {
+            boolean isPharma = com.saitech.pos.util.FeatureFlags.isPharmacy();
             container = new HBox(8);
             container.setAlignment(Pos.CENTER_LEFT);
             container.setPadding(new Insets(4, 0, 4, 0));
@@ -302,12 +357,14 @@ public class AdvanceOrderFormController implements Initializable {
             numLabel.setPrefWidth(22);
             numLabel.setStyle("-fx-font-weight:700; -fx-text-fill:-t-text-muted;");
 
-            // Medicine ComboBox
+            // Item / Medicine ComboBox
             medicineCombo = new ComboBox<>(itemOptions);
             medicineCombo.getStyleClass().add("premium-combo");
             medicineCombo.setEditable(true);
             medicineCombo.setPrefWidth(320);
-            medicineCombo.setPromptText("Search medicine name or barcode...");
+            medicineCombo.setPromptText(isPharma
+                    ? "Search medicine name or barcode..."
+                    : "Search item name, style code, or barcode...");
             medicineCombo.setConverter(new StringConverter<>() {
                 @Override public String toString(Item i) {
                     return formatItemDisplayText(i);
@@ -371,14 +428,24 @@ public class AdvanceOrderFormController implements Initializable {
                 isUpdatingSelection = true;
                 try {
                     selectedItem = n;
+                    selectedVariant = null;
+                    variantOptions.clear();
+                    if (variantCombo != null) {
+                        variantCombo.setValue(null);
+                    }
                     if (n != null && !itemOptions.contains(n)) {
                         itemOptions.add(0, n);
                     }
                     syncEditorText(formatItemDisplayText(n));
                     if (n != null) {
-                        qtyField.setText(String.valueOf(n.getEffectivePackSize().intValue()));
-                        packSizeLabel.setText(String.valueOf(n.getEffectivePackSize().intValue()));
-                    } else {
+                        if (isPharma) {
+                            qtyField.setText(String.valueOf(n.getEffectivePackSize().intValue()));
+                            packSizeLabel.setText(String.valueOf(n.getEffectivePackSize().intValue()));
+                        } else {
+                            qtyField.setText("1");
+                            loadVariantsForItem(n);
+                        }
+                    } else if (packSizeLabel != null) {
                         packSizeLabel.setText("1");
                     }
                     checkStockForRow(n);
@@ -388,16 +455,32 @@ public class AdvanceOrderFormController implements Initializable {
                 }
             });
 
-            // Pack Size Label
+            // Pack Size Label (Pharmacy) OR Variant ComboBox (Retail)
             packSizeLabel = new Label("1");
             packSizeLabel.setPrefWidth(60);
             packSizeLabel.setStyle("-fx-alignment:CENTER; -fx-font-weight:700; -fx-text-fill:-t-text-muted;");
+
+            variantCombo = new ComboBox<>(variantOptions);
+            variantCombo.getStyleClass().add("premium-combo");
+            variantCombo.setPrefWidth(145);
+            variantCombo.setPromptText("Variant...");
+            variantCombo.setConverter(new StringConverter<>() {
+                @Override public String toString(ItemVariant v) {
+                    return v == null ? "" : v.getDisplayLabel();
+                }
+                @Override public ItemVariant fromString(String s) { return null; }
+            });
+            variantCombo.valueProperty().addListener((obs, o, n) -> {
+                selectedVariant = n;
+                checkStockForRow(selectedItem);
+                updateEstimatedTotal();
+            });
 
             // Quantity field
             qtyField = new TextField("1");
             qtyField.getStyleClass().add("premium-text-field");
             qtyField.setPrefWidth(60);
-            qtyField.setPromptText("Net Qty");
+            qtyField.setPromptText(isPharma ? "Net Qty" : "Qty");
             qtyField.setStyle("-fx-alignment:CENTER;");
             qtyField.textProperty().addListener((obs, o, n) -> {
                 if (!n.matches("\\d*")) qtyField.setText(n.replaceAll("[^\\d]", ""));
@@ -416,9 +499,36 @@ public class AdvanceOrderFormController implements Initializable {
                     "-fx-font-weight:800; -fx-cursor:hand; -fx-padding:4 6;");
             removeBtn.setOnAction(e -> removeRow(this));
 
-            container.getChildren().addAll(numLabel, medicineCombo, packSizeLabel, qtyField, stockLabel, removeBtn);
+            if (isPharma) {
+                container.getChildren().addAll(numLabel, medicineCombo, packSizeLabel, qtyField, stockLabel, removeBtn);
+            } else {
+                container.getChildren().addAll(numLabel, medicineCombo, variantCombo, qtyField, stockLabel, removeBtn);
+            }
             HBox.setHgrow(medicineCombo, Priority.ALWAYS);
             return container;
+        }
+
+        private void loadVariantsForItem(Item item) {
+            if (item == null || variantCombo == null) return;
+            AppExecutor.runTask(new javafx.concurrent.Task<List<ItemVariant>>() {
+                @Override protected List<ItemVariant> call() {
+                    return variantDAO.getVariantsByItem(item.getId());
+                }
+                @Override protected void succeeded() {
+                    if (selectedItem == null || selectedItem.getId() != item.getId()) return;
+                    List<ItemVariant> variants = getValue() != null ? getValue() : List.of();
+                    variantOptions.setAll(variants);
+                    variantCombo.setDisable(variants.isEmpty());
+                    if (variants.isEmpty()) {
+                        variantCombo.setPromptText("No variants");
+                    } else {
+                        variantCombo.setPromptText("Select Size/Color");
+                        variantCombo.getSelectionModel().selectFirst();
+                    }
+                    checkStockForRow(selectedItem);
+                    updateEstimatedTotal();
+                }
+            });
         }
 
         private void syncEditorText(String text) {
@@ -472,7 +582,16 @@ public class AdvanceOrderFormController implements Initializable {
                 return;
             }
             int requestedQty = parseQty();
-            int currentStock = item.getCurrentStock();
+            int currentStock;
+            if (!com.saitech.pos.util.FeatureFlags.isPharmacy() && selectedVariant != null) {
+                currentStock = selectedVariant.getCurrentStock() != null ? selectedVariant.getCurrentStock() : 0;
+            } else if (!com.saitech.pos.util.FeatureFlags.isPharmacy() && !variantOptions.isEmpty()) {
+                currentStock = variantOptions.stream()
+                        .mapToInt(v -> v.getCurrentStock() != null ? v.getCurrentStock() : 0)
+                        .sum();
+            } else {
+                currentStock = item.getCurrentStock();
+            }
             if (currentStock >= requestedQty) {
                 stockLabel.setText("🟢 In Stock (" + currentStock + ")");
                 stockLabel.setStyle("-fx-font-size:11px; -fx-font-weight:800; -fx-text-fill:-t-success;");
@@ -496,7 +615,16 @@ public class AdvanceOrderFormController implements Initializable {
                 aoi.setItemId(selectedItem.getId());
                 aoi.setItemName(selectedItem.getName());
                 aoi.setGenericName(selectedItem.getGenericName());
-                aoi.setUnitMrp(selectedItem.getMrp() != null ? selectedItem.getMrp() : BigDecimal.ZERO);
+                if (selectedVariant != null) {
+                    aoi.setVariantId(selectedVariant.getId());
+                    aoi.setVariantName(selectedVariant.getDisplayLabel());
+                }
+                if (com.saitech.pos.util.FeatureFlags.isPharmacy()) {
+                    aoi.setUnitMrp(selectedItem.getMrp() != null ? selectedItem.getMrp() : BigDecimal.ZERO);
+                } else {
+                    aoi.setUnitMrp(POSController.resolveEffectiveBillingRate(
+                            selectedItem, selectedVariant, null, isWholesaleCustomerSelected()));
+                }
             }
             aoi.setQuantity(parseQty());
             return aoi;
@@ -517,7 +645,7 @@ public class AdvanceOrderFormController implements Initializable {
 
         AdvanceOrder order = buildOrderFromForm();
         if (order.getItems().isEmpty()) {
-            showStatus("⚠️ Please add at least one valid medicine.", "error");
+            showStatus("⚠️ Please add at least one valid " + com.saitech.pos.util.FeatureFlags.getItemTerm().toLowerCase() + ".", "error");
             return;
         }
 
@@ -586,7 +714,7 @@ public class AdvanceOrderFormController implements Initializable {
             return false;
         }
         if (medicineRows.isEmpty()) {
-            showStatus("⚠️ Please add at least one medicine.", "error");
+            showStatus("⚠️ Please add at least one " + com.saitech.pos.util.FeatureFlags.getItemTerm().toLowerCase() + ".", "error");
             return false;
         }
         if (advanceAmountField != null) {
@@ -628,12 +756,20 @@ public class AdvanceOrderFormController implements Initializable {
 
         BigDecimal estTotal = BigDecimal.ZERO;
         List<AdvanceOrderItem> items = new ArrayList<>();
+        boolean isPharma = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        boolean wholesaleCustomer = isWholesaleCustomerSelected();
         for (MedicineRow row : medicineRows) {
             if (row.isValid()) {
                 items.add(row.toModel());
-                BigDecimal mrp = row.selectedItem.getMrp() != null ? row.selectedItem.getMrp() : BigDecimal.ZERO;
-                BigDecimal ratio = row.selectedItem.getEffectivePackSize();
-                estTotal = estTotal.add(com.saitech.pos.util.PharmacyQuantityUtil.calculateTotalValue(mrp, 0, row.parseQty(), ratio));
+                if (isPharma) {
+                    BigDecimal mrp = row.selectedItem.getMrp() != null ? row.selectedItem.getMrp() : BigDecimal.ZERO;
+                    BigDecimal ratio = row.selectedItem.getEffectivePackSize();
+                    estTotal = estTotal.add(com.saitech.pos.util.PharmacyQuantityUtil.calculateTotalValue(mrp, 0, row.parseQty(), ratio));
+                } else {
+                    BigDecimal rate = POSController.resolveEffectiveBillingRate(
+                            row.selectedItem, row.selectedVariant, null, wholesaleCustomer);
+                    estTotal = estTotal.add(rate.multiply(BigDecimal.valueOf(row.parseQty())));
+                }
             }
         }
         order.setEstimatedTotalAmount(estTotal);

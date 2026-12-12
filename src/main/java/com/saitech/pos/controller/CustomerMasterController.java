@@ -63,6 +63,10 @@ public class CustomerMasterController implements Initializable {
     @FXML
     private TableColumn<Customer, String> gstCol;
     @FXML
+    private TableColumn<Customer, String> customerTypeCol;
+    @FXML
+    private TableColumn<Customer, java.math.BigDecimal> creditLimitCol;
+    @FXML
     private TableColumn<Customer, java.math.BigDecimal> creditCol;
     @FXML
     private TableColumn<Customer, String> addressCol;
@@ -139,7 +143,30 @@ public class CustomerMasterController implements Initializable {
         phoneCol.setCellValueFactory(new PropertyValueFactory<>("phone"));
         emailCol.setCellValueFactory(new PropertyValueFactory<>("email"));
         gstCol.setCellValueFactory(new PropertyValueFactory<>("gstNo"));
+        boolean showPartyCols = com.saitech.pos.util.Capabilities.supportsPartyPricing();
+        if (customerTypeCol != null) {
+            customerTypeCol.setVisible(showPartyCols);
+            customerTypeCol.setCellValueFactory(cellData -> {
+                Customer c = cellData.getValue();
+                String t = (c != null && "WHOLESALE".equalsIgnoreCase(c.getCustomerType()))
+                        ? "Wholesale" : "Retail";
+                return new javafx.beans.property.SimpleStringProperty(t);
+            });
+        }
         creditCol.setCellValueFactory(new PropertyValueFactory<>("creditBalance"));
+        if (creditLimitCol != null) {
+            creditLimitCol.setVisible(showPartyCols);
+            creditLimitCol.setCellValueFactory(new PropertyValueFactory<>("creditLimit"));
+            creditLimitCol.setCellFactory(column -> new TableCell<Customer, java.math.BigDecimal>() {
+                @Override
+                protected void updateItem(java.math.BigDecimal item, boolean empty) {
+                    super.updateItem(item, empty);
+                    setText(empty || item == null || item.compareTo(java.math.BigDecimal.ZERO) <= 0
+                            ? (empty ? null : "-")
+                            : String.format("%,.2f", item));
+                }
+            });
+        }
         addressCol.setCellValueFactory(new PropertyValueFactory<>("address"));
         doctorCol.setCellValueFactory(new PropertyValueFactory<>("doctorName"));
 
@@ -217,9 +244,9 @@ public class CustomerMasterController implements Initializable {
                 if (rowSelected) {
                     setStyle("-fx-text-fill: white; -fx-font-weight: bold;");
                 } else if (item.compareTo(java.math.BigDecimal.ZERO) > 0) {
-                    setStyle("-fx-text-fill: #16a34a; -fx-font-weight: bold;");
-                } else if (item.compareTo(java.math.BigDecimal.ZERO) < 0) {
                     setStyle("-fx-text-fill: #dc2626; -fx-font-weight: bold;");
+                } else if (item.compareTo(java.math.BigDecimal.ZERO) < 0) {
+                    setStyle("-fx-text-fill: #16a34a; -fx-font-weight: bold;");
                 } else {
                     setStyle("");
                 }
@@ -492,11 +519,12 @@ public class CustomerMasterController implements Initializable {
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle(customer == null ? "Register New " + term : "Edit " + term + " Details");
-            dialogStage.initModality(Modality.WINDOW_MODAL);
-            dialogStage.initOwner(customerTable.getScene().getWindow());
+            dialogStage.setResizable(true);
             Scene scene = new Scene(page);
             scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
             dialogStage.setScene(scene);
+            com.saitech.pos.util.UiUtil.configureResponsiveModal(
+                    dialogStage, customerTable.getScene().getWindow(), 670, 680);
 
             CustomerFormController controller = loader.getController();
             controller.setCustomer(customer);

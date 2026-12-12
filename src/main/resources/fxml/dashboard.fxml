@@ -151,7 +151,7 @@
             </VBox>
 
             <!-- Value at Risk Card - Red Accent -->
-            <VBox styleClass="kpi-card, kpi-card-accent-red" HBox.hgrow="ALWAYS" minWidth="200" style="-fx-background-color: #fff1f2;">
+            <VBox fx:id="valueAtRiskCard" styleClass="kpi-card, kpi-card-accent-red" HBox.hgrow="ALWAYS" minWidth="200" style="-fx-background-color: #fff1f2;">
                 <HBox alignment="CENTER_LEFT" spacing="14">
                     <VBox alignment="CENTER" style="-fx-background-color: #ffe4e6; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
                         <Label text="📉" style="-fx-font-size: 18px;" />
@@ -262,7 +262,7 @@
             </VBox>
 
             <!-- Expiry Alerts -->
-            <VBox spacing="0" HBox.hgrow="ALWAYS" styleClass="kpi-card" style="-fx-padding: 0;">
+            <VBox fx:id="expiryTableCard" spacing="0" HBox.hgrow="ALWAYS" styleClass="kpi-card" style="-fx-padding: 0;">
                 <HBox alignment="CENTER_LEFT" style="-fx-padding: 18 20 12 20;">
                     <Label text="Critical — Expiring Stock" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-danger;" />
                     <Region HBox.hgrow="ALWAYS" />

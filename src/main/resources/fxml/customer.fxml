@@ -28,7 +28,9 @@
                 <TableColumn fx:id="phoneCol" text="Contact No" prefWidth="140" />
                 <TableColumn fx:id="emailCol" text="Email" prefWidth="150" />
                 <TableColumn fx:id="gstCol" text="GSTIN" prefWidth="120" />
-                <TableColumn fx:id="creditCol" text="Credit" prefWidth="110" />
+                <TableColumn fx:id="customerTypeCol" text="Type" prefWidth="95" />
+                <TableColumn fx:id="creditCol" text="Credit Due" prefWidth="110" />
+                <TableColumn fx:id="creditLimitCol" text="Credit Limit" prefWidth="110" />
                 <TableColumn fx:id="addressCol" text="Address" prefWidth="150" />
                 <TableColumn fx:id="doctorCol" text="Doctor" prefWidth="110" />
                 <TableColumn fx:id="dateCol" text="Registered" prefWidth="160" />

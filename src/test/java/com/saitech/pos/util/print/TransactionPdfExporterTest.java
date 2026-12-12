@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TransactionPdfExporterTest {
@@ -78,6 +79,43 @@ class TransactionPdfExporterTest {
                 assertTrue(text.contains("457 MG EXTENDED RELIEF"));
                 assertTrue(text.contains("BATCH-ALPHA"));
                 assertTrue(text.contains("-2026"));
+                // When customer has no GSTIN, GSTIN field should NOT appear
+                assertFalse(text.contains("Customer GSTIN"));
+                assertFalse(text.contains("GSTIN: -"));
+            }
+        } finally {
+            Files.deleteIfExists(output);
+        }
+    }
+
+    @Test
+    void exportIncludesCustomerGstinWhenPresent() throws Exception {
+        SaleItem item = new SaleItem();
+        item.setItemName("Classic Formal Shirt");
+        item.setHsnCode("620520");
+        item.setQuantity(2);
+        item.setMrp(new BigDecimal("1500.00"));
+        item.setItemPrice(new BigDecimal("1500.00"));
+        item.setNetAmount(new BigDecimal("3000.00"));
+
+        SaleInvoice invoice = new SaleInvoice();
+        invoice.setInvoiceNo("INV-9002");
+        invoice.setInvoiceDate(LocalDateTime.now());
+        invoice.setCustomerName("Rajesh Garments B2B");
+        invoice.setCustomerPhone("9820012345");
+        invoice.setCustomerGstin("27AAACF8912C1ZN");
+        invoice.setItems(List.of(item));
+
+        CompanySettings settings = new CompanySettings();
+        settings.setPharmacyName("Creda Retail");
+
+        TransactionPrintDocument document = SaleInvoicePrintLayout.document(invoice, settings);
+        Path output = Files.createTempFile("transaction-b2b-", ".pdf");
+        try {
+            TransactionPdfExporter.export(document, settings, output.toFile());
+            try (PDDocument pdf = PDDocument.load(output.toFile())) {
+                String text = new PDFTextStripper().getText(pdf);
+                assertTrue(text.contains("27AAACF8912C1ZN"), "B2B customer GSTIN should be present in PDF");
             }
         } finally {
             Files.deleteIfExists(output);

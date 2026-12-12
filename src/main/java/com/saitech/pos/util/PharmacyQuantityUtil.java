@@ -49,6 +49,101 @@ public final class PharmacyQuantityUtil {
         return effectiveStockMultiplier(packSize, unitRatio, netContent, unitCode, null);
     }
 
+    private static final BigDecimal SUB_UNIT_THOUSAND = new BigDecimal("1000");
+    private static final BigDecimal SUB_UNIT_HUNDRED = new BigDecimal("100");
+
+    /**
+     * Maps continuous/decimal measurement UOMs (KGS/KG/LTR -> 1000 grams/ml, MTR -> 100 cm)
+     * onto integer base sub-units while leaving piece/count units at 1.
+     */
+    public static BigDecimal subUnitMultiplierForUom(String uom) {
+        String norm = normalize(uom);
+        if (norm.isEmpty()) {
+            return BigDecimal.ONE;
+        }
+        if (norm.equals("KGS") || norm.equals("KG") || norm.equals("KILOGRAM") || norm.equals("KILOGRAMS")
+                || norm.equals("LTR") || norm.equals("LTRS") || norm.equals("LITRE") || norm.equals("LITRES")
+                || norm.equals("LITER") || norm.equals("LITERS")) {
+            return SUB_UNIT_THOUSAND;
+        }
+        if (norm.equals("MTR") || norm.equals("MTRS") || norm.equals("METER") || norm.equals("METERS")
+                || norm.equals("METRE") || norm.equals("METRES")) {
+            return SUB_UNIT_HUNDRED;
+        }
+        return BigDecimal.ONE;
+    }
+
+    public static boolean isDecimalUom(String uom) {
+        return subUnitMultiplierForUom(uom).compareTo(BigDecimal.ONE) > 0;
+    }
+
+    public static boolean isDecimalMeasurementRatio(BigDecimal unitRatio) {
+        return unitRatio != null && unitRatio.compareTo(SUB_UNIT_HUNDRED) >= 0;
+    }
+
+    public static String formatBaseUnitsAsPacks(int baseUnits, BigDecimal unitRatio) {
+        if (baseUnits <= 0) {
+            return "0";
+        }
+        BigDecimal ratio = normalizePackSize(unitRatio);
+        BigDecimal packs = BigDecimal.valueOf(baseUnits)
+                .divide(ratio, 3, RoundingMode.HALF_UP)
+                .stripTrailingZeros();
+        return packs.scale() < 0 ? packs.setScale(0).toPlainString() : packs.toPlainString();
+    }
+
+    public static BigDecimal toPacksDecimal(int wholeQty, int looseQty, BigDecimal unitRatio) {
+        BigDecimal ratio = normalizePackSize(unitRatio);
+        int ratioInt = Math.max(1, ratio.intValue());
+        int baseUnits = Math.max(wholeQty, 0) * ratioInt + Math.max(looseQty, 0);
+        if (baseUnits <= 0) {
+            return BigDecimal.ZERO;
+        }
+        return BigDecimal.valueOf(baseUnits).divide(ratio, 6, RoundingMode.HALF_UP);
+    }
+
+    public static String formatStockWithUnit(int baseUnits, BigDecimal unitRatio, String unitCode) {
+        if (isDecimalMeasurementRatio(unitRatio)) {
+            String qtyStr = formatBaseUnitsAsPacks(baseUnits, unitRatio);
+            return (unitCode != null && !unitCode.isBlank())
+                    ? qtyStr + " " + unitCode.trim().toUpperCase(Locale.ENGLISH)
+                    : qtyStr;
+        }
+        return String.valueOf(baseUnits);
+    }
+
+    public static String formatSignedStockDifference(int signedBaseUnits, BigDecimal unitRatio, String unitCode) {
+        if (signedBaseUnits == 0) {
+            return "0";
+        }
+        if (isDecimalMeasurementRatio(unitRatio)) {
+            String sign = signedBaseUnits > 0 ? "+" : "-";
+            String formatted = sign + formatBaseUnitsAsPacks(Math.abs(signedBaseUnits), unitRatio);
+            return (unitCode != null && !unitCode.isBlank())
+                    ? formatted + " " + unitCode.trim().toUpperCase(Locale.ENGLISH)
+                    : formatted;
+        }
+        return String.valueOf(signedBaseUnits);
+    }
+
+    public static int parsePacksInputToBaseUnits(String rawInput, BigDecimal unitRatio) {
+        String trimmed = rawInput != null ? rawInput.trim().replaceAll("\\s*[a-zA-Z]+$", "").trim() : "";
+        if (trimmed.isEmpty()) {
+            return 0;
+        }
+        try {
+            BigDecimal parsed = new BigDecimal(trimmed);
+            if (parsed.compareTo(BigDecimal.ZERO) <= 0) {
+                return 0;
+            }
+            return parsed.multiply(normalizePackSize(unitRatio))
+                    .setScale(0, RoundingMode.HALF_UP)
+                    .intValue();
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
     public static BigDecimal effectiveStockMultiplier(BigDecimal packSize, BigDecimal unitRatio,
                                                        String netContent, String unitCode, String name) {
         if (isWholeContainerStock(unitCode, netContent)) {
@@ -56,6 +151,10 @@ public final class PharmacyQuantityUtil {
         }
 
         BigDecimal configured = firstPositive(packSize, unitRatio);
+        BigDecimal uomMult = subUnitMultiplierForUom(unitCode);
+        if (uomMult.compareTo(BigDecimal.ONE) > 0) {
+            return configured.compareTo(BigDecimal.ONE) > 0 ? configured : uomMult;
+        }
         if (configured.compareTo(BigDecimal.ONE) > 0) {
             return configured;
         }
@@ -121,17 +220,20 @@ public final class PharmacyQuantityUtil {
         String content = normalize(netContent);
         String evidence = (unit + " " + content).trim();
 
-        if (unit.matches("TAB(?:LET)?S?|CAP(?:SULE)?S?|PILLS?|PCS?|NOS|STRIP|SUPP(?:OSITORY)?")) {
+        if (isDecimalUom(unit)) {
             return false;
         }
-        if (unit.matches("ML|L|LITRE|LITER|MG|MCG|G|GM|KG|BOTTLE|BTL|VIAL|AMP|AMPOULE|TUBE|JAR|SPRAY")) {
+        if (unit.matches("TAB(?:LET)?S?|CAP(?:SULE)?S?|PILLS?|STRIP|SUPP(?:OSITORY)?")) {
+            return false;
+        }
+        if (unit.matches("ML|L|MG|MCG|G|GM|BOTTLE|BTL|VIAL|AMP|AMPOULE|TUBE|JAR|SPRAY")) {
             return true;
         }
         if (evidence.matches(".*\\b(TAB|CAP|PC|PILL|SUPP|VAG|STRIP|TABS|CAPS|TABLET|TABLETS|CAPSULE|CAPSULES)\\b.*")
                 || evidence.matches(".*\\d+(?:\\.\\d+)?\\s*'S\\b.*")) {
             return false;
         }
-        return evidence.matches(".*\\b(ML|L|LITRE|LITER|MG|MCG|G|GM|KG|MG/ML|ML/DOSE|%)\\b.*")
+        return evidence.matches(".*\\b(ML|MG|MCG|G|GM|MG/ML|ML/DOSE|%)\\b.*")
                 || evidence.matches(".*\\b(SYRUP|SOLUTION|SUSPENSION|DROPS?|BOTTLE|BTL|VIAL|AMP(?:OULE)?|INJ(?:ECTION)?|TUBE|CREAM|OINTMENT|GEL|LOTION|SPRAY|PUFF|RESPULE|NEBULE)\\b.*");
     }
 

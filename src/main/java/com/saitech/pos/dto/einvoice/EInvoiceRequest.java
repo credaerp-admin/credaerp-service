@@ -47,6 +47,7 @@ public class EInvoiceRequest {
         private String IsServc = "N";
         private String HsnCd;
         private BigDecimal Qty;
+        private BigDecimal FreeQty;
         private String Unit;
         private BigDecimal UnitPrice;
         private BigDecimal TotAmt;

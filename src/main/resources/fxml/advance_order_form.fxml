@@ -19,7 +19,7 @@
         <VBox spacing="2">
             <Label fx:id="titleLabel" text="New Advance Order"
                    style="-fx-font-size:18px; -fx-font-weight:800; -fx-text-fill:white;"/>
-            <Label text="Register customer's future medicine request"
+            <Label fx:id="formSubHeaderLabel" text="Register customer's future medicine request"
                    style="-fx-font-size:12px; -fx-text-fill:rgba(255,255,255,0.85);"/>
         </VBox>
     </HBox>
@@ -82,7 +82,7 @@
             </VBox>
 
             <!-- ─ Prescription Section ─ -->
-            <VBox spacing="12" styleClass="card">
+            <VBox fx:id="prescriptionCard" spacing="12" styleClass="card">
                 <HBox alignment="CENTER_LEFT" spacing="8">
                     <Label text="🩺" style="-fx-font-size:16px;"/>
                     <Label text="Prescription Details (Optional)" styleClass="card-title-small"/>
@@ -103,11 +103,11 @@
                 </GridPane>
             </VBox>
 
-            <!-- ─ Medicine Rows Section ─ -->
+            <!-- ─ Medicine / Item Rows Section ─ -->
             <VBox spacing="12" styleClass="card">
                 <HBox alignment="CENTER_LEFT" spacing="8">
-                    <Label text="💊" style="-fx-font-size:16px;"/>
-                    <Label text="Medicines Ordered *" styleClass="card-title-small"/>
+                    <Label fx:id="itemsSectionIconLabel" text="💊" style="-fx-font-size:16px;"/>
+                    <Label fx:id="itemsSectionTitleLabel" text="Medicines Ordered *" styleClass="card-title-small"/>
                     <Region HBox.hgrow="ALWAYS"/>
                     <Label text="🟢 In Stock  🟠 Low Stock  🔴 Needs Procurement"
                            style="-fx-font-size:11px; -fx-text-fill:-t-text-muted; -fx-font-weight:700;"/>
@@ -116,15 +116,15 @@
                 <!-- Column Headers -->
                 <HBox spacing="8" style="-fx-padding:4 0 2 0;">
                     <Label text="#" prefWidth="22" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
-                    <Label text="Medicine Name / Generic" prefWidth="320" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
-                    <Label text="Pack Size" prefWidth="60" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
-                    <Label text="Net Qty" prefWidth="60" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
+                    <Label fx:id="itemColHeaderLabel" text="Medicine Name / Generic" prefWidth="320" HBox.hgrow="ALWAYS" maxWidth="Infinity" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
+                    <Label fx:id="packOrVariantColHeaderLabel" text="Pack Size" prefWidth="60" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
+                    <Label fx:id="qtyColHeaderLabel" text="Net Qty" prefWidth="60" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
                     <Label text="Stock Status" prefWidth="160" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
                 </HBox>
 
                 <Separator style="-fx-background-color: -t-border;"/>
 
-                <!-- Dynamic medicine rows inserted here by controller -->
+                <!-- Dynamic medicine/item rows inserted here by controller -->
                 <VBox fx:id="medicineRowsContainer" spacing="6"/>
 
                 <Button fx:id="addRowBtn" text="＋ Add Another Medicine" onAction="#handleAddRow"

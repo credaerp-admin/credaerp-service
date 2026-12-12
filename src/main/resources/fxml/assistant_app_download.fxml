@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="14" alignment="CENTER"
+      style="-fx-padding: 24; -fx-background-color: white; -fx-min-width: 460; -fx-max-width: 460;"
+      stylesheets="@../css/style.css"
+      xmlns="http://javafx.com/javafx/17"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="com.saitech.pos.controller.AssistantAppDownloadController">
+
+    <Label text="🧾 Install CredaERP Assistant"
+           style="-fx-font-size: 20px; -fx-font-weight: 900; -fx-text-fill: #0f766e;" />
+    <Label text="Separate retail provisional-billing app for store assistants"
+           style="-fx-font-size: 12px; -fx-text-fill: #6b7280;" />
+
+    <ImageView fx:id="qrCodeImageView" fitWidth="260" fitHeight="260" preserveRatio="true"
+               style="-fx-border-color: #e5e7eb; -fx-border-width: 1;" />
+
+    <VBox spacing="5" alignment="CENTER" style="-fx-background-color: #eff6ff; -fx-background-radius: 8; -fx-padding: 12;">
+        <Label text="Installation and first login" style="-fx-font-weight: bold; -fx-text-fill: #1e3a8a;" />
+        <Label text="1. Scan and install the CredaERP Assistant app" style="-fx-font-size: 11px;" />
+        <Label text="2. Sign in once with the store assistant account" style="-fx-font-size: 11px;" />
+        <Label text="3. Later launches use the phone's biometric/PIN/pattern lock" style="-fx-font-size: 11px;" />
+    </VBox>
+
+    <Label fx:id="downloadUrlLabel" wrapText="true" maxWidth="410"
+           style="-fx-font-size: 10px; -fx-text-fill: #6b7280;" />
+
+    <HBox spacing="8" alignment="CENTER">
+        <Button text="Open Assistant Download" onAction="#openDownloadPage" />
+        <Button text="Copy Link" onAction="#copyDownloadLink" />
+        <Button text="Close" onAction="#close" />
+    </HBox>
+</VBox>

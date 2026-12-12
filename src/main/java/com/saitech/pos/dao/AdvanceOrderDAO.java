@@ -165,7 +165,7 @@ public class AdvanceOrderDAO {
                 List<ProcurementRequest> procurementRequests = new ArrayList<>();
 
                 for (AdvanceOrderItem item : order.getItems()) {
-                    int available = getAvailableStock(conn, item.getItemId(), tenantId);
+                    int available = getAvailableStock(conn, item.getItemId(), item.getVariantId(), tenantId);
                     String itemStatus;
                     int reservedQty = 0;
                     Integer shortageId = null;
@@ -830,7 +830,28 @@ public class AdvanceOrderDAO {
     /**
      * Computes effective available stock = current_stock minus stock already reserved by active advance orders.
      */
-    private int getAvailableStock(Connection conn, int itemId, int tenantId) throws SQLException {
+    private int getAvailableStock(Connection conn, int itemId, Integer variantId, int tenantId) throws SQLException {
+        if (variantId != null && variantId > 0) {
+            String variantSql = "SELECT " +
+                    "  COALESCE(iv.current_stock, 0) - " +
+                    "  COALESCE((SELECT SUM(GREATEST(COALESCE(aoi.reserved_quantity, 0), COALESCE(aoi.procured_quantity, 0))) " +
+                    "    FROM advance_order_item aoi " +
+                    "    JOIN advance_order ao ON ao.id = aoi.advance_order_id " +
+                    "    WHERE aoi.item_id = ? AND aoi.variant_id = ? AND aoi.tenant_id = ? " +
+                    "      AND ao.status NOT IN ('CANCELLED','EXPIRED','CONVERTED')), 0) AS available " +
+                    "FROM item_variant iv WHERE iv.id = ? AND iv.item_id = ? AND iv.tenant_id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(variantSql)) {
+                ps.setInt(1, itemId);
+                ps.setInt(2, variantId);
+                ps.setInt(3, tenantId);
+                ps.setInt(4, variantId);
+                ps.setInt(5, itemId);
+                ps.setInt(6, tenantId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? Math.max(0, rs.getInt("available")) : 0;
+                }
+            }
+        }
         String sql = "SELECT " +
                 "  COALESCE(i.current_stock, 0) - " +
                 "  COALESCE((SELECT SUM(GREATEST(COALESCE(aoi.reserved_quantity, 0), COALESCE(aoi.procured_quantity, 0))) " +
@@ -854,22 +875,24 @@ public class AdvanceOrderDAO {
                                  String itemStatus, int reservedQty,
                                  Integer shortageId, int tenantId) throws SQLException {
         String sql = "INSERT INTO advance_order_item " +
-                "(advance_order_id, item_id, item_name, generic_name, quantity, reserved_quantity, " +
+                "(advance_order_id, item_id, variant_id, variant_name, item_name, generic_name, quantity, reserved_quantity, " +
                 "procured_quantity, unit_mrp, item_status, shortage_id, notes, tenant_id) " +
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)";
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, orderId);
             ps.setObject(2, item.getItemId() > 0 ? item.getItemId() : null);
-            ps.setString(3, item.getItemName());
-            ps.setString(4, item.getGenericName());
-            ps.setInt(5, item.getQuantity());
-            ps.setInt(6, reservedQty);
-            ps.setInt(7, 0);
-            ps.setBigDecimal(8, item.getUnitMrp() != null ? item.getUnitMrp() : BigDecimal.ZERO);
-            ps.setString(9, itemStatus);
-            ps.setObject(10, shortageId);
-            ps.setString(11, item.getNotes());
-            ps.setInt(12, tenantId);
+            ps.setObject(3, item.getVariantId() != null && item.getVariantId() > 0 ? item.getVariantId() : null);
+            ps.setString(4, item.getVariantName());
+            ps.setString(5, item.getItemName());
+            ps.setString(6, item.getGenericName());
+            ps.setInt(7, item.getQuantity());
+            ps.setInt(8, reservedQty);
+            ps.setInt(9, 0);
+            ps.setBigDecimal(10, item.getUnitMrp() != null ? item.getUnitMrp() : BigDecimal.ZERO);
+            ps.setString(11, itemStatus);
+            ps.setObject(12, shortageId);
+            ps.setString(13, item.getNotes());
+            ps.setInt(14, tenantId);
             ps.executeUpdate();
         }
     }
@@ -1520,9 +1543,10 @@ public class AdvanceOrderDAO {
 
     private List<AdvanceOrderItem> getItemsForOrder(Connection conn, int orderId) throws SQLException {
         List<AdvanceOrderItem> items = new ArrayList<>();
-        String sql = "SELECT aoi.*, i.current_stock AS live_stock " +
+        String sql = "SELECT aoi.*, COALESCE(iv.current_stock, i.current_stock) AS live_stock " +
                 "FROM advance_order_item aoi " +
                 "LEFT JOIN item i ON aoi.item_id = i.id AND i.tenant_id = aoi.tenant_id " +
+                "LEFT JOIN item_variant iv ON aoi.variant_id = iv.id AND iv.tenant_id = aoi.tenant_id " +
                 "WHERE aoi.advance_order_id = ? ORDER BY aoi.id";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, orderId);
@@ -1555,9 +1579,10 @@ public class AdvanceOrderDAO {
             return;
         }
 
-        String sql = "SELECT aoi.*, i.current_stock AS live_stock " +
+        String sql = "SELECT aoi.*, COALESCE(iv.current_stock, i.current_stock) AS live_stock " +
                 "FROM advance_order_item aoi " +
                 "LEFT JOIN item i ON aoi.item_id = i.id AND i.tenant_id = aoi.tenant_id " +
+                "LEFT JOIN item_variant iv ON aoi.variant_id = iv.id AND iv.tenant_id = aoi.tenant_id " +
                 "WHERE aoi.advance_order_id IN (" + buildPlaceholders(orderIds.size()) + ") " +
                 "ORDER BY aoi.advance_order_id, aoi.id";
 
@@ -1718,6 +1743,11 @@ public class AdvanceOrderDAO {
         it.setId(JdbcUtil.safeGetInt(rs, "id"));
         it.setAdvanceOrderId(JdbcUtil.safeGetInt(rs, "advance_order_id"));
         it.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+        int vid = JdbcUtil.safeGetInt(rs, "variant_id");
+        if (vid > 0) {
+            it.setVariantId(vid);
+        }
+        it.setVariantName(JdbcUtil.safeGetString(rs, "variant_name"));
         it.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
         it.setGenericName(JdbcUtil.safeGetString(rs, "generic_name"));
         it.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));

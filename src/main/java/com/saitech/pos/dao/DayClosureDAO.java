@@ -240,27 +240,35 @@ public class DayClosureDAO {
         closure.setClosureDate(effectiveDate);
         closure.setOpenedAt(effectiveDate.atStartOfDay());
         
-        String paymentSql = "SELECT payment_mode, COALESCE(SUM(amount), 0) as total FROM (" +
-                "SELECT sip.payment_mode, sip.amount " +
+        String paymentSql = "SELECT source_kind, payment_mode, COALESCE(SUM(amount), 0) as total FROM (" +
+                "SELECT 'POS_COLLECTION' AS source_kind, sip.payment_mode, sip.amount " +
                 "FROM sales_invoice_payment sip " +
                 "JOIN sales_invoice si ON si.id = sip.sales_invoice_id AND si.tenant_id = sip.tenant_id " +
                 "WHERE si.invoice_date >= ? AND si.invoice_date <= ? " +
                 "AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled') " +
-                "AND UPPER(REPLACE(COALESCE(sip.payment_mode, ''), ' ', '_')) NOT IN ('CREDIT_NOTE', 'ADVANCE', 'ADVANCE_ORDER') " +
+                "AND UPPER(REPLACE(COALESCE(sip.payment_mode, ''), ' ', '_')) NOT IN ('CREDIT', 'CREDIT_NOTE', 'ADVANCE', 'ADVANCE_ORDER') " +
                 "UNION ALL " +
-                "SELECT si.payment_mode, si.net_amount AS amount " +
+                "SELECT 'CREDIT_BILLED' AS source_kind, sip.payment_mode, sip.amount " +
+                "FROM sales_invoice_payment sip " +
+                "JOIN sales_invoice si ON si.id = sip.sales_invoice_id AND si.tenant_id = sip.tenant_id " +
+                "WHERE si.invoice_date >= ? AND si.invoice_date <= ? " +
+                "AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled') " +
+                "AND UPPER(REPLACE(COALESCE(sip.payment_mode, ''), ' ', '_')) = 'CREDIT' " +
+                "UNION ALL " +
+                "SELECT CASE WHEN UPPER(REPLACE(COALESCE(si.payment_mode, ''), ' ', '_')) = 'CREDIT' THEN 'CREDIT_BILLED' ELSE 'POS_COLLECTION' END AS source_kind, " +
+                "si.payment_mode, si.net_amount AS amount " +
                 "FROM sales_invoice si " +
                 "WHERE si.invoice_date >= ? AND si.invoice_date <= ? " +
                 "AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled') " +
                 "AND UPPER(REPLACE(COALESCE(si.payment_mode, ''), ' ', '_')) NOT IN ('CREDIT_NOTE', 'ADVANCE', 'ADVANCE_ORDER') " +
                 "AND NOT EXISTS (SELECT 1 FROM sales_invoice_payment sip WHERE sip.sales_invoice_id = si.id AND sip.tenant_id = si.tenant_id) " +
                 "UNION ALL " +
-                "SELECT payment_mode, advance_amount_paid AS amount " +
+                "SELECT 'POS_COLLECTION' AS source_kind, payment_mode, advance_amount_paid AS amount " +
                 "FROM advance_order " +
                 "WHERE created_at >= ? AND created_at <= ? " +
                 "AND tenant_id = ? AND advance_amount_paid > 0 " +
                 "UNION ALL " +
-                "SELECT ao.payment_mode, -ao.advance_amount_paid AS amount " +
+                "SELECT 'POS_COLLECTION' AS source_kind, ao.payment_mode, -ao.advance_amount_paid AS amount " +
                 "FROM advance_order ao " +
                 "JOIN sales_invoice si ON ao.converted_sale_id = si.id AND ao.tenant_id = si.tenant_id " +
                 "WHERE si.invoice_date >= ? AND si.invoice_date <= ? " +
@@ -269,26 +277,28 @@ public class DayClosureDAO {
                 "WHERE sip.sales_invoice_id = si.id AND sip.tenant_id = si.tenant_id " +
                 "AND UPPER(REPLACE(COALESCE(sip.payment_mode, ''), ' ', '_')) IN ('ADVANCE', 'ADVANCE_ORDER')) " +
                 "UNION ALL " +
-                "SELECT COALESCE(refund_mode, 'Cash') as payment_mode, -refund_amount AS amount " +
+                "SELECT 'POS_COLLECTION' AS source_kind, COALESCE(refund_mode, 'Cash') as payment_mode, -refund_amount AS amount " +
                 "FROM sales_return " +
                 "WHERE return_date >= ? AND return_date <= ? " +
                 "AND tenant_id = ? AND refund_amount > 0 AND refund_mode != 'CREDIT_NOTE' " +
                 "UNION ALL " +
-                "SELECT refund_mode AS payment_mode, -amount AS amount " +
+                "SELECT 'POS_COLLECTION' AS source_kind, refund_mode AS payment_mode, -amount AS amount " +
                 "FROM advance_order_refund " +
                 "WHERE refund_date >= ? AND refund_date <= ? " +
                 "AND tenant_id = ? AND amount > 0 " +
                 "UNION ALL " +
-                "SELECT payment_mode, amount " +
+                "SELECT 'CREDIT_RECOVERY' AS source_kind, COALESCE(payment_mode, 'Cash') AS payment_mode, amount " +
                 "FROM customer_payment " +
-                "WHERE created_at >= ? AND created_at <= ? " +
-                "AND tenant_id = ? " +
+                "WHERE tenant_id = ? " +
+                "AND UPPER(COALESCE(payment_mode, 'Cash')) NOT IN ('CREDIT', 'CREDIT_NOTE') " +
+                "AND ((created_at >= ? AND created_at <= ? AND payment_date = ?) " +
+                "     OR (payment_date = ? AND created_at::date <> payment_date)) " +
                 "UNION ALL " +
-                "SELECT payment_mode, -amount AS amount " +
+                "SELECT 'VENDOR_PAYOUT' AS source_kind, payment_mode, -amount AS amount " +
                 "FROM vendor_payment " +
                 "WHERE created_at >= ? AND created_at <= ? " +
                 "AND tenant_id = ? " +
-                ") payment_ledger GROUP BY payment_mode";
+                ") payment_ledger GROUP BY source_kind, payment_mode";
 
         String financialSql = "SELECT " +
             "(SELECT COUNT(*) FROM sales_invoice WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')) as s_count, " +
@@ -305,11 +315,11 @@ public class DayClosureDAO {
             "(SELECT COALESCE(SUM(outstanding_balance), 0) FROM vendor WHERE tenant_id = ?) as out_pay";
 
         String profitSql = "SELECT SUM(profit) as total_profit FROM (" +
-            "SELECT (si.taxable_value - (((((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
+            "SELECT (si.taxable_value - (((((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(NULLIF(si.purchase_rate_at_sale, 0), NULLIF(si.purchase_rate, 0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), 0))) as profit " +
             "FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id " +
             "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? AND sinv.tenant_id = ? AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
             "UNION ALL " +
-            "SELECT -(sri.taxable_value - (((((COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
+            "SELECT -(sri.taxable_value - (((((COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)) * COALESCE(NULLIF(si.purchase_rate_at_sale, 0), NULLIF(si.purchase_rate, 0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), 0))) as profit " +
             "FROM sales_return_item sri JOIN sales_return sr ON sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id " +
             "JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +
             "WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ?" +
@@ -354,19 +364,43 @@ public class DayClosureDAO {
             BigDecimal systemBankTransfer = BigDecimal.ZERO;
             BigDecimal systemCredit = BigDecimal.ZERO;
             BigDecimal systemOther = BigDecimal.ZERO;
+            BigDecimal creditCollectedCash = BigDecimal.ZERO;
+            BigDecimal creditCollectedTotal = BigDecimal.ZERO;
 
             try (PreparedStatement ps = conn.prepareStatement(paymentSql)) {
                 int tenantId = TenantContext.getCurrentTenantId();
-                for (int i = 0; i < 8; i++) {
-                    ps.setTimestamp(i * 3 + 1, startTime);
-                    ps.setTimestamp(i * 3 + 2, endTime);
-                    ps.setInt(i * 3 + 3, tenantId);
+                int idx = 1;
+                for (int i = 0; i < 7; i++) {
+                    ps.setTimestamp(idx++, startTime);
+                    ps.setTimestamp(idx++, endTime);
+                    ps.setInt(idx++, tenantId);
                 }
+                // CREDIT_RECOVERY (customer_payment)
+                ps.setInt(idx++, tenantId);
+                ps.setTimestamp(idx++, startTime);
+                ps.setTimestamp(idx++, endTime);
+                ps.setDate(idx++, Date.valueOf(effectiveDate));
+                ps.setDate(idx++, Date.valueOf(effectiveDate));
+                // VENDOR_PAYOUT
+                ps.setTimestamp(idx++, startTime);
+                ps.setTimestamp(idx++, endTime);
+                ps.setInt(idx++, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
+                        String sourceKind = JdbcUtil.safeGetString(rs, "source_kind");
                         String mode = JdbcUtil.safeGetString(rs, "payment_mode");
                         BigDecimal total = JdbcUtil.safeGetBigDecimal(rs, "total");
                         String normalizedMode = normalizePaymentMode(mode);
+                        if ("CREDIT_BILLED".equals(sourceKind)) {
+                            systemCredit = systemCredit.add(total);
+                            continue;
+                        }
+                        if ("CREDIT_RECOVERY".equals(sourceKind)) {
+                            creditCollectedTotal = creditCollectedTotal.add(total);
+                            if ("Cash".equals(normalizedMode)) {
+                                creditCollectedCash = creditCollectedCash.add(total);
+                            }
+                        }
                         if ("Cash".equals(normalizedMode)) {
                             systemCash = systemCash.add(total);
                         } else if ("UPI".equals(normalizedMode)) {
@@ -415,7 +449,10 @@ public class DayClosureDAO {
             closure.setSystemBankTransfer(systemBankTransfer);
             closure.setSystemCredit(systemCredit);
             closure.setSystemOther(systemOther);
-            // System Total Expected = Opening + (Cash Sales - Withdrawn + Cash In) + Digital/Other Tenders
+            closure.setCreditCollectedCash(creditCollectedCash);
+            closure.setCreditCollectedTotal(creditCollectedTotal);
+            // System Total Expected = Opening + Net Cash (incl. credit recoveries) - Withdrawn + Cash In + Digital Collections
+            // Note: unpaid Credit sales (systemCredit) are tracked separately and NOT counted as collected till funds.
             closure.setSystemTotalExpected(closure.getOpeningBalance()
                     .add(systemCash)
                     .subtract(cashWithdrawn)
@@ -423,7 +460,6 @@ public class DayClosureDAO {
                     .add(systemUpi)
                     .add(systemCard)
                     .add(systemBankTransfer)
-                    .add(systemCredit)
                     .add(systemOther));
 
             try (PreparedStatement ps = conn.prepareStatement(financialSql)) {
@@ -818,7 +854,7 @@ public class DayClosureDAO {
                         // Capture DR Checkpoint
                         int invItems = 0;
                         BigDecimal invValue = BigDecimal.ZERO;
-                        String invSql = "SELECT COUNT(*) AS cnt, COALESCE(SUM(current_stock * mrp), 0) AS val " +
+                        String invSql = "SELECT COUNT(*) AS cnt, COALESCE(SUM((current_stock::numeric / COALESCE(NULLIF(pack_size, 0), NULLIF(ratio, 0), 1)) * COALESCE(mrp, 0)), 0) AS val " +
                                         "FROM item WHERE is_active = true AND tenant_id = ?";
                         try (PreparedStatement invPs = conn.prepareStatement(invSql)) {
                             invPs.setInt(1, TenantContext.getCurrentTenantId());

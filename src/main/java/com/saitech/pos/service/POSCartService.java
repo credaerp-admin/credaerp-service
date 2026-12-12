@@ -56,6 +56,10 @@ public class POSCartService {
     }
 
     public void recalculateItemTaxes(SaleItem item) {
+        recalculateItemTaxes(item, com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings());
+    }
+
+    public void recalculateItemTaxes(SaleItem item, com.saitech.pos.model.CompanySettings compSettings) {
         BigDecimal unitRatio = item.getUnitRatio();
         if (unitRatio.compareTo(BigDecimal.ZERO) == 0) unitRatio = BigDecimal.ONE;
 
@@ -66,16 +70,45 @@ public class POSCartService {
         BigDecimal piecePrice = item.getMrp().divide(unitRatio, 8, RoundingMode.HALF_UP);
         BigDecimal grossTotal = piecePrice.multiply(totalPiecesBd);
 
-        BigDecimal discountAmount = BigDecimal.ZERO;
-        if (item.getDiscountPercent() != null && item.getDiscountPercent().compareTo(BigDecimal.ZERO) > 0) {
-            discountAmount = grossTotal.multiply(item.getDiscountPercent()).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-        }
+        BigDecimal effectiveDiscPct = (item.getDiscountPercent() != null ? item.getDiscountPercent() : BigDecimal.ZERO)
+                .max(item.getSchemeDiscountPercent() != null ? item.getSchemeDiscountPercent() : BigDecimal.ZERO);
+        BigDecimal flatDisc = item.getFlatDiscount() != null && item.getFlatDiscount().compareTo(BigDecimal.ZERO) > 0
+                ? item.getFlatDiscount() : BigDecimal.ZERO;
 
-        BigDecimal netTotal = grossTotal.subtract(discountAmount);
+        BigDecimal discountAmount = BigDecimal.ZERO;
+        if (effectiveDiscPct.compareTo(BigDecimal.ZERO) > 0) {
+            discountAmount = grossTotal.multiply(effectiveDiscPct).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        }
+        discountAmount = discountAmount.add(flatDisc).min(grossTotal).setScale(2, RoundingMode.HALF_UP);
+
+        BigDecimal netTotal = grossTotal.subtract(discountAmount).max(BigDecimal.ZERO);
+
+        BigDecimal effectiveTaxPercent = item.getTaxPercent() != null ? item.getTaxPercent() : BigDecimal.ZERO;
+        if (com.saitech.pos.util.Capabilities.supportsVariants()) {
+            if (compSettings != null && compSettings.isApparelGstSlabEnabled()) {
+                String hsn = item.getHsnCode() != null ? item.getHsnCode().trim() : "";
+                if (hsn.isEmpty() || hsn.startsWith("61") || hsn.startsWith("62") || hsn.startsWith("63")) {
+                    BigDecimal effectivePackCount = totalPiecesBd.divide(unitRatio, 8, RoundingMode.HALF_UP)
+                            .add(BigDecimal.valueOf(Math.max(0, item.getFreeQuantity())));
+                    BigDecimal pieces = effectivePackCount.compareTo(BigDecimal.ZERO) > 0 ? effectivePackCount : BigDecimal.ONE;
+                    BigDecimal pieceNetPrice = netTotal.divide(pieces, 2, RoundingMode.HALF_UP);
+                    BigDecimal thresh = compSettings.getApparelSlabThreshold() != null
+                            ? compSettings.getApparelSlabThreshold() : new BigDecimal("2500.00");
+                    if (pieceNetPrice.compareTo(thresh) > 0) {
+                        effectiveTaxPercent = compSettings.getApparelHigherTaxPercent() != null
+                                ? compSettings.getApparelHigherTaxPercent() : new BigDecimal("18.00");
+                    } else {
+                        effectiveTaxPercent = compSettings.getApparelLowerTaxPercent() != null
+                                ? compSettings.getApparelLowerTaxPercent() : new BigDecimal("5.00");
+                    }
+                    item.setTaxPercent(effectiveTaxPercent);
+                }
+            }
+        }
 
         boolean isInterstate = false; // Usually fetched from Context/Customer
         TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
-                netTotal, item.getTaxPercent(), isInterstate, true, item.getCessPercent());
+                netTotal, effectiveTaxPercent, isInterstate, true, item.getCessPercent());
 
         item.setTaxableValue(breakdown.getTaxableValue());
         item.setCgstAmount(breakdown.getCgst());
@@ -87,7 +120,7 @@ public class POSCartService {
         item.setDiscountAmount(discountAmount);
     }
 
-    private SaleItem createSaleItem(Item item, ItemBatch batch, ItemVariant variant) {
+    public SaleItem createSaleItem(Item item, ItemBatch batch, ItemVariant variant) {
         SaleItem saleItem = new SaleItem();
         saleItem.setItemId(item.getId());
         saleItem.setItemName(item.getName());
@@ -96,10 +129,16 @@ public class POSCartService {
         saleItem.setRackName(item.getRackName());
         saleItem.setGstSupplyCategory(item.getGstSupplyCategory() != null ? item.getGstSupplyCategory() : "TAXABLE");
 
+        boolean isRetail = !com.saitech.pos.util.FeatureFlags.isPharmacy();
         if (variant != null) {
             saleItem.setVariantId(variant.getId());
             saleItem.setVariantName(variant.getVariantName());
-            saleItem.setMrp(variant.getMrp() != null ? variant.getMrp() : BigDecimal.ZERO);
+            BigDecimal tagMrp = variant.getMrp() != null ? variant.getMrp() : (item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO);
+            BigDecimal rate = (isRetail && variant.getSellingRate() != null && variant.getSellingRate().compareTo(BigDecimal.ZERO) > 0)
+                    ? variant.getSellingRate()
+                    : tagMrp;
+            saleItem.setTagMrp(tagMrp);
+            saleItem.setMrp(rate);
             saleItem.setPurchaseRate(variant.getPurchaseRate() != null ? variant.getPurchaseRate() : BigDecimal.ZERO);
             saleItem.setUnitRatio(BigDecimal.ONE);
             saleItem.setQuantity(1);
@@ -107,12 +146,22 @@ public class POSCartService {
             saleItem.setBatchId(batch.getId());
             saleItem.setBatchNo(batch.getBatchNo());
             saleItem.setExpiryDate(batch.getExpiryDate());
-            saleItem.setMrp(batch.getMrp() != null ? batch.getMrp() : BigDecimal.ZERO);
+            BigDecimal tagMrp = batch.getMrp() != null ? batch.getMrp() : (item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO);
+            BigDecimal rate = (isRetail && item.getSellingRate() != null && item.getSellingRate().compareTo(BigDecimal.ZERO) > 0)
+                    ? item.getSellingRate()
+                    : tagMrp;
+            saleItem.setTagMrp(tagMrp);
+            saleItem.setMrp(rate);
             saleItem.setPurchaseRate(batch.getPurchaseRate() != null ? batch.getPurchaseRate() : BigDecimal.ZERO);
             saleItem.setUnitRatio(item.getUnitRatio() != null && item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0 ? item.getUnitRatio() : BigDecimal.ONE);
             saleItem.setQuantity(1);
         } else {
-            saleItem.setMrp(item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO);
+            BigDecimal tagMrp = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
+            BigDecimal rate = (isRetail && item.getSellingRate() != null && item.getSellingRate().compareTo(BigDecimal.ZERO) > 0)
+                    ? item.getSellingRate()
+                    : tagMrp;
+            saleItem.setTagMrp(tagMrp);
+            saleItem.setMrp(rate);
             saleItem.setPurchaseRate(item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO);
             saleItem.setUnitRatio(item.getUnitRatio() != null && item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0 ? item.getUnitRatio() : BigDecimal.ONE);
             saleItem.setQuantity(1);

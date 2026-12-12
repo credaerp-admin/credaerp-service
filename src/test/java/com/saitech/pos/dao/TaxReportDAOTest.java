@@ -167,4 +167,54 @@ class TaxReportDAOTest {
             taxReportDAO.getGstr3bReport(LocalDate.now().minusDays(30), LocalDate.now(), "2026-04");
         });
     }
+
+    @Test
+    void testGetHSNSummary_IncludesFreeAndLooseQuantities() throws SQLException {
+        PreparedStatement countStmt = mock(PreparedStatement.class);
+        ResultSet countRs = mock(ResultSet.class);
+        when(countStmt.executeQuery()).thenReturn(countRs);
+        when(countRs.next()).thenReturn(true, false);
+        when(countRs.getInt(1)).thenReturn(1);
+
+        PreparedStatement pageStmt = mock(PreparedStatement.class);
+        ResultSet pageRs = mock(ResultSet.class);
+        when(pageStmt.executeQuery()).thenReturn(pageRs);
+        when(pageRs.next()).thenReturn(true, false);
+        when(pageRs.getString("classification")).thenReturn("B2C");
+        when(pageRs.getString("hsn_code")).thenReturn("6205");
+        when(pageRs.getInt("item_count")).thenReturn(1);
+        when(pageRs.getString("item_name")).thenReturn("Cotton Shirt");
+        when(pageRs.getString("uqc")).thenReturn("NOS");
+        when(pageRs.getBigDecimal("unit_qty")).thenReturn(new BigDecimal("4.00"));
+        when(pageRs.getBigDecimal("total_pieces")).thenReturn(new BigDecimal("4"));
+        when(pageRs.getBigDecimal("total_taxable")).thenReturn(new BigDecimal("1904.76"));
+        when(pageRs.getBigDecimal("total_cgst")).thenReturn(new BigDecimal("47.62"));
+        when(pageRs.getBigDecimal("total_sgst")).thenReturn(new BigDecimal("47.62"));
+        when(pageRs.getBigDecimal("total_igst")).thenReturn(BigDecimal.ZERO);
+        when(pageRs.getBigDecimal("total_tax")).thenReturn(new BigDecimal("95.24"));
+        when(pageRs.getBigDecimal("total_value")).thenReturn(new BigDecimal("2000.00"));
+        when(pageRs.getBigDecimal("total_cess")).thenReturn(BigDecimal.ZERO);
+
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(false);
+
+        when(mockConnection.prepareStatement(org.mockito.ArgumentMatchers.argThat(
+                sql -> sql != null && sql.contains("SELECT COUNT(*) FROM (WITH hsn_base AS")
+                        && sql.contains("COALESCE(si.free_quantity, 0)"))))
+                .thenReturn(countStmt);
+        when(mockConnection.prepareStatement(org.mockito.ArgumentMatchers.argThat(
+                sql -> sql != null && sql.startsWith("WITH hsn_base AS")
+                        && sql.contains("COALESCE(si.free_quantity, 0)")
+                        && sql.contains("COALESCE(si.loose_quantity, 0)"))))
+                .thenReturn(pageStmt);
+
+        List<Map<String, Object>> rows = taxReportDAO.getHSNSummary(
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 7));
+
+        assertEquals(1, rows.size());
+        assertEquals(new BigDecimal("4.00"), rows.get(0).get("unit_qty"));
+        assertEquals(new BigDecimal("4"), rows.get(0).get("total_pieces"));
+        assertEquals("6205", rows.get(0).get("hsn"));
+    }
 }

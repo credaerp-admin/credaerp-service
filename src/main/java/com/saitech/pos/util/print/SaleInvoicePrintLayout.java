@@ -31,58 +31,96 @@ public final class SaleInvoicePrintLayout {
         info.add(field("Issued On", gstDocument.metadata().issuedAt()));
         info.add(field("Customer", gstDocument.customer().name()));
         info.add(field("Mobile", gstDocument.customer().mobile()));
-        info.add(field("Doctor", gstDocument.customer().doctorName()));
+        boolean isPharma = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        if (com.saitech.pos.util.FeatureFlags.isDoctorEnabled()) {
+            info.add(field("Doctor", gstDocument.customer().doctorName()));
+        }
         info.add(field("POS", gstDocument.customer().placeOfSupply()));
         info.add(field("Doc Type", gstDocument.metadata().documentType()));
         info.add(field("Payment", gstDocument.metadata().paymentMode()));
+        if (!"-".equals(gstDocument.metadata().creditDueDate())) {
+            info.add(field("Credit Due", gstDocument.metadata().creditDueDate()));
+        }
         if (invoice.getCashReceived() != null && invoice.getCashReceived().compareTo(BigDecimal.ZERO) > 0) {
             info.add(field("Cash Received", "Rs. " + invoice.getCashReceived().setScale(2, java.math.RoundingMode.HALF_UP)));
             info.add(field("Change Due", "Rs. " + invoice.getChangeDue().setScale(2, java.math.RoundingMode.HALF_UP)));
         }
-        info.add(field("Reverse Charge", gstDocument.metadata().reverseCharge()));
-        info.add(field("Reference ID", gstDocument.metadata().referenceId()));
         info.add(field("GSTIN", gstDocument.header().gstin()));
-        info.add(field("Customer GSTIN", gstDocument.customer().gstin()));
+        if (gstDocument.customer().gstin() != null && !gstDocument.customer().gstin().isBlank() && !"-".equals(gstDocument.customer().gstin().trim())) {
+            info.add(field("Customer GSTIN", gstDocument.customer().gstin().trim()));
+        }
         info.add(field("Cashier", gstDocument.metadata().cashierName()));
+        if (invoice.getAppliedPromotionsSummary() != null && !invoice.getAppliedPromotionsSummary().isBlank()) {
+            info.add(field("Offers Applied", invoice.getAppliedPromotionsSummary()));
+        }
 
-        List<TransactionPrintDocument.Column> columns = List.of(
-                new TransactionPrintDocument.Column("Sr.", 28, false),
-                new TransactionPrintDocument.Column("Item Name", 180, false),
-                new TransactionPrintDocument.Column("HSN", 62, false),
-                new TransactionPrintDocument.Column("Manuf.", 78, false),
-                new TransactionPrintDocument.Column("Packing", 82, false),
-                new TransactionPrintDocument.Column("Batch", 84, false),
-                new TransactionPrintDocument.Column("Exp", 52, false),
-                new TransactionPrintDocument.Column("MRP", 68, true),
-                new TransactionPrintDocument.Column("QTY.", 42, true),
-                new TransactionPrintDocument.Column("Disc.", 48, true),
-                new TransactionPrintDocument.Column("D.Price", 70, true),
-                new TransactionPrintDocument.Column("GST", 48, true),
-                new TransactionPrintDocument.Column("Amount", 78, true));
+        boolean smartRetail = gstDocument.isSmartRetail();
+        String rateLabel = "WHOLESALE".equalsIgnoreCase(gstDocument.salesChannel())
+                ? "Wholesale Rate" : "Sale Price";
+        List<TransactionPrintDocument.Column> columns = new ArrayList<>();
+        columns.add(new TransactionPrintDocument.Column("Sr.", 28, false));
+        columns.add(new TransactionPrintDocument.Column(smartRetail ? "Item / Variant" : "Item Name", isPharma ? 180 : 210, false));
+        if (smartRetail) {
+            columns.add(new TransactionPrintDocument.Column("SKU", 80, false));
+            columns.add(new TransactionPrintDocument.Column("Qty", 52, true));
+            columns.add(new TransactionPrintDocument.Column(rateLabel, 80, true));
+            columns.add(new TransactionPrintDocument.Column("Disc.", 48, true));
+        } else {
+            columns.add(new TransactionPrintDocument.Column("HSN", 62, false));
+            columns.add(new TransactionPrintDocument.Column(isPharma ? "Manuf." : "Brand", 78, false));
+            columns.add(new TransactionPrintDocument.Column(isPharma ? "Packing" : "Unit", 82, false));
+        }
+        if (isPharma) {
+            columns.add(new TransactionPrintDocument.Column("Batch", 84, false));
+            columns.add(new TransactionPrintDocument.Column("Exp", 52, false));
+        }
+        if (!smartRetail) {
+            columns.add(new TransactionPrintDocument.Column(isPharma ? "MRP" : rateLabel, 86, true));
+            columns.add(new TransactionPrintDocument.Column("QTY.", 42, true));
+            columns.add(new TransactionPrintDocument.Column("Disc.", 48, true));
+            columns.add(new TransactionPrintDocument.Column("D.Price", 70, true));
+        }
+        columns.add(new TransactionPrintDocument.Column("GST", 48, true));
+        columns.add(new TransactionPrintDocument.Column("Amount", 78, true));
 
         List<List<String>> rows = new ArrayList<>();
         for (GstInvoiceDocument.ItemLine item : gstDocument.items()) {
-            rows.add(List.of(
-                    String.valueOf(item.serialNo()),
-                    item.itemName(),
-                    item.hsnCode(),
-                    item.manufacturerName(),
-                    item.unitText(),
-                    item.batchNumber(),
-                    item.expiryDate(),
-                    GstInvoiceSupport.currency(item.mrp()),
-                    item.quantityText(),
-                    formatDiscount(item.discountDisplay()),
-                    computeDPrice(item),
-                    item.cgstRate().add(item.sgstRate()).add(item.igstRate())
-                            .stripTrailingZeros().toPlainString() + "%",
-                    GstInvoiceSupport.currency(item.finalAmount())));
+            List<String> row = new ArrayList<>();
+            row.add(String.valueOf(item.serialNo()));
+            row.add(item.itemName());
+            if (smartRetail) {
+                row.add(item.sku());
+                row.add(item.quantityText());
+                row.add(GstInvoiceSupport.currency(item.mrp()));
+                row.add(formatDiscount(item.discountDisplay()));
+            } else {
+                row.add(item.hsnCode());
+                row.add(item.manufacturerName());
+                row.add(item.unitText());
+            }
+            if (isPharma) {
+                row.add(item.batchNumber());
+                row.add(item.expiryDate());
+            }
+            if (!smartRetail) {
+                row.add(GstInvoiceSupport.currency(item.mrp()));
+                row.add(item.quantityText());
+                row.add(formatDiscount(item.discountDisplay()));
+                row.add(computeDPrice(item));
+            }
+            row.add(item.cgstRate().add(item.sgstRate()).add(item.igstRate())
+                    .stripTrailingZeros().toPlainString() + "%");
+            row.add(GstInvoiceSupport.currency(item.finalAmount()));
+            rows.add(row);
         }
 
         List<TransactionPrintDocument.TotalLine> totals = new ArrayList<>();
         totals.add(total("Total Items", BigDecimal.valueOf(gstDocument.summary().totalItems())));
-        totals.add(total("Total MRP Value", gstDocument.summary().totalMrpValue()));
+        totals.add(total(isPharma ? "Total MRP Value" : "Total Sale Value", gstDocument.summary().totalMrpValue()));
         totals.add(total("Total Discount", gstDocument.summary().totalDiscount()));
+        if (invoice.getPromoDiscountTotal() != null && invoice.getPromoDiscountTotal().compareTo(BigDecimal.ZERO) > 0) {
+            totals.add(total("Total Offer Savings", invoice.getPromoDiscountTotal()));
+        }
         totals.add(total("Taxable Amount", gstDocument.summary().taxableAmount()));
         totals.add(total("CGST", gstDocument.summary().cgstTotal()));
         totals.add(total("SGST", gstDocument.summary().sgstTotal()));
@@ -91,6 +129,9 @@ public final class SaleInvoicePrintLayout {
 
         List<String> notes = new ArrayList<>();
         notes.add(gstDocument.summary().amountInWords());
+        if (invoice.getAppliedPromotionsSummary() != null && !invoice.getAppliedPromotionsSummary().isBlank()) {
+            notes.add("Promotions Applied: " + invoice.getAppliedPromotionsSummary());
+        }
         notes.add("Terms: " + gstDocument.footer().termsAndConditions());
         notes.add("Return Policy: " + gstDocument.footer().returnPolicy());
         notes.add("Powered by " + com.saitech.pos.util.FeatureFlags.getBrandName());
@@ -106,7 +147,11 @@ public final class SaleInvoicePrintLayout {
                 "Grand Total",
                 gstDocument.summary().grandTotal(),
                 "GST Structure",
-                "Rule 46 aligned pharmacy invoice with batch, expiry, place of supply, taxable value, CGST, SGST, IGST, and final amount.",
+                isPharma
+                        ? "Rule 46 aligned pharmacy invoice with batch, expiry, place of supply, taxable value, CGST, SGST, IGST, and final amount."
+                        : (smartRetail
+                        ? "Compact retail POS invoice with item/variant, SKU, quantity, rate, GST, and final amount."
+                        : "Retail invoice with item, HSN, quantity, sale/wholesale rate, GST, and final amount."),
                 "Billing Notes",
                 notes,
                 invoice.getSignedQrCode());

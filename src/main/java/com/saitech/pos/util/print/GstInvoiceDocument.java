@@ -11,13 +11,21 @@ public record GstInvoiceDocument(
         List<ItemLine> items,
         SummarySection summary,
         FooterSection footer,
-        EInvoiceSection eInvoice) {
+        EInvoiceSection eInvoice,
+        String billingMode,
+        String salesChannel) {
 
     public GstInvoiceDocument {
         title = title == null || title.isBlank() ? "GST Invoice" : title;
         items = items == null ? List.of() : List.copyOf(items);
         summary = summary == null ? new SummarySection(0, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                 BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "Rupees Zero Only") : summary;
+        billingMode = "SMART".equalsIgnoreCase(billingMode) ? "SMART" : "NORMAL";
+        salesChannel = "WHOLESALE".equalsIgnoreCase(salesChannel) ? "WHOLESALE" : "RETAIL";
+    }
+
+    public boolean isSmartRetail() {
+        return !com.saitech.pos.util.FeatureFlags.isPharmacy() && "SMART".equalsIgnoreCase(billingMode);
     }
 
     public record HeaderSection(
@@ -66,7 +74,8 @@ public record GstInvoiceDocument(
             String reverseCharge,
             String paymentStatus,
             BigDecimal paidAmount,
-            BigDecimal balanceDue) {
+            BigDecimal balanceDue,
+            String creditDueDate) {
         public MetadataSection {
             invoiceNumber = GstInvoiceSupport.safe(invoiceNumber, "-");
             issuedAt = GstInvoiceSupport.safe(issuedAt, "-");
@@ -78,6 +87,7 @@ public record GstInvoiceDocument(
             paymentStatus = GstInvoiceSupport.safe(paymentStatus, "Paid");
             paidAmount = GstInvoiceSupport.amount(paidAmount);
             balanceDue = GstInvoiceSupport.amount(balanceDue);
+            creditDueDate = GstInvoiceSupport.safe(creditDueDate, "-");
         }
 
         public MetadataSection(
@@ -88,7 +98,7 @@ public record GstInvoiceDocument(
                 String documentType,
                 String paymentMode,
                 String reverseCharge) {
-            this(invoiceNumber, issuedAt, cashierName, referenceId, documentType, paymentMode, reverseCharge, "Paid", BigDecimal.ZERO, BigDecimal.ZERO);
+            this(invoiceNumber, issuedAt, cashierName, referenceId, documentType, paymentMode, reverseCharge, "Paid", BigDecimal.ZERO, BigDecimal.ZERO, "-");
         }
     }
 
@@ -100,6 +110,7 @@ public record GstInvoiceDocument(
             String netContent,
             String quantityText,
             String unitText,
+            String sku,
             String batchNumber,
             String expiryDate,
             BigDecimal itemTotal,
@@ -118,6 +129,7 @@ public record GstInvoiceDocument(
             netContent = GstInvoiceSupport.safe(netContent, "-");
             quantityText = GstInvoiceSupport.safe(quantityText, "0");
             unitText = GstInvoiceSupport.safe(unitText, "Unit");
+            sku = GstInvoiceSupport.safe(sku, "-");
             batchNumber = GstInvoiceSupport.safe(batchNumber, "-");
             expiryDate = GstInvoiceSupport.safe(expiryDate, "-");
             itemTotal = GstInvoiceSupport.amount(itemTotal);

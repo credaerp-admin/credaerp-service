@@ -197,8 +197,7 @@
 
                         <!-- Support Contact Details -->
                         <VBox styleClass="login-info-box" spacing="12">
-                            <Label text="📞   Support Help Desk" styleClass="login-info-title"/>
-                            <Label text="Support Contact:  +91 87775 27458" styleClass="login-info-step" wrapText="true" style="-fx-font-weight: bold;"/>
+                            <Label text="📧   Support Help Desk" styleClass="login-info-title"/>
                             <Label text="Support Email:  credaerp@gmail.com" styleClass="login-info-step" wrapText="true" style="-fx-font-weight: bold;"/>
                         </VBox>
 

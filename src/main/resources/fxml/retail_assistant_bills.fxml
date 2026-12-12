@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<VBox spacing="18" styleClass="main-container assistant-bills-page" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.RetailAssistantBillsController">
+    <padding><Insets top="24" right="28" bottom="24" left="28"/></padding>
+
+    <VBox spacing="12" styleClass="assistant-page-header">
+        <HBox spacing="18" alignment="CENTER_LEFT">
+            <VBox spacing="4">
+                <Label text="Assistant Bills" styleClass="assistant-page-title"/>
+                <Label text="Review provisional retail bills submitted from the assistant app before creating official invoices." styleClass="assistant-page-subtitle" wrapText="true"/>
+            </VBox>
+            <Region HBox.hgrow="ALWAYS"/>
+            <VBox spacing="3" alignment="CENTER_RIGHT" styleClass="cloud-store-card">
+                <Label text="CONNECTED STORE" styleClass="cloud-store-caption"/>
+                <Label fx:id="cloudIdentityLabel" text="Loading…" styleClass="cloud-store-id"/>
+            </VBox>
+        </HBox>
+        <HBox spacing="8" alignment="CENTER_RIGHT" styleClass="assistant-header-actions">
+            <Button fx:id="copyCloudIdentityBtn" text="Copy setup" onAction="#copyCloudIdentity" disable="true" styleClass="secondary-button"/>
+            <Button fx:id="connectFirebaseBtn" text="Connect store" onAction="#connectFirebase" styleClass="secondary-button"/>
+            <Button fx:id="refreshBtn" text="↻  Refresh" onAction="#refresh" styleClass="btn-primary"/>
+        </HBox>
+    </VBox>
+
+    <HBox spacing="12" styleClass="assistant-status-strip">
+        <Label text="●" styleClass="assistant-status-dot"/>
+        <Label fx:id="transportLabel" text="Cloud transport status" styleClass="assistant-status-text" wrapText="true" HBox.hgrow="ALWAYS"/>
+        <Label text="Owner confirmation required before invoice creation" styleClass="assistant-status-hint"/>
+    </HBox>
+
+    <SplitPane VBox.vgrow="ALWAYS" dividerPositions="0.60" styleClass="assistant-bills-split">
+        <VBox spacing="10" styleClass="assistant-panel-card">
+            <HBox alignment="CENTER_LEFT">
+                <VBox spacing="2">
+                    <Label text="Pending provisional bills" styleClass="assistant-section-title"/>
+                    <Label text="Select a bill to review its customer and line-item details." styleClass="assistant-section-subtitle"/>
+                </VBox>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Label fx:id="queueBadge" text="Pending queue" styleClass="assistant-queue-badge"/>
+            </HBox>
+            <TableView fx:id="billTable" prefHeight="580" VBox.vgrow="ALWAYS" styleClass="assistant-bills-table">
+                <columns>
+                    <TableColumn fx:id="capturedCol" text="Captured" prefWidth="150"/>
+                    <TableColumn fx:id="customerCol" text="Customer" prefWidth="170"/>
+                    <TableColumn fx:id="phoneCol" text="Mobile" prefWidth="120"/>
+                    <TableColumn fx:id="amountCol" text="Amount" prefWidth="100"/>
+                    <TableColumn fx:id="statusCol" text="Status" prefWidth="100"/>
+                </columns>
+            </TableView>
+        </VBox>
+
+        <VBox spacing="14" styleClass="assistant-panel-card">
+            <VBox spacing="3">
+                <Label text="Review details" styleClass="assistant-section-title"/>
+                <Label text="Verify the provisional bill before creating the official sale." styleClass="assistant-section-subtitle"/>
+            </VBox>
+            <ScrollPane fitToWidth="true" fitToHeight="true" hbarPolicy="NEVER" VBox.vgrow="ALWAYS" styleClass="assistant-details-scroll">
+                <Label fx:id="detailsLabel" text="Select a provisional bill to review." wrapText="true" styleClass="assistant-details-text"/>
+            </ScrollPane>
+            <Separator/>
+            <FlowPane hgap="8" vgap="8" alignment="CENTER_RIGHT" prefWrapLength="560" styleClass="assistant-action-row">
+                <Button fx:id="pdfBtn" text="Preview provisional PDF" onAction="#exportSelectedPdf" styleClass="secondary-button"/>
+                <Button fx:id="rejectBtn" text="Reject bill" onAction="#rejectSelected" styleClass="btn-danger"/>
+                <Button fx:id="retryAckBtn" text="Retry cloud acknowledgement" onAction="#retryAcknowledgements" styleClass="secondary-button"/>
+                <Button fx:id="convertBtn" text="Open in POS for final verification" onAction="#convertSelected" styleClass="btn-primary"/>
+            </FlowPane>
+        </VBox>
+    </SplitPane>
+</VBox>

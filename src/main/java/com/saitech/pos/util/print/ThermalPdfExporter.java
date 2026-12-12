@@ -124,9 +124,38 @@ public final class ThermalPdfExporter {
         return y;
     }
 
+    private record ResolvedIndices(int nameIdx, int qtyIdx, int rateIdx, int discountIdx, int amountIdx) {}
+
+    private static ResolvedIndices resolveIndices(TransactionPrintDocument doc) {
+        int name = -1, qty = -1, rate = -1, discount = -1, amt = -1;
+        List<TransactionPrintDocument.Column> cols = doc.columns();
+        for (int i = 0; i < cols.size(); i++) {
+            String title = cols.get(i).title().toLowerCase();
+            if (name == -1 && (title.contains("item") || title.contains("desc"))) {
+                name = i;
+            } else if (qty == -1 && title.contains("qty")) {
+                qty = i;
+            } else if (rate == -1 && (title.contains("rate") || title.contains("mrp") || title.contains("d.price") || title.contains("price"))) {
+                rate = i;
+            } else if (discount == -1 && title.contains("disc")) {
+                discount = i;
+            } else if (title.contains("total") || title.contains("amount")) {
+                amt = i; // keep last match (final amount)
+            }
+        }
+        if (name == -1) name = cols.size() > 1 ? 1 : 0;
+        if (qty == -1) qty = cols.size() > 8 ? 8 : (cols.size() > 4 ? 4 : -1);
+        if (rate == -1) rate = cols.size() > 7 ? 7 : (cols.size() > 3 ? 3 : -1);
+        if (amt == -1) amt = Math.max(0, cols.size() - 1);
+        return new ResolvedIndices(name, qty, rate, discount, amt);
+    }
+
     private static float drawMetaLines(PDPageContentStream cs, TransactionPrintDocument doc,
                                        CompanySettings settings, Fonts f, float y) throws IOException {
         for (TransactionPrintDocument.InfoField field : doc.infoFields()) {
+            if (field.value() == null || field.value().isBlank() || "-".equals(field.value().trim())) {
+                continue;
+            }
             String line = field.label() + ": " + field.value();
             for (String wl : wrapText(line, f.body, SMALL_SZ, CONTENT_W))
                 y = left(cs, f.body, SMALL_SZ, BLACK, y, wl);
@@ -135,7 +164,7 @@ public final class ThermalPdfExporter {
     }
 
     private static float drawItemsHeader(PDPageContentStream cs, Fonts f, float y) throws IOException {
-        // 3-column header: Item+Qty | Rate | Amount
+        // 3-column header: Item / Qty | Rate | Amount
         float[] ws = colWidths();
         y -= 2f;
         y = drawThreeCol(cs, f.bold, SMALL_SZ, BLACK, y, ws, "Item / Qty", "Rate", "Amount");
@@ -144,17 +173,21 @@ public final class ThermalPdfExporter {
 
     private static float drawItems(PDPageContentStream cs, TransactionPrintDocument doc,
                                    Fonts f, float y) throws IOException {
+        ResolvedIndices idx = resolveIndices(doc);
         float[] ws = colWidths();
         for (List<String> row : doc.rows()) {
-            // Column 0 = medicine + details, Column 1/2 = prices, Column 6 = net amount
-            String itemDetail = !row.isEmpty() ? row.get(0) : "-";
-            String qty        = row.size() > 2 ? row.get(2) : "";
-            String rate       = row.size() > 3 ? row.get(3) : "-";   // MRP/Rate cell
-            String net        = !row.isEmpty() ? row.get(row.size() - 1) : "-"; // Net (last col)
+            String itemDetail = idx.nameIdx >= 0 && row.size() > idx.nameIdx ? row.get(idx.nameIdx) : (!row.isEmpty() ? row.get(0) : "-");
+            String qty        = idx.qtyIdx >= 0 && row.size() > idx.qtyIdx ? row.get(idx.qtyIdx) : "";
+            String rate       = idx.rateIdx >= 0 && row.size() > idx.rateIdx ? row.get(idx.rateIdx) : "-";
+            String discount   = idx.discountIdx >= 0 && row.size() > idx.discountIdx ? row.get(idx.discountIdx) : "";
+            String net        = idx.amountIdx >= 0 && row.size() > idx.amountIdx ? row.get(idx.amountIdx) : (!row.isEmpty() ? row.get(row.size() - 1) : "-");
 
             // Combine item name + qty for first column
             String col0 = itemDetail.split("\n")[0]; // just item name
-            if (!qty.isBlank()) col0 += "\n" + qty.split("\n")[0]; // first qty line
+            if (!qty.isBlank()) col0 += " (x" + qty.trim() + ")";
+            if (!discount.isBlank() && !"0%".equalsIgnoreCase(discount.trim()) && !"0.00%".equalsIgnoreCase(discount.trim())) {
+                col0 += " [Disc " + discount.trim() + "]";
+            }
 
             List<String> col0Lines = wrapText(col0, f.body, SMALL_SZ, ws[0] - 2f);
             String rateFirst = rate.split("\n")[0]; // just first line (e.g. "MRP: Rs. X")
@@ -222,16 +255,22 @@ public final class ThermalPdfExporter {
         h += lh(BODY_SZ + 1f) + 3f; // doc title
 
         // meta fields
-        for (var field : doc.infoFields())
+        for (var field : doc.infoFields()) {
+            if (field.value() == null || field.value().isBlank() || "-".equals(field.value().trim())) {
+                continue;
+            }
             h += wrapText(field.label() + ": " + field.value(), f.body, SMALL_SZ, CONTENT_W).size() * lh(SMALL_SZ);
+        }
 
         // items
         if (doc.hasTable()) {
             h += lh(SMALL_SZ) + 4f; // header
+            ResolvedIndices idx = resolveIndices(doc);
             float[] ws = colWidths();
             for (List<String> row : doc.rows()) {
-                String col0 = (!row.isEmpty() ? row.get(0).split("\n")[0] : "-")
-                        + (row.size() > 2 ? "\n" + row.get(2).split("\n")[0] : "");
+                String itemDetail = idx.nameIdx >= 0 && row.size() > idx.nameIdx ? row.get(idx.nameIdx) : (!row.isEmpty() ? row.get(0) : "-");
+                String qty        = idx.qtyIdx >= 0 && row.size() > idx.qtyIdx ? row.get(idx.qtyIdx) : "";
+                String col0 = itemDetail.split("\n")[0] + (!qty.isBlank() ? " (x" + qty.trim() + ")" : "");
                 h += wrapText(col0, f.body, SMALL_SZ, ws[0] - 2f).size() * lh(SMALL_SZ) + 1f;
             }
         }

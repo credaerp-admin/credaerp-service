@@ -44,6 +44,10 @@ public class ItemVariantDAO {
         return getVariantsByItem(itemId);
     }
 
+    public List<ItemVariant> getVariantsByItemId(int itemId) {
+        return getVariantsByItem(itemId);
+    }
+
     public ItemVariant getVariantById(int id) {
         String sql = VARIANT_SELECT_FIELDS + "WHERE id = ? AND tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
@@ -62,14 +66,20 @@ public class ItemVariantDAO {
     }
 
     public ItemVariant getVariantByBarcode(String barcode) {
-        String sql = VARIANT_SELECT_FIELDS + "WHERE barcode = ? AND is_active = true AND tenant_id = ?";
+        String sql = VARIANT_SELECT_FIELDS + "WHERE lower(btrim(barcode)) = lower(btrim(?)) AND is_active = true AND tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, barcode);
             ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    return mapResultSetToVariant(rs);
+                    ItemVariant first = mapResultSetToVariant(rs);
+                    if (rs.next()) {
+                        logger.error("Ambiguous active variant barcode '{}' for tenant {}; refusing first-row resolution",
+                                barcode, TenantContext.getCurrentTenantId());
+                        return null;
+                    }
+                    return first;
                 }
             }
         } catch (SQLException e) {
@@ -79,14 +89,20 @@ public class ItemVariantDAO {
     }
 
     public ItemVariant getVariantBySku(String sku) {
-        String sql = VARIANT_SELECT_FIELDS + "WHERE sku = ? AND is_active = true AND tenant_id = ?";
+        String sql = VARIANT_SELECT_FIELDS + "WHERE lower(btrim(sku)) = lower(btrim(?)) AND is_active = true AND tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, sku);
             ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    return mapResultSetToVariant(rs);
+                    ItemVariant first = mapResultSetToVariant(rs);
+                    if (rs.next()) {
+                        logger.error("Ambiguous active variant SKU '{}' for tenant {}; refusing first-row resolution",
+                                sku, TenantContext.getCurrentTenantId());
+                        return null;
+                    }
+                    return first;
                 }
             }
         } catch (SQLException e) {
@@ -113,8 +129,8 @@ public class ItemVariantDAO {
     }
 
     private boolean insertVariant(Connection conn, ItemVariant variant) {
-        String sql = "INSERT INTO item_variant (item_id, sku, color, size, variant_name, barcode, mrp, selling_rate, purchase_rate, current_stock, reorder_level, tenant_id) " +
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO item_variant (item_id, sku, color, size, variant_name, barcode, mrp, selling_rate, purchase_rate, current_stock, reorder_level, tenant_id, wholesale_rate) " +
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, variant.getItemId());
             ps.setString(2, variant.getSku());
@@ -128,6 +144,7 @@ public class ItemVariantDAO {
             ps.setInt(10, variant.getCurrentStock());
             ps.setInt(11, variant.getReorderLevel() != null ? variant.getReorderLevel() : 0);
             ps.setInt(12, TenantContext.getCurrentTenantId());
+            ps.setBigDecimal(13, variant.getWholesaleRate());
 
             int affected = ps.executeUpdate();
             if (affected > 0) {
@@ -146,7 +163,7 @@ public class ItemVariantDAO {
     }
 
     private boolean updateVariant(Connection conn, ItemVariant variant) {
-        String sql = "UPDATE item_variant SET sku=?, color=?, size=?, variant_name=?, barcode=?, mrp=?, selling_rate=?, purchase_rate=?, current_stock=?, reorder_level=? " +
+        String sql = "UPDATE item_variant SET sku=?, color=?, size=?, variant_name=?, barcode=?, mrp=?, selling_rate=?, purchase_rate=?, current_stock=?, reorder_level=?, wholesale_rate=? " +
                      "WHERE id=? AND tenant_id=?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, variant.getSku());
@@ -159,8 +176,9 @@ public class ItemVariantDAO {
             ps.setBigDecimal(8, variant.getPurchaseRate());
             ps.setInt(9, variant.getCurrentStock());
             ps.setInt(10, variant.getReorderLevel() != null ? variant.getReorderLevel() : 0);
-            ps.setInt(11, variant.getId());
-            ps.setInt(12, TenantContext.getCurrentTenantId());
+            ps.setBigDecimal(11, variant.getWholesaleRate());
+            ps.setInt(12, variant.getId());
+            ps.setInt(13, TenantContext.getCurrentTenantId());
 
             boolean success = ps.executeUpdate() > 0;
             if (success) {
@@ -204,6 +222,68 @@ public class ItemVariantDAO {
         return false;
     }
 
+    public record VariantOverview(
+            String summary,
+            java.math.BigDecimal minMrp,
+            java.math.BigDecimal maxMrp,
+            java.math.BigDecimal minSalePrice,
+            java.math.BigDecimal maxSalePrice
+    ) {}
+
+    public java.util.Map<Integer, String> getVariantSummaryMap(List<Integer> itemIds) {
+        java.util.Map<Integer, String> map = new java.util.HashMap<>();
+        getVariantOverviewMap(itemIds).forEach((id, overview) -> map.put(id, overview.summary()));
+        return map;
+    }
+
+    public java.util.Map<Integer, VariantOverview> getVariantOverviewMap(List<Integer> itemIds) {
+        java.util.Map<Integer, VariantOverview> map = new java.util.HashMap<>();
+        if (itemIds == null || itemIds.isEmpty()) {
+            return map;
+        }
+        String sql = "SELECT item_id, COUNT(*) AS cnt, " +
+                "STRING_AGG(" +
+                "  COALESCE(NULLIF(variant_name, ''), NULLIF(CONCAT_WS(' / ', NULLIF(size, ''), NULLIF(color, '')), ''), sku) " +
+                "  || ' (' || COALESCE(current_stock, 0) || ')' " +
+                "  || CASE WHEN COALESCE(NULLIF(selling_rate, 0), mrp, 0) > 0 " +
+                "          THEN ' ₹' || REGEXP_REPLACE(ROUND(COALESCE(NULLIF(selling_rate, 0), mrp), 2)::text, '\\.00$', '') " +
+                "          ELSE '' END, " +
+                "  ', ' ORDER BY id) AS labels, " +
+                "MIN(NULLIF(mrp, 0)) AS min_mrp, " +
+                "MAX(NULLIF(mrp, 0)) AS max_mrp, " +
+                "MIN(NULLIF(COALESCE(NULLIF(selling_rate, 0), mrp), 0)) AS min_sale, " +
+                "MAX(NULLIF(COALESCE(NULLIF(selling_rate, 0), mrp), 0)) AS max_sale " +
+                "FROM item_variant " +
+                "WHERE is_active = true AND tenant_id = ? AND item_id = ANY(?) " +
+                "GROUP BY item_id";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setArray(2, conn.createArrayOf("integer", itemIds.toArray(new Integer[0])));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int itemId = rs.getInt("item_id");
+                    int cnt = rs.getInt("cnt");
+                    String labels = rs.getString("labels");
+                    if (cnt > 0) {
+                        String summary = cnt + (cnt == 1 ? " Variant" : " Variants")
+                                + (labels != null && !labels.isBlank() ? ": " + labels : "");
+                        map.put(itemId, new VariantOverview(
+                                summary,
+                                JdbcUtil.safeGetBigDecimal(rs, "min_mrp"),
+                                JdbcUtil.safeGetBigDecimal(rs, "max_mrp"),
+                                JdbcUtil.safeGetBigDecimal(rs, "min_sale"),
+                                JdbcUtil.safeGetBigDecimal(rs, "max_sale")
+                        ));
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error loading variant overview map", e);
+        }
+        return map;
+    }
+
     private ItemVariant mapResultSetToVariant(ResultSet rs) throws SQLException {
         return ItemVariant.builder()
                 .id(JdbcUtil.safeGetInt(rs, "id"))
@@ -216,6 +296,7 @@ public class ItemVariantDAO {
                 .mrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"))
                 .sellingRate(JdbcUtil.safeGetBigDecimal(rs, "selling_rate"))
                 .purchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"))
+                .wholesaleRate(JdbcUtil.safeGetBigDecimal(rs, "wholesale_rate"))
                 .currentStock(JdbcUtil.safeGetInt(rs, "current_stock"))
                 .reorderLevel(JdbcUtil.safeGetInt(rs, "reorder_level"))
                 .active(rs.getBoolean("is_active"))

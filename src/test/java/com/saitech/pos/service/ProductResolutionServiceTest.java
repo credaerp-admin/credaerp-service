@@ -44,7 +44,7 @@ class ProductResolutionServiceTest {
 
     @Test
     void testExactMatch() {
-        when(itemDAO.getAllItems()).thenReturn(mockDbItems);
+        when(itemDAO.findExactByName("paracetamol 650mg")).thenReturn(mockDbItems.get(0));
 
         InvoiceLineItem line = new InvoiceLineItem();
         line.setItemName("paracetamol 650mg"); // lower case
@@ -58,7 +58,63 @@ class ProductResolutionServiceTest {
     }
 
     @Test
-    void testFuzzyMatchHighConfidence() {
+    void testBarcodeMatchWinsOverNameSimilarity() {
+        Item barcodeItem = new Item();
+        barcodeItem.setId(103);
+        barcodeItem.setName("Different Display Name");
+        barcodeItem.setTaxPercentage(new BigDecimal("5.00"));
+        when(itemDAO.findByBarcode("8901234567890")).thenReturn(barcodeItem);
+
+        InvoiceLineItem line = new InvoiceLineItem();
+        line.setItemName("OCR noise");
+        line.setBarcode("8901234567890");
+
+        resolutionService.resolveItems(Collections.singletonList(line));
+
+        assertEquals("MATCHED", line.getStatus());
+        assertEquals(103, line.getMatchedItemId());
+        assertEquals("Different Display Name", line.getMatchedItemName());
+    }
+
+    @Test
+    void exactParentMatchWithSizeRequiresVariantConfirmation() {
+        Item shirt = new Item();
+        shirt.setId(105);
+        shirt.setName("Classic Shirt");
+        when(itemDAO.findExactByName("classic shirt")).thenReturn(shirt);
+
+        InvoiceLineItem line = new InvoiceLineItem();
+        line.setItemName("classic shirt");
+        line.setSize("XL");
+
+        resolutionService.resolveItems(Collections.singletonList(line));
+
+        assertEquals("FUZZY", line.getStatus());
+        assertEquals(105, line.getMatchedItemId());
+        assertEquals("Classic Shirt", line.getMatchedItemName());
+    }
+
+    @Test
+    void unknownBarcodeDoesNotReuseSameNameItem() {
+        Item sameNameItem = new Item();
+        sameNameItem.setId(104);
+        sameNameItem.setName("Paracetamol 650mg");
+        when(itemDAO.findByBarcode("8900000000000")).thenReturn(null);
+
+        InvoiceLineItem line = new InvoiceLineItem();
+        line.setItemName("Paracetamol 650mg");
+        line.setBarcode("8900000000000");
+
+        resolutionService.resolveItems(Collections.singletonList(line));
+
+        assertEquals("NEW", line.getStatus());
+        assertEquals(0, line.getMatchedItemId());
+        assertNull(line.getMatchedItemName());
+        verify(itemDAO, never()).findExactByName("Paracetamol 650mg");
+    }
+
+    @Test
+    void testHighSimilarityNameMatchRequiresUserConfirmation() {
         when(itemDAO.getAllItems()).thenReturn(mockDbItems);
 
         InvoiceLineItem line = new InvoiceLineItem();
@@ -66,7 +122,7 @@ class ProductResolutionServiceTest {
 
         resolutionService.resolveItems(Collections.singletonList(line));
 
-        assertEquals("MATCHED", line.getStatus());
+        assertEquals("FUZZY", line.getStatus());
         assertEquals(101, line.getMatchedItemId());
         assertEquals("Paracetamol 650mg", line.getMatchedItemName());
     }

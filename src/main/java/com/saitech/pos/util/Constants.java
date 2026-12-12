@@ -113,6 +113,26 @@ public class Constants {
     public static final String MOBILE_APP_DOWNLOAD_URL = getProperty(
             "mobile.app.download.url",
             "https://github.com/credaerp-admin/credaerp-mobile-releases/releases/latest/download/credaerp-mobile.apk");
+    // Separate stable URL for the retail assistant app. This must never reuse
+    // the companion POS Scanner URL above.
+    public static final String ASSISTANT_APP_DOWNLOAD_URL = getProperty(
+            "assistant.app.download.url",
+            "https://credaerp-ed384.web.app/assistant/");
+    public static final boolean SCANNER_TLS_ENABLED =
+            getBooleanProperty("scanner.websocket.tls.enabled", false);
+    public static final String SCANNER_TLS_KEYSTORE =
+            getProperty("scanner.websocket.tls.keystore", "");
+    public static final String SCANNER_TLS_KEYSTORE_PASSWORD =
+            getProperty("scanner.websocket.tls.keystore.password", "");
+    public static final String SCANNER_TLS_KEYSTORE_TYPE =
+            getProperty("scanner.websocket.tls.keystore.type", "PKCS12");
+    /** Firebase project settings are public client configuration, not Admin credentials. */
+    public static final String RETAIL_ASSISTANT_FIREBASE_PROJECT_ID = getProperty(
+            "retail.assistant.firebase.project.id", "credaerp-ed384");
+    public static final String RETAIL_ASSISTANT_FUNCTIONS_BASE_URL = getProperty(
+            "retail.assistant.functions.base.url", "");
+    public static final String RETAIL_ASSISTANT_FIREBASE_WEB_API_KEY = getProperty(
+            "retail.assistant.firebase.web.api.key", "");
     // Desktop POS baseline: keep enough connections for foreground billing,
     // reports, and bounded background work without creating a connection storm.
     // Override through db.pool.maxSize when deploying a measured multi-client
@@ -147,6 +167,7 @@ public class Constants {
     // Application Info
     public static final String APP_NAME = getProperty("app.name", "CredaERP");
     public static final String APP_VERSION = getProperty("app.version", "1.0.0");
+    public static final int SCANNER_PROTOCOL_VERSION = 2;
 
     // Session Settings
     public static final int SESSION_TIMEOUT_MINUTES = getIntProperty("app.session.timeout.minutes", 30);

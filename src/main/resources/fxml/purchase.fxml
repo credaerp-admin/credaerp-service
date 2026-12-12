@@ -16,7 +16,7 @@
                 <HBox alignment="CENTER_LEFT" spacing="20" style="-fx-padding: 0 0 10 0;">
                     <VBox>
                         <Label text="📦 Purchase Terminal" style="-fx-font-size: 22px; -fx-font-weight: 900; -fx-text-fill: -t-primary;" />
-                        <Label text="Log vendor bills and update inventory batches" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
+                        <Label fx:id="purchaseSubHeaderLabel" text="Log vendor bills and update inventory batches" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
                     </VBox>
                     <ProgressIndicator fx:id="purchaseProgress" visible="false" prefWidth="25" prefHeight="25"/>
                     <Region HBox.hgrow="ALWAYS" />
@@ -112,7 +112,10 @@
                                             <Label text="PRODUCT / ITEM" styleClass="pos-kpi-label" />
                                             <Label text="*" style="-fx-text-fill: #ef4444; -fx-font-weight: bold;" />
                                         </HBox>
-                                        <TextField fx:id="itemSearchField" promptText="Search item..." prefHeight="38" style="-fx-font-size: 14px; -fx-background-radius: 8;" />
+                                        <HBox spacing="6" alignment="CENTER_LEFT">
+                                            <TextField fx:id="itemSearchField" promptText="Search item..." prefHeight="38" HBox.hgrow="ALWAYS" style="-fx-font-size: 14px; -fx-background-radius: 8;" />
+                                            <Button fx:id="newItemBtn" text="+ New Item" onAction="#handleCreateNewItem" prefHeight="38" minWidth="92" HBox.hgrow="NEVER" styleClass="action-button, secondary" style="-fx-font-size: 12px; -fx-font-weight: bold; -fx-padding: 0 10;" />
+                                        </HBox>
                                     </VBox>
                                     <VBox fx:id="batchFieldBox" spacing="5" minWidth="120" maxWidth="150">
                                         <HBox spacing="2">
@@ -135,6 +138,10 @@
                                          </HBox>
                                          <TextField fx:id="qtyField" promptText="Net Qty" prefHeight="38" style="-fx-background-radius: 8;" />
                                      </VBox>
+                                     <VBox fx:id="packSizeFieldBox" spacing="5" minWidth="75" maxWidth="95">
+                                         <Label text="PACK SIZE" styleClass="pos-kpi-label" />
+                                         <TextField fx:id="packSizeField" promptText="1" prefHeight="38" style="-fx-background-radius: 8;" />
+                                     </VBox>
                                 </HBox>
                                 
                                 <HBox spacing="8" alignment="BOTTOM_LEFT">
@@ -143,14 +150,14 @@
                                         <TextField fx:id="mrpField" prefHeight="38" style="-fx-background-radius: 8;" />
                                     </VBox>
                                     <VBox spacing="5" minWidth="80" maxWidth="105">
-                                        <Label text="PTR (ex-GST)" styleClass="pos-kpi-label" style="-fx-text-fill: -color-primary;" />
+                                        <Label fx:id="ptrLabel" text="PTR (ex-GST)" styleClass="pos-kpi-label" style="-fx-text-fill: -color-primary;" />
                                         <TextField fx:id="ptrField" promptText="0.00" prefHeight="38" style="-fx-background-radius: 8; -fx-font-weight: bold;" />
                                     </VBox>
                                     <VBox spacing="5" minWidth="68" maxWidth="88">
-                                        <Label text="TRADE DISC%" styleClass="pos-kpi-label" />
+                                        <Label fx:id="tradeDiscLabel" text="TRADE DISC%" styleClass="pos-kpi-label" />
                                         <TextField fx:id="tradeDiscountField" promptText="0" prefHeight="38" style="-fx-background-radius: 8;" />
                                     </VBox>
-                                    <VBox spacing="5" minWidth="68" maxWidth="88">
+                                    <VBox fx:id="mrpDiscBox" spacing="5" minWidth="68" maxWidth="88">
                                         <Label text="MRP DISC%" styleClass="pos-kpi-label" />
                                         <TextField fx:id="vendorMrpDiscountField" promptText="0" prefHeight="38" style="-fx-background-radius: 8;" />
                                     </VBox>
@@ -181,9 +188,10 @@
                                     <!-- Hidden fields required by controller -->
                                     <ComboBox fx:id="taxModeComboBox" visible="false" managed="false" />
                                     <Region HBox.hgrow="ALWAYS" minWidth="8" />
+                                    <Button fx:id="variantBtn" text="Sizes / Matrix" onAction="#handleOpenVariantSelector" styleClass="action-button, secondary" prefHeight="38" minWidth="110" prefWidth="110" HBox.hgrow="NEVER" style="-fx-font-size: 12px; -fx-padding: 0 8;" />
                                     <Button fx:id="addPurchaseItemBtn" text="+ Add to Invoice" onAction="#addPurchaseItem" styleClass="action-button, success" prefHeight="38" minWidth="145" prefWidth="145" HBox.hgrow="NEVER" style="-fx-font-weight: 800; -fx-font-size: 12.5px; -fx-padding: 0 12;" />
                                 </HBox>
-                                <Label text="💡 Branded/Ethical: Enter PTR &amp; Trade Disc % → calculates Taxable Rate &amp; Net Rate. Generic/PCD: Enter MRP &amp; MRP Disc %. Or enter Net Rate directly from distributor bill." style="-fx-font-size: 10px; -fx-text-fill: -t-text-muted; -fx-font-style: italic;" wrapText="true" />
+                                <Label fx:id="entryTipLabel" text="💡 Branded/Ethical: Enter PTR &amp; Trade Disc % → calculates Taxable Rate &amp; Net Rate. Generic/PCD: Enter MRP &amp; MRP Disc %. Or enter Net Rate directly from distributor bill." style="-fx-font-size: 10px; -fx-text-fill: -t-text-muted; -fx-font-style: italic;" wrapText="true" />
                             </VBox>
                         </VBox>
 

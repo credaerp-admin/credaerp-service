@@ -43,6 +43,8 @@ public class DayClosure {
     private BigDecimal outstandingPayables = BigDecimal.ZERO;
     private BigDecimal grossProfit = BigDecimal.ZERO;
     private int unresolvedGlFailures = 0;
+    private BigDecimal creditCollectedCash = BigDecimal.ZERO;
+    private BigDecimal creditCollectedTotal = BigDecimal.ZERO;
 
     // Getters and Setters
     public int getId() { return id; }
@@ -115,4 +117,8 @@ public class DayClosure {
     public void setTerminalId(Integer terminalId) { this.terminalId = terminalId; }
     public String getDenominationJson() { return denominationJson; }
     public void setDenominationJson(String denominationJson) { this.denominationJson = denominationJson; }
+    public BigDecimal getCreditCollectedCash() { return creditCollectedCash != null ? creditCollectedCash : BigDecimal.ZERO; }
+    public void setCreditCollectedCash(BigDecimal creditCollectedCash) { this.creditCollectedCash = creditCollectedCash != null ? creditCollectedCash : BigDecimal.ZERO; }
+    public BigDecimal getCreditCollectedTotal() { return creditCollectedTotal != null ? creditCollectedTotal : BigDecimal.ZERO; }
+    public void setCreditCollectedTotal(BigDecimal creditCollectedTotal) { this.creditCollectedTotal = creditCollectedTotal != null ? creditCollectedTotal : BigDecimal.ZERO; }
 }

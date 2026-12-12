@@ -27,6 +27,8 @@ public class PurchaseItem {
     private BigDecimal ptr = BigDecimal.ZERO; // Price to Retailer (gross ex-GST rate before trade discount)
     private BigDecimal purchaseRate = BigDecimal.ZERO; // Net discounted ex-GST rate (taxable base)
     private BigDecimal mrp = BigDecimal.ZERO;
+    private BigDecimal sellingRate;
+    private BigDecimal wholesaleRate;
     private BigDecimal discountPercent = BigDecimal.ZERO; // Cash Discount %
     private BigDecimal schemeDiscountPercent = BigDecimal.ZERO; // Scheme Discount %
     private BigDecimal discountAmount = BigDecimal.ZERO;
@@ -53,6 +55,7 @@ public class PurchaseItem {
 
     private int adjustedQuantity;
     private int availableQuantity;
+    private int availableBaseUnits;
     private int eligibleFreeQty;
     private int physicalStock;
     private int vendorId;

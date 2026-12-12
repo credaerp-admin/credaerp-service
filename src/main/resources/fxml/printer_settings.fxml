@@ -12,7 +12,7 @@
             <Label text="🖨️" style="-fx-font-size: 32px;" />
             <VBox>
                 <Label text="Printer &amp; Receipt Configuration" style="-fx-font-size: 22px; -fx-font-weight: 800; -fx-text-fill: #0f172a;" />
-                <Label text="Configure hardware devices and receipt branding for your pharmacy." style="-fx-text-fill: #64748b; -fx-font-size: 14px;" />
+                <Label text="Configure hardware devices and receipt branding." style="-fx-text-fill: #64748b; -fx-font-size: 14px;" />
             </VBox>
         </HBox>
     </VBox>
@@ -84,7 +84,7 @@
                     <VBox spacing="12">
                         <Label text="Receipt Options" style="-fx-text-fill: #334155; -fx-font-weight: 700; -fx-font-size: 13px;" />
                         <FlowPane hgap="25" vgap="15">
-                            <CheckBox fx:id="printLogoCheck" text="Print Pharmacy Logo" style="-fx-text-fill: #1e293b;" />
+                            <CheckBox fx:id="printLogoCheck" text="Print Business Logo" style="-fx-text-fill: #1e293b;" />
                             <CheckBox fx:id="printGstCheck" text="Print GST Summary" selected="true" style="-fx-text-fill: #1e293b;" />
                             <CheckBox fx:id="printLicenseCheck" text="Print Drug License" selected="true" style="-fx-text-fill: #1e293b;" />
                             <CheckBox fx:id="printDoctorCheck" text="Print Prescribing Doctor" selected="true" style="-fx-text-fill: #1e293b;" />

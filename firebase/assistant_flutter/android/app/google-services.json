@@ -1,0 +1,28 @@
+{
+  "project_info": {
+    "project_number": "1046939787766",
+    "project_id": "credaerp-ed384",
+    "storage_bucket": "credaerp-ed384.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1046939787766:android:7c788cee56773551c027d7",
+        "android_client_info": {
+          "package_name": "com.saitech.credaerp.credaerp_assistant"
+        }
+      },
+      "api_key": [
+        {
+          "current_key": "AIzaSyB0pKVFeLN8uO1tvOHI23XN_VK-L65T85o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "status": 2
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

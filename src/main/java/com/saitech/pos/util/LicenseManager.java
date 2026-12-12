@@ -231,6 +231,39 @@ public class LicenseManager {
     }
 
     /**
+     * Stable, non-secret cloud subject for this licensed installation.
+     * The signed license key itself contains an expiry date and changes on
+     * renewal, so it must not be used as a Firestore document path.
+     */
+    public static String getCloudLicenseSubject() {
+        LicenseInfo license = getLicenseInfo();
+        if (license == null || license.getLicenseKey() == null
+                || license.getLicenseKey().isBlank()) return null;
+
+        // Always derive the cloud subject from the signed license payload. Older
+        // installations may have a null product_profile column because that
+        // field was added after the original license was activated. Reading the
+        // persisted projection alone would then produce a blank subject even
+        // though the signed retail license contains all required values.
+        LicenseInfo signedLicense = decodeLicenseKey(license.getLicenseKey());
+        String hardwareFingerprint = signedLicense != null
+                ? signedLicense.getHardwareFingerprint() : license.getHardwareFingerprint();
+        ProductProfile productProfile = signedLicense != null
+                ? signedLicense.getProductProfile() : license.getProductProfile();
+        if (hardwareFingerprint == null || hardwareFingerprint.isBlank()
+                || productProfile == null || !isProductCompatible(productProfile)) return null;
+        return sha256Hex("credaerp-cloud-license-subject|"
+                + hardwareFingerprint + "|" + productProfile.name());
+    }
+
+    /** Digest for audit/provisioning metadata; the raw license key never leaves the desktop. */
+    public static String getLicenseKeyDigest() {
+        LicenseInfo license = getLicenseInfo();
+        return license == null || license.getLicenseKey() == null
+                ? null : sha256Hex(license.getLicenseKey());
+    }
+
+    /**
      * Get cached or DB-loaded license info.
      */
     public static LicenseInfo getLicenseInfo() {
@@ -595,6 +628,15 @@ public class LicenseManager {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         byte[] hash = md.digest(seed.getBytes(StandardCharsets.UTF_8));
         return bytesToHex(hash).substring(0, 32);
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return bytesToHex(md.digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not derive license cloud subject", e);
+        }
     }
 
     private static String firstNonBlank(String... values) {

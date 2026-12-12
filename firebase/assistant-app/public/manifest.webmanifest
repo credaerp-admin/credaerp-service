@@ -1,0 +1,9 @@
+{
+  "name": "CredaERP Assistant",
+  "short_name": "CredaERP",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#f5faf9",
+  "theme_color": "#0f766e",
+  "icons": []
+}

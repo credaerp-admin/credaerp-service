@@ -115,12 +115,15 @@ public class ReportGenerationService {
             case "advanceOrderFulfillment" -> extendedReportDAO.getAdvanceOrderFulfillmentReport(sDate, eDate);
             case "purchaseOrderAdjustment" -> extendedReportDAO.getPurchaseOrderAdjustments(sDate, eDate);
             case "freeQty" -> extendedReportDAO.getFreeQuantitySummary(sDate, eDate);
+            case "promotionSummary" -> extendedReportDAO.getPromotionPerformanceReport(sDate, eDate);
+            case "salesDiscountAudit" -> extendedReportDAO.getSalesDiscountAndFreeReport(sDate, eDate);
             case "groupwiseStockValue" -> extendedReportDAO.getGroupwiseStockValue();
             case "vendorwiseStock" -> extendedReportDAO.getVendorwiseStock();
             case "inventoryAging" -> extendedReportDAO.getInventoryAgingReport();
             case "movementAnalysisExtended" -> extendedReportDAO.getInventoryMovementAnalysis();
             case "stockRegister" -> extendedReportDAO.getStockRegister(sDate, eDate);
             case "customerLedger" -> extendedReportDAO.getCustomerLedger(sDate, eDate);
+            case "customerReceipts" -> extendedReportDAO.getCustomerReceiptsReport(sDate, eDate);
             case "vendorLedger" -> extendedReportDAO.getVendorLedger(sDate, eDate);
             case "hRegister" -> extendedReportDAO.getScheduleHRegister(sDate, eDate);
             case "denominationBreakdown" -> {

@@ -87,10 +87,142 @@ SELECT pg_temp.record_gate(
 
 SELECT pg_temp.record_gate(
     'release',
-    'flyway_latest_version_at_least_v56',
-    (SELECT COALESCE(MAX(version::INTEGER), 0) FROM flyway_schema_history WHERE success = TRUE AND version ~ '^[0-9]+$') >= 56,
+    'flyway_latest_version_at_least_v131',
+    (SELECT COALESCE(MAX(version::INTEGER), 0) FROM flyway_schema_history WHERE success = TRUE AND version ~ '^[0-9]+$') >= 131,
     'Latest successful numeric Flyway version: ' ||
     (SELECT COALESCE(MAX(version::INTEGER), 0) FROM flyway_schema_history WHERE success = TRUE AND version ~ '^[0-9]+$')
+);
+
+SELECT pg_temp.record_gate(
+    'procurement',
+    'smart_procurement_schema_present',
+    to_regclass('public.smart_procurement_draft') IS NOT NULL
+        AND EXISTS (
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'smart_procurement_draft'
+              AND column_name IN ('source_storage_path', 'source_document_hash', 'request_key')
+            GROUP BY table_schema, table_name
+            HAVING COUNT(*) = 3
+        ),
+    'Smart procurement drafts and evidence/idempotency columns must exist.'
+);
+
+SELECT pg_temp.record_gate(
+    'procurement',
+    'procurement_identity_guards_present',
+    to_regclass('public.active_barcode_identity') IS NOT NULL
+    AND (
+        SELECT COUNT(*)
+        FROM pg_trigger
+        WHERE NOT tgisinternal
+          AND tgname IN (
+              'trg_guard_procurement_identity_duplicates',
+              'trg_guard_active_variant_identity_duplicates',
+              'trg_guard_active_item_barcode_identity',
+              'trg_guard_active_variant_cross_item_barcode'
+          )
+    ) = 4,
+    'Required procurement/barcode guard triggers: ' || (
+        SELECT COUNT(*)
+        FROM pg_trigger
+        WHERE NOT tgisinternal
+          AND tgname IN (
+              'trg_guard_procurement_identity_duplicates',
+              'trg_guard_active_variant_identity_duplicates',
+              'trg_guard_active_item_barcode_identity',
+              'trg_guard_active_variant_cross_item_barcode'
+          )
+    ) || '/4.'
+);
+
+SELECT pg_temp.record_gate(
+    'procurement',
+    'procurement_duplicate_identity_data_absent',
+    NOT EXISTS (
+        SELECT 1
+        FROM (
+            SELECT tenant_id, vendor_id, lower(btrim(vendor_invoice_no)) AS invoice_key
+            FROM purchase_invoice
+            WHERE tenant_id = (:'tenant_id')::INTEGER
+              AND vendor_invoice_no IS NOT NULL
+              AND btrim(vendor_invoice_no) <> ''
+            GROUP BY tenant_id, vendor_id, lower(btrim(vendor_invoice_no))
+            HAVING COUNT(*) > 1
+        ) duplicate_invoices
+    ) AND NOT EXISTS (
+        SELECT 1
+        FROM (
+            SELECT tenant_id, lower(btrim(barcode)) AS barcode_key
+            FROM item_variant
+            WHERE tenant_id = (:'tenant_id')::INTEGER
+              AND is_active
+              AND barcode IS NOT NULL
+              AND btrim(barcode) <> ''
+            GROUP BY tenant_id, lower(btrim(barcode))
+            HAVING COUNT(*) > 1
+        ) duplicate_variants
+    ) AND NOT EXISTS (
+        SELECT 1
+        FROM (
+            SELECT tenant_id, lower(btrim(barcode)) AS barcode_key
+            FROM item
+            WHERE tenant_id = (:'tenant_id')::INTEGER
+              AND is_active
+              AND barcode IS NOT NULL
+              AND btrim(barcode) <> ''
+            UNION ALL
+            SELECT tenant_id, lower(btrim(barcode)) AS barcode_key
+            FROM item_variant
+            WHERE tenant_id = (:'tenant_id')::INTEGER
+              AND is_active
+              AND barcode IS NOT NULL
+              AND btrim(barcode) <> ''
+        ) catalog_identities
+        GROUP BY tenant_id, barcode_key
+        HAVING COUNT(*) > 1
+    ) AND NOT EXISTS (
+        SELECT 1
+        FROM (
+            SELECT tenant_id, lower(btrim(sku)) AS sku_key
+            FROM item_variant
+            WHERE tenant_id = (:'tenant_id')::INTEGER
+              AND is_active
+              AND sku IS NOT NULL
+              AND btrim(sku) <> ''
+            GROUP BY tenant_id, lower(btrim(sku))
+            HAVING COUNT(*) > 1
+        ) duplicate_variant_skus
+    ),
+    'Duplicate vendor-invoice, variant barcode, variant SKU, or parent-item/variant barcode identity groups must be zero.'
+);
+
+SELECT pg_temp.record_gate(
+    'procurement',
+    'retail_assistant_line_tenant_fk_present',
+    EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'fk_retail_assistant_line_tenant_bill'
+          AND conrelid = 'retail_assistant_bill_line'::regclass
+          AND contype = 'f'
+          AND convalidated
+    ),
+    'Retail assistant lines must have a validated tenant-scoped foreign key to their bill.'
+);
+
+SELECT pg_temp.record_gate(
+    'procurement',
+    'variant_stock_reconciliation_present_and_clean',
+    to_regclass('public.v_variant_stock_reconciliation') IS NOT NULL
+        AND NOT EXISTS (
+            SELECT 1
+            FROM v_variant_stock_reconciliation
+            WHERE tenant_id = (:'tenant_id')::INTEGER
+              AND unallocated_stock < 0
+        ),
+    'Variant stock reconciliation view must exist with no negative unallocated stock.'
 );
 
 SELECT pg_temp.record_gate(

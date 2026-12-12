@@ -27,6 +27,8 @@ public class AdvanceOrderItem {
     private int itemId;
     private String itemName;
     private String genericName;
+    private Integer variantId;
+    private String variantName;
 
     // ── Quantities ────────────────────────────────────────────────────────
     private int quantity;                   // Ordered quantity

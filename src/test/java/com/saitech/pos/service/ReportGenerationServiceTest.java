@@ -264,4 +264,62 @@ public class ReportGenerationServiceTest {
         assertEquals("Rs. 0.00", row.get(4));
         assertEquals("Redeemed", row.get(5));
     }
+
+    @Test
+    public void testPromotionSummaryAndSalesDiscountAuditExtendedReports() {
+        LocalDate start = LocalDate.of(2026, 12, 1);
+        LocalDate end = LocalDate.of(2026, 12, 7);
+
+        Map<String, Object> promoRow = new HashMap<>();
+        promoRow.put("offer_name", "Weekend BOGO");
+        promoRow.put("offer_type", "BOGO");
+        promoRow.put("bill_count", 5);
+        promoRow.put("paid_qty", 10);
+        promoRow.put("free_qty", 10);
+        promoRow.put("free_stock_cost", new BigDecimal("2500.00"));
+        promoRow.put("promo_savings", new BigDecimal("5000.00"));
+        promoRow.put("net_revenue", new BigDecimal("5000.00"));
+        when(extendedReportDAO.getPromotionPerformanceReport(start, end)).thenReturn(List.of(promoRow));
+
+        ReportGenerationService.ReportResult promoRes = service.generateExtendedReport(
+                new com.saitech.pos.model.ExtendedReportMeta(
+                        "promotionSummary", "Promotions & Scheme Impact", null, null, null, null, null, false,
+                        new ReportColumn[]{
+                                new ReportColumn("Offer Name", "offer_name", 0.3, ColumnType.TEXT),
+                                new ReportColumn("Free Cost (COGS)", "free_stock_cost", 0.3, ColumnType.AMOUNT),
+                                new ReportColumn("Offer Savings", "promo_savings", 0.4, ColumnType.AMOUNT)
+                        }),
+                start, end);
+
+        assertEquals(1, promoRes.data.size());
+        assertEquals("Weekend BOGO", promoRes.data.get(0).get(0));
+        assertEquals("Rs. 2,500.00", promoRes.data.get(0).get(1));
+        assertEquals("Rs. 5,000.00", promoRes.data.get(0).get(2));
+
+        Map<String, Object> discRow = new HashMap<>();
+        discRow.put("report_date", start);
+        discRow.put("invoice_no", "INV-101");
+        discRow.put("customer_name", "Walk-in");
+        discRow.put("item_name", "Cotton Shirt");
+        discRow.put("offer_name", "Festive Flat 200");
+        discRow.put("paid_qty", 1);
+        discRow.put("free_qty", 0);
+        discRow.put("scheme_pct", BigDecimal.ZERO);
+        discRow.put("discount_amount", new BigDecimal("200.00"));
+        discRow.put("net_amount", new BigDecimal("800.00"));
+        when(extendedReportDAO.getSalesDiscountAndFreeReport(start, end)).thenReturn(List.of(discRow));
+
+        ReportGenerationService.ReportResult discRes = service.generateExtendedReport(
+                new com.saitech.pos.model.ExtendedReportMeta(
+                        "salesDiscountAudit", "Outward Discounts & Freebies", null, null, null, null, null, false,
+                        new ReportColumn[]{
+                                new ReportColumn("Invoice No", "invoice_no", 0.4, ColumnType.TEXT),
+                                new ReportColumn("Applied Offer", "offer_name", 0.6, ColumnType.TEXT)
+                        }),
+                start, end);
+
+        assertEquals(1, discRes.data.size());
+        assertEquals("INV-101", discRes.data.get(0).get(0));
+        assertEquals("Festive Flat 200", discRes.data.get(0).get(1));
+    }
 }

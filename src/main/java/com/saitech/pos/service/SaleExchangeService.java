@@ -16,7 +16,12 @@ public class SaleExchangeService {
     private final SaleDAO saleDAO;
 
     public SaleExchangeService() {
-        this.saleDAO = new SaleDAO();
+        this(new SaleDAO());
+    }
+
+    /** Visible for transaction-boundary tests and controlled service wiring. */
+    SaleExchangeService(SaleDAO saleDAO) {
+        this.saleDAO = saleDAO;
     }
 
     /**
@@ -26,53 +31,49 @@ public class SaleExchangeService {
      * 3. Links the two transactions.
      */
     public ExchangeResult processExchange(SaleReturn returnTransaction, SaleInvoice newSaleTransaction) throws Exception {
-        try {
-            // 1. Save Return (Credit Note)
-            boolean returnSaved = saleDAO.saveReturn(returnTransaction, false);
-            if (!returnSaved || returnTransaction.getId() <= 0) {
-                throw new RuntimeException("Failed to save return transaction.");
-            }
-
-            // 2. Link new sale to the exchange
-            newSaleTransaction.setExchangeLinkedInvoiceId(returnTransaction.getId());
-            // Carry over the customer from return if not set
-            if (newSaleTransaction.getCustomerId() <= 0 && returnTransaction.getCustomerId() > 0) {
-                newSaleTransaction.setCustomerId(returnTransaction.getCustomerId());
-            }
-
-            // 3. Save New Sale
-            int newSaleId = saleDAO.saveSale(newSaleTransaction);
-            if (newSaleId <= 0) {
-                // Warning: In a fully ACID system we would rollback the return here.
-                // CredaERP DAOs manage their own connections, so we throw to alert the user.
-                throw new RuntimeException("Return was created (ID: " + returnTransaction.getId() + ") but new sale failed to save.");
-            }
-            newSaleTransaction.setId(newSaleId);
-
-            // ── Statutory register: void original H1/X entries, post new ones ──
-            // Must be done inside a shared connection for atomicity.
-            // SaleDAO manages its own connections, so we use a best-effort
-            // post-commit register update here, logging failures clearly.
-            try (Connection regConn = DatabaseUtil.getConnection()) {
-                regConn.setAutoCommit(false);
-                try {
-                    int userId = SessionManager.getCurrentUser() != null
-                            ? SessionManager.getCurrentUser().getId() : 1;
-                    ScheduledDrugRegisterService.postExchangeEntries(
-                            regConn, newSaleTransaction, newSaleId,
-                            returnTransaction.getSalesId(), userId);
-                    regConn.commit();
-                } catch (Exception regEx) {
-                    regConn.rollback();
-                    logger.error("COMPLIANCE ALERT: Exchange register entries failed for new sale ID {} " +
-                            "(original invoice: {}). Manual correction required.",
-                            newSaleId, returnTransaction.getSalesId(), regEx);
+        try (Connection exchangeConn = DatabaseUtil.getConnection()) {
+            exchangeConn.setAutoCommit(false);
+            try {
+                // 1. Save Return (Credit Note)
+                boolean returnSaved = saleDAO.saveReturnTransaction(exchangeConn, returnTransaction, false);
+                if (!returnSaved || returnTransaction.getId() <= 0) {
+                    throw new RuntimeException("Failed to save return transaction.");
                 }
-            }
 
-            logger.info("Successfully processed exchange. Return ID: {}, New Sale ID: {}",
-                    returnTransaction.getId(), newSaleId);
-            return new ExchangeResult(returnTransaction, newSaleTransaction);
+                // 2. Link new sale to the exchange
+                newSaleTransaction.setExchangeLinkedInvoiceId(returnTransaction.getId());
+                // Carry over the customer from return if not set
+                if (newSaleTransaction.getCustomerId() <= 0 && returnTransaction.getCustomerId() > 0) {
+                    newSaleTransaction.setCustomerId(returnTransaction.getCustomerId());
+                }
+
+                // 3. Save New Sale
+                int newSaleId = saleDAO.saveSaleTransaction(exchangeConn, newSaleTransaction);
+                if (newSaleId <= 0) {
+                    throw new RuntimeException("Return was created (ID: " + returnTransaction.getId() + ") but new sale failed to save.");
+                }
+                newSaleTransaction.setId(newSaleId);
+
+                // ── Statutory register: void original H1/X entries, post new ones ──
+                int userId = SessionManager.getCurrentUser() != null
+                        ? SessionManager.getCurrentUser().getId() : 1;
+                ScheduledDrugRegisterService.postExchangeEntries(
+                        exchangeConn, newSaleTransaction, newSaleId,
+                        returnTransaction.getSalesId(), userId);
+                exchangeConn.commit();
+                SaleDAO.invalidateSaleCachesAfterCommit();
+
+                logger.info("Successfully processed exchange. Return ID: {}, New Sale ID: {}",
+                        returnTransaction.getId(), newSaleId);
+                return new ExchangeResult(returnTransaction, newSaleTransaction);
+            } catch (Exception e) {
+                try {
+                    exchangeConn.rollback();
+                } catch (Exception rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
+                throw e;
+            }
 
         } catch (Exception e) {
             logger.error("Error processing exchange", e);

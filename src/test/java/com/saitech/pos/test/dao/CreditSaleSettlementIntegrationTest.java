@@ -121,6 +121,10 @@ class CreditSaleSettlementIntegrationTest extends DayClosureTestBase {
         Map<String, Object> last = ledger.stream().filter(r -> customerId == ((Number) r.get("customer_id")).intValue()).reduce((a, b) -> b).orElseThrow();
         assertMoney("0.00", (BigDecimal) last.get("running_balance"));
 
+        // Verify sales_invoice_payment remained immutable at original POS tender (Credit 236.00)
+        assertEquals(1, scalar("SELECT COUNT(*) FROM sales_invoice_payment WHERE sales_invoice_id=?", invoiceId).intValue());
+        assertMoney("236.00", scalar("SELECT amount FROM sales_invoice_payment WHERE sales_invoice_id=? AND UPPER(payment_mode)='CREDIT'", invoiceId));
+
         List<Map<String, Object>> gstLedger = new ExtendedReportDAO().getPartyGstLedger(
                 customerId, LocalDate.now().minusDays(1), LocalDate.now().plusDays(1));
         assertEquals(1, gstLedger.size());
@@ -140,6 +144,107 @@ class CreditSaleSettlementIntegrationTest extends DayClosureTestBase {
                 assertMoney("236.00", rs.getBigDecimal("net_amount"));
             }
         }
+    }
+
+    @Test
+    void delayedCreditSettlementTwoDaysLaterReconcilesAcrossLedgerClosureDashboardAndAging() throws Exception {
+        TenantContext.setCurrentTenantId(TENANT_ID);
+        LocalDate day1 = LocalDate.now().minusDays(2);
+        LocalDate day3 = LocalDate.now();
+
+        // Day 1: Bill 1000.00 (400 Cash + 600 Credit)
+        SaleInvoice invoice = new SaleInvoice();
+        invoice.setInvoiceDate(day1.atTime(11, 30));
+        invoice.setCustomerId(customerId);
+        invoice.setTotalAmount(new BigDecimal("1000.00"));
+        invoice.setTaxableAmount(new BigDecimal("847.46"));
+        invoice.setCgstAmount(new BigDecimal("76.27"));
+        invoice.setSgstAmount(new BigDecimal("76.27"));
+        invoice.setIgstAmount(BigDecimal.ZERO);
+        invoice.setTaxAmount(new BigDecimal("152.54"));
+        invoice.setNetAmount(new BigDecimal("1000.00"));
+        invoice.setPaymentMode("Cash + Credit");
+        invoice.setPaymentStatus("Partial");
+        invoice.setPaidAmount(new BigDecimal("400.00"));
+        invoice.setBalanceAmount(new BigDecimal("600.00"));
+
+        SaleItem item = new SaleItem();
+        item.setItemId(itemId);
+        item.setBatchId(batchId);
+        item.setQuantity(10);
+        item.setFreeQuantity(0);
+        item.setMrp(new BigDecimal("100.00"));
+        item.setItemPrice(new BigDecimal("100.00"));
+        item.setDiscountAmount(BigDecimal.ZERO);
+        item.setTaxableValue(new BigDecimal("847.46"));
+        item.setTaxPercent(new BigDecimal("18.00"));
+        item.setCgstAmount(new BigDecimal("76.27"));
+        item.setSgstAmount(new BigDecimal("76.27"));
+        item.setIgstAmount(BigDecimal.ZERO);
+        item.setTaxAmount(new BigDecimal("152.54"));
+        item.setNetAmount(new BigDecimal("1000.00"));
+        invoice.setItems(List.of(item));
+        invoice.setPayments(List.of(
+                new SalePayment("Cash", new BigDecimal("400.00"), null, null, null),
+                new SalePayment("Credit", new BigDecimal("600.00"), null, null, null)
+        ));
+
+        int invoiceId = saleDAO.saveSale(invoice);
+        assertTrue(invoiceId > 0);
+        assertMoney("600.00", scalar("SELECT current_balance FROM customer WHERE id=?", customerId));
+
+        // Before Day 3 settlement: CA Dashboard Receivables Aging must place 600.00 in 0-30 bucket
+        com.saitech.pos.service.CADashboardService caService = new com.saitech.pos.service.CADashboardService();
+        var agingBefore = caService.getReceivablesAging().stream()
+                .filter(a -> a.partyId() == customerId).findFirst().orElseThrow();
+        assertMoney("600.00", agingBefore.current0to30());
+        assertMoney("600.00", agingBefore.totalOutstanding());
+
+        // Day 3: Customer settles 600.00 Cash (no new sale on Day 3)
+        CustomerPayment settlement = payment(invoiceId, new BigDecimal("600.00"), "Cash");
+        settlement.setPaymentDate(day3);
+        assertTrue(customerPaymentDAO.savePayment(settlement));
+
+        // Customer Master & Open Invoices settled to 0
+        assertMoney("0.00", scalar("SELECT balance_amount FROM sales_invoice WHERE id=?", invoiceId));
+        assertMoney("0.00", scalar("SELECT current_balance FROM customer WHERE id=?", customerId));
+        assertTrue(caService.getReceivablesAging().stream().noneMatch(a -> a.partyId() == customerId));
+
+        // Day 1 sales_invoice_payment must NOT contain Day 3's 600.00 settlement (prevents 2x counting)
+        assertMoney("400.00", scalar(
+                "SELECT SUM(amount) FROM sales_invoice_payment WHERE sales_invoice_id=? AND UPPER(payment_mode)='CASH'", invoiceId));
+
+        // Customer Ledger (Day 3 window only): Opening Balance = 600.00, Receipt = Cr 600.00, Closing = 0.00
+        ExtendedReportDAO reportDAO = new ExtendedReportDAO();
+        List<Map<String, Object>> day3Ledger = reportDAO.getCustomerLedger(day3, day3);
+        List<Map<String, Object>> custDay3Rows = day3Ledger.stream()
+                .filter(r -> r.get("customer_id") != null && ((Number) r.get("customer_id")).intValue() == customerId)
+                .toList();
+        assertEquals(2, custDay3Rows.size());
+        assertEquals("Opening Balance", custDay3Rows.get(0).get("entry_type"));
+        assertMoney("600.00", (BigDecimal) custDay3Rows.get(0).get("running_balance"));
+        assertEquals("Customer Receipt", custDay3Rows.get(1).get("entry_type"));
+        assertMoney("600.00", (BigDecimal) custDay3Rows.get(1).get("credit"));
+        assertMoney("0.00", (BigDecimal) custDay3Rows.get(1).get("running_balance"));
+
+        // Customer Receipts report on Day 3 shows 600.00 Cash collected
+        List<Map<String, Object>> receipts = reportDAO.getCustomerReceiptsReport(day3, day3);
+        assertEquals(1, receipts.size());
+        assertMoney("600.00", (BigDecimal) receipts.get(0).get("amount"));
+
+        // Day Closure on Day 3: Sales = 0, Gross Profit = 0, Credit Collections = 600, System Cash = 600
+        com.saitech.pos.dao.DayClosureDAO dcDao = new com.saitech.pos.dao.DayClosureDAO();
+        com.saitech.pos.model.DayClosure day3Closure = dcDao.generateClosureSummary(day3);
+        assertEquals(0, day3Closure.getSalesCount());
+        assertMoney("0.00", day3Closure.getGrossProfit());
+        assertMoney("600.00", day3Closure.getCreditCollectedCash());
+        assertMoney("600.00", day3Closure.getCreditCollectedTotal());
+        assertMoney("600.00", day3Closure.getSystemCash());
+
+        // Dashboard MV payment_modes_json across the 3 days must show Cash = 1000.00 (400 + 600), NEVER 1600.00
+        DatabaseUtil.refreshDashboardMaterializedView(false);
+        com.saitech.pos.model.DashboardStats stats = new com.saitech.pos.dao.DashboardDAO().getDashboardStats();
+        assertMoney("1000.00", stats.getPaymentModeSplit().get("Cash"));
     }
 
     private CustomerPayment payment(int invoiceId, BigDecimal amount, String mode) {

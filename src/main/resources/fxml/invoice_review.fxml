@@ -59,7 +59,7 @@
                     <DatePicker fx:id="invoiceDatePicker" prefHeight="30.0" maxWidth="Infinity" />
                 </VBox>
                 
-                <!-- Totals -->
+                <!-- Totals & Logistics -->
                 <VBox spacing="5" GridPane.columnIndex="1" GridPane.rowIndex="1">
                     <Label text="TAX AMOUNT" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
                     <TextField fx:id="taxAmountField" prefHeight="30.0" promptText="0.00" />
@@ -70,10 +70,14 @@
                     <TextField fx:id="grandTotalField" prefHeight="30.0" promptText="0.00" />
                 </VBox>
 
-                <!-- ITC Eligibility -->
+                <!-- ITC & e-Way Bill -->
                 <VBox spacing="5" GridPane.columnIndex="3" GridPane.rowIndex="0">
                     <Label text="ITC ELIGIBILITY" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
                     <ComboBox fx:id="itcEligibilityComboBox" prefHeight="30.0" prefWidth="130.0" />
+                </VBox>
+                <VBox spacing="5" GridPane.columnIndex="3" GridPane.rowIndex="1">
+                    <Label text="E-WAY BILL NO" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+                    <TextField fx:id="eWayBillNoField" prefHeight="30.0" promptText="Optional" />
                 </VBox>
                 <!-- Payment Workflow -->
                 <VBox spacing="5" GridPane.columnIndex="1" GridPane.rowIndex="2">
@@ -90,7 +94,17 @@
                         <TextField fx:id="paidAmountField" prefHeight="30.0" prefWidth="130.0" promptText="Amount" />
                     </VBox>
                 </HBox>
+                <!-- Additional Post-Tax Charges -->
+                <VBox spacing="5" GridPane.columnIndex="0" GridPane.rowIndex="3">
+                    <Label text="CHARGES DESCRIPTION" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+                    <TextField fx:id="otherChargesReasonField" prefHeight="30.0" promptText="e.g. BUNDLING CHARGES, FREIGHT" />
+                </VBox>
+                <VBox spacing="5" GridPane.columnIndex="1" GridPane.rowIndex="3">
+                    <Label text="OTHER CHARGES (₹)" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+                    <TextField fx:id="otherChargesField" prefHeight="30.0" promptText="0.00" />
+                </VBox>
                 <rowConstraints>
+                    <RowConstraints />
                     <RowConstraints />
                     <RowConstraints />
                     <RowConstraints />
@@ -142,7 +156,13 @@
 
                     <HBox spacing="8" alignment="CENTER">
                         <Button fx:id="linkProductBtn" maxWidth="Infinity" HBox.hgrow="ALWAYS" onAction="#handleLinkProduct" style="-fx-background-color: #10b981; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 6;" text="🔗 Link Product" />
+                        <Button fx:id="createNewItemBtn" maxWidth="Infinity" HBox.hgrow="ALWAYS" onAction="#handleCreateNewItem" style="-fx-background-color: #2563eb; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 6;" text="+ Create Item from Scan">
+                            <tooltip>
+                                <Tooltip text="Open a new inventory item with the scanned invoice details pre-filled"/>
+                            </tooltip>
+                        </Button>
                     </HBox>
+                    <Button fx:id="autoCreateAllBtn" maxWidth="Infinity" onAction="#handleAutoCreateAllMissingItems" style="-fx-background-color: #7c3aed; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 7; -fx-cursor: hand;" text="✨ Auto-Create All Missing Items" />
                 </VBox>
                 </ScrollPane>
             </SplitPane>

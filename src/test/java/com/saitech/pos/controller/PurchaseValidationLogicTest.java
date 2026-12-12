@@ -127,4 +127,33 @@ class PurchaseValidationLogicTest {
         assertEquals(new BigDecimal("5.00"), pi.getDiscountPercent());
         assertEquals(new BigDecimal("23.37"), pi.getPurchaseRate());
     }
+
+    @Test
+    void updatesLineItemDiscountWithoutCompoundingCostRate() {
+        assertEquals(BigDecimal.ZERO, PurchaseController.parseEditableDiscountPercent(""));
+        assertEquals(BigDecimal.ZERO, PurchaseController.parseEditableDiscountPercent("-"));
+        assertEquals(new BigDecimal("10"), PurchaseController.parseEditableDiscountPercent("10%"));
+        assertEquals(new BigDecimal("12.5"), PurchaseController.parseEditableDiscountPercent(" 12.5 "));
+        assertThrows(IllegalArgumentException.class, () -> PurchaseController.parseEditableDiscountPercent("-5"));
+        assertThrows(IllegalArgumentException.class, () -> PurchaseController.parseEditableDiscountPercent("101"));
+
+        com.saitech.pos.model.PurchaseItem pi = new com.saitech.pos.model.PurchaseItem();
+        pi.setPurchaseRate(new BigDecimal("200.00")); // simulates item even if ptr wasn't set yet
+
+        PurchaseController.applyLineItemDiscountPercent(pi, new BigDecimal("10"));
+        assertEquals(new BigDecimal("200.00"), pi.getPtr());
+        assertEquals(new BigDecimal("10.00"), pi.getDiscountPercent());
+        assertEquals(new BigDecimal("180.00"), pi.getPurchaseRate());
+
+        // Subsequent inline edit from 10% -> 5% must recalculate from original Cost Rate 200.00 -> 190.00
+        PurchaseController.applyLineItemDiscountPercent(pi, new BigDecimal("5"));
+        assertEquals(new BigDecimal("200.00"), pi.getPtr());
+        assertEquals(new BigDecimal("5.00"), pi.getDiscountPercent());
+        assertEquals(new BigDecimal("190.00"), pi.getPurchaseRate());
+
+        // Clearing discount back to 0% restores Pur. Rate to 200.00
+        PurchaseController.applyLineItemDiscountPercent(pi, BigDecimal.ZERO);
+        assertEquals(new BigDecimal("0.00"), pi.getDiscountPercent());
+        assertEquals(new BigDecimal("200.00"), pi.getPurchaseRate());
+    }
 }

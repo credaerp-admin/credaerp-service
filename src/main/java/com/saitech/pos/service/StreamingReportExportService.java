@@ -279,7 +279,7 @@ public class StreamingReportExportService {
                 "        SUM(ib.quantity)::bigint AS stock_qty_raw, " +
                 "        SUM(ib.quantity::numeric / " + PS_EXPR + ") AS stock_packs, " +
                 "        SUM((COALESCE(ib.quantity, 0)::numeric / " + PS_EXPR + ") * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
-                "        SUM((COALESCE(ib.quantity, 0)::numeric / " + PS_EXPR + ") * COALESCE(ib.mrp, 0)) AS mrp_value, " +
+                "        SUM((COALESCE(ib.quantity, 0)::numeric / " + PS_EXPR + ") * COALESCE(NULLIF(ib.mrp, 0), NULLIF(i.mrp, 0), NULLIF(i.selling_rate, 0), 0)) AS mrp_value, " +
                 "        CASE WHEN SUM(ib.quantity::numeric / " + PS_EXPR + ") > 0 " +
                 "             THEN SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.purchase_rate, 0)) / SUM(ib.quantity::numeric / " + PS_EXPR + ")" +
                 "             ELSE 0 END AS avg_purchase_rate " +
@@ -291,7 +291,7 @@ public class StreamingReportExportService {
                 "        i.current_stock::bigint AS stock_qty_raw, " +
                 "        COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + " AS stock_packs, " +
                 "        (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.purchase_rate, 0) AS cost_value, " +
-                "        (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.mrp, 0) AS mrp_value, " +
+                "        (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(NULLIF(i.mrp, 0), NULLIF(i.selling_rate, 0), 0) AS mrp_value, " +
                 "        COALESCE(i.purchase_rate, 0) AS avg_purchase_rate " +
                 " FROM item i WHERE i.tenant_id = ? AND COALESCE(i.current_stock, 0) > 0 " +
                 "   AND NOT EXISTS (SELECT 1 FROM item_batch ib2 WHERE ib2.item_id = i.id AND ib2.tenant_id = i.tenant_id AND COALESCE(ib2.quantity, 0) > 0)" +

@@ -410,6 +410,43 @@
     -fx-background: -t-bg;
 }
 
+/* Assistant Bills — owner review workspace */
+.assistant-bills-page { -fx-background-color: -t-bg; }
+.assistant-page-header {
+    -fx-background-color: linear-gradient(to right, #ffffff, #f4f8ff);
+    -fx-background-radius: 16;
+    -fx-border-color: -t-border;
+    -fx-border-radius: 16;
+    -fx-padding: 18 20;
+    -fx-effect: -t-shadow-sm;
+}
+.assistant-page-title { -fx-font-size: 24px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary; }
+.assistant-page-subtitle { -fx-font-size: 12px; -fx-text-fill: -t-text-muted; -fx-max-width: 560; }
+.assistant-header-actions { -fx-padding: 0; }
+.assistant-header-actions .button { -fx-min-width: 128; -fx-pref-width: 128; -fx-min-height: 38; -fx-pref-height: 38; -fx-font-size: 12px; -fx-font-weight: 800; }
+.assistant-header-actions .btn-primary { -fx-min-width: 110; -fx-pref-width: 110; }
+.cloud-store-card { -fx-background-color: #eef6ff; -fx-background-radius: 10; -fx-padding: 8 12; -fx-border-color: #cfe2ff; -fx-border-radius: 10; }
+.cloud-store-caption, .assistant-summary-caption { -fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: -t-text-muted; }
+.cloud-store-id { -fx-font-size: 12px; -fx-font-weight: 700; -fx-text-fill: -t-primary; }
+.assistant-status-strip { -fx-background-color: #ecfdf5; -fx-background-radius: 10; -fx-border-color: #bbf7d0; -fx-border-radius: 10; -fx-padding: 9 12; }
+.assistant-status-dot { -fx-text-fill: -t-success; -fx-font-size: 13px; }
+.assistant-status-text { -fx-text-fill: #047857; -fx-font-size: 12px; -fx-font-weight: 700; }
+.assistant-status-hint { -fx-text-fill: #64748b; -fx-font-size: 11px; }
+.assistant-summary-row { -fx-fill-height: true; }
+.assistant-summary-card { -fx-background-color: -t-surface; -fx-background-radius: 12; -fx-border-color: -t-border; -fx-border-radius: 12; -fx-padding: 12 16; -fx-effect: -t-shadow-sm; }
+.assistant-summary-value { -fx-font-size: 15px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary; }
+.assistant-summary-detail { -fx-font-size: 11px; -fx-text-fill: -t-text-muted; }
+.assistant-panel-card { -fx-background-color: -t-surface; -fx-background-radius: 14; -fx-border-color: -t-border; -fx-border-radius: 14; -fx-padding: 16; -fx-effect: -t-shadow-sm; }
+.assistant-section-title { -fx-font-size: 15px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary; }
+.assistant-section-subtitle { -fx-font-size: 11px; -fx-text-fill: -t-text-muted; }
+.assistant-queue-badge { -fx-background-color: #eff6ff; -fx-background-radius: 999; -fx-border-color: #bfdbfe; -fx-border-radius: 999; -fx-padding: 6 10; -fx-text-fill: -t-primary; -fx-font-size: 11px; -fx-font-weight: 700; }
+.assistant-bills-table { -fx-border-radius: 10; -fx-background-radius: 10; }
+.assistant-details-scroll, .assistant-details-scroll > .viewport { -fx-background-color: transparent; -fx-border-color: transparent; }
+.assistant-details-text { -fx-font-size: 13px; -fx-text-fill: -t-text-secondary; -fx-line-spacing: 3; -fx-padding: 4; }
+.assistant-action-row { -fx-padding: 2 0 0 0; -fx-max-width: Infinity; }
+.assistant-action-row .button { -fx-min-height: 36; -fx-pref-height: 36; -fx-padding: 0 13; -fx-font-size: 11px; -fx-font-weight: 800; }
+.assistant-action-row .btn-primary { -fx-min-width: 205; }
+.assistant-action-row .secondary-button { -fx-min-width: 150; }
 .card {
     -fx-background-color: -t-surface;
     -fx-background-radius: 14;

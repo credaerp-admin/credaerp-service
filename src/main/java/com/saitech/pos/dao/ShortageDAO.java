@@ -314,14 +314,14 @@ public class ShortageDAO {
                     ps.addBatch();
                 }
                 int[] updateCounts = ps.executeBatch();
-                boolean anyUpdated = false;
+                boolean allUpdated = true;
                 for (int count : updateCounts) {
-                    if (count > 0 || count == Statement.SUCCESS_NO_INFO) {
-                        anyUpdated = true;
+                    if (count == 0) {
+                        allUpdated = false;
                         break;
                     }
                 }
-                if (!anyUpdated) {
+                if (!allUpdated || updateCounts.length != shortages.size()) {
                     conn.rollback();
                     return null;
                 }
@@ -454,8 +454,23 @@ public class ShortageDAO {
         }
     }
 
-    public List<FulfillmentAllocation> fulfillShortagesFromPurchase(Connection conn, int vendorId, int purchaseInvoiceId, List<PurchaseItem> purchaseItems) throws SQLException {
+    public List<FulfillmentAllocation> fulfillShortagesFromPurchase(Connection conn, int vendorId, int purchaseInvoiceId,
+                                                                     List<PurchaseItem> purchaseItems) throws SQLException {
+        return fulfillShortagesFromPurchase(conn, vendorId, purchaseInvoiceId, purchaseItems, null);
+    }
+
+    /**
+     * Allocates receipt quantities only to the explicitly selected PO. A
+     * direct purchase is deliberately not allowed to silently close a PO.
+     * Actual receipts remain unrestricted; unmatched and excess lines are
+     * recorded as variances for later review.
+     */
+    public List<FulfillmentAllocation> fulfillShortagesFromPurchase(Connection conn, int vendorId, int purchaseInvoiceId,
+                                                                     List<PurchaseItem> purchaseItems, String purchaseOrderRef) throws SQLException {
         if (conn == null || purchaseItems == null || purchaseItems.isEmpty()) {
+            return List.of();
+        }
+        if (purchaseOrderRef == null || purchaseOrderRef.isBlank()) {
             return List.of();
         }
 
@@ -465,14 +480,20 @@ public class ShortageDAO {
         String selectSql = "SELECT s.*, i.name as item_name, v.name as vendor_name FROM shortage s " +
                 "JOIN item i ON s.item_id = i.id AND i.tenant_id = s.tenant_id " +
                 "LEFT JOIN vendor v ON s.vendor_id = v.id AND v.tenant_id = s.tenant_id " +
-                "WHERE s.item_id = ? AND s.tenant_id = ? AND s.status IN ('Ordered', 'Pending', 'Partially Fulfilled') " +
+                "WHERE s.item_id = ? AND s.tenant_id = ? AND s.order_ref = ? AND s.status IN ('Ordered', 'Partially Fulfilled') " +
+                "AND (s.variant_id IS NULL OR s.variant_id = ?) " +
                 "AND (s.vendor_id IS NULL OR s.vendor_id = ?) " +
-                "ORDER BY CASE s.status WHEN 'Ordered' THEN 0 WHEN 'Partially Fulfilled' THEN 1 ELSE 2 END, s.created_at ASC";
+                "ORDER BY CASE s.status WHEN 'Ordered' THEN 0 WHEN 'Partially Fulfilled' THEN 1 ELSE 2 END, s.created_at ASC FOR UPDATE";
         String updateSql = "UPDATE shortage SET fulfilled_qty = ?, status = ?, fulfilled_at = ?, fulfilled_purchase_invoice_id = ?, " +
                 "vendor_id = COALESCE(vendor_id, ?) WHERE id = ? AND tenant_id = ?";
 
+        String varianceSql = "INSERT INTO procurement_receipt_variance " +
+                "(tenant_id, purchase_invoice_id, purchase_item_id, purchase_order_ref, shortage_id, item_id, variant_id, " +
+                "ordered_quantity, received_quantity, allocated_quantity, variance_type, notes) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement selectPs = conn.prepareStatement(selectSql);
-             PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
+             PreparedStatement updatePs = conn.prepareStatement(updateSql);
+             PreparedStatement variancePs = conn.prepareStatement(varianceSql)) {
             for (PurchaseItem purchaseItem : purchaseItems) {
                 // Use net quantity units (pieces/tablets) — same unit the shortage ticket was
                 // created with (advance_order_item.quantity = net pieces, not strips).
@@ -485,7 +506,13 @@ public class ShortageDAO {
 
                 selectPs.setInt(1, purchaseItem.getItemId());
                 selectPs.setInt(2, tenantId);
-                selectPs.setInt(3, vendorId);
+                selectPs.setString(3, purchaseOrderRef);
+                if (purchaseItem.getVariantId() != null && purchaseItem.getVariantId() > 0) {
+                    selectPs.setInt(4, purchaseItem.getVariantId());
+                } else {
+                    selectPs.setNull(4, java.sql.Types.INTEGER);
+                }
+                selectPs.setInt(5, vendorId);
 
                 List<Shortage> candidates = new ArrayList<>();
                 try (ResultSet rs = selectPs.executeQuery()) {
@@ -494,7 +521,14 @@ public class ShortageDAO {
                     }
                 }
 
-                for (FulfillmentStep step : planFulfillment(candidates, receivedQty)) {
+                List<FulfillmentStep> plan = planFulfillment(candidates, receivedQty);
+                if (plan.isEmpty()) {
+                    insertReceiptVariance(variancePs, tenantId, purchaseInvoiceId, purchaseItem, purchaseOrderRef,
+                            null, 0, receivedQty, 0, "UNORDERED_ITEM", "Received line did not match this PO.");
+                    continue;
+                }
+                int allocatedTotal = 0;
+                for (FulfillmentStep step : plan) {
                     updatePs.setInt(1, step.newFulfilledQty());
                     updatePs.setString(2, step.newStatus());
                     updatePs.setTimestamp(3, now);
@@ -503,6 +537,12 @@ public class ShortageDAO {
                     updatePs.setInt(6, step.shortageId());
                     updatePs.setInt(7, tenantId);
                     updatePs.addBatch();
+                    allocatedTotal += step.allocatedQty();
+                    insertReceiptVariance(variancePs, tenantId, purchaseInvoiceId, purchaseItem, purchaseOrderRef,
+                            candidates.stream().filter(s -> s.getId() == step.shortageId()).findFirst().orElse(null),
+                            candidates.stream().filter(s -> s.getId() == step.shortageId()).mapToInt(Shortage::getRequestedQty).findFirst().orElse(0),
+                            receivedQty, step.allocatedQty(),
+                            step.allocatedQty() < receivedQty ? "PARTIAL_OR_EXCESS" : "MATCHED", null);
                     allocations.add(new FulfillmentAllocation(
                             step.shortageId(),
                             purchaseItem.getItemId(),
@@ -513,10 +553,33 @@ public class ShortageDAO {
                             vendorId > 0 ? vendorId : null,
                             purchaseInvoiceId));
                 }
+                if (allocatedTotal < receivedQty) {
+                    insertReceiptVariance(variancePs, tenantId, purchaseInvoiceId, purchaseItem, purchaseOrderRef,
+                            null, 0, receivedQty, allocatedTotal, "EXCESS_RECEIPT", "Received quantity exceeded open PO quantity.");
+                }
             }
             updatePs.executeBatch();
+            variancePs.executeBatch();
         }
         return allocations;
+    }
+
+    private void insertReceiptVariance(PreparedStatement ps, int tenantId, int invoiceId, PurchaseItem purchaseItem,
+                                       String orderRef, Shortage shortage, int orderedQty, int receivedQty,
+                                       int allocatedQty, String type, String notes) throws SQLException {
+        ps.setInt(1, tenantId);
+        ps.setInt(2, invoiceId);
+        if (purchaseItem.getId() > 0) ps.setInt(3, purchaseItem.getId()); else ps.setNull(3, java.sql.Types.INTEGER);
+        ps.setString(4, orderRef);
+        if (shortage != null) ps.setInt(5, shortage.getId()); else ps.setNull(5, java.sql.Types.INTEGER);
+        ps.setInt(6, purchaseItem.getItemId());
+        if (purchaseItem.getVariantId() != null && purchaseItem.getVariantId() > 0) ps.setInt(7, purchaseItem.getVariantId()); else ps.setNull(7, java.sql.Types.INTEGER);
+        ps.setInt(8, Math.max(0, orderedQty));
+        ps.setInt(9, Math.max(0, receivedQty));
+        ps.setInt(10, Math.max(0, allocatedQty));
+        ps.setString(11, type);
+        ps.setString(12, notes);
+        ps.addBatch();
     }
 
     static List<FulfillmentStep> planFulfillment(List<Shortage> shortages, int receivedQty) {
@@ -570,6 +633,8 @@ public class ShortageDAO {
         Shortage item = new Shortage();
         item.setId(JdbcUtil.safeGetInt(rs, "id"));
         item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+        item.setVariantId(JdbcUtil.safeGetInt(rs, "variant_id"));
+        if (item.getVariantId() != null && item.getVariantId() == 0) item.setVariantId(null);
         item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
         item.setVendorId(JdbcUtil.safeGetInt(rs, "vendor_id"));
         item.setVendorName(JdbcUtil.safeGetString(rs, "vendor_name"));

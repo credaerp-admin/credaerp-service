@@ -48,7 +48,7 @@ top_selling_ranked AS (
         SUM(qty) as net_qty,
         RANK() OVER (PARTITION BY tenant_id ORDER BY SUM(qty) DESC) as rnk
     FROM (
-        SELECT si.tenant_id, si.item_id, si.quantity as qty
+        SELECT si.tenant_id, si.item_id, (COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) as qty
         FROM sales_item si
         JOIN sales_invoice sinv ON si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id
         WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
@@ -56,7 +56,7 @@ top_selling_ranked AS (
         
         UNION ALL
         
-        SELECT sri.tenant_id, sri.item_id, -sri.quantity as qty
+        SELECT sri.tenant_id, sri.item_id, -(COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) as qty
         FROM sales_return_item sri
         JOIN sales_return sr ON sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id
         WHERE sr.return_date >= (CURRENT_DATE - INTERVAL '30 days')
@@ -218,7 +218,7 @@ item_cost_agg AS (
         si.tenant_id,
         SUM(
             COALESCE(si.purchase_rate, 0) *
-            ((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0))
+            (((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0))
         ) AS total_cost
     FROM sales_item si
     GROUP BY si.sales_id, si.tenant_id
@@ -231,7 +231,7 @@ monthly_profit AS (
         -- Sales Profit (Positive)
         SELECT
             si.tenant_id,
-            (si.taxable_value - (((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) AS profit
+            (si.taxable_value - (((((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(NULLIF(si.purchase_rate_at_sale, 0), NULLIF(si.purchase_rate, 0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), 0))) AS profit
         FROM sales_item si
         JOIN sales_invoice sinv ON si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id
         WHERE sinv.invoice_date >= DATE_TRUNC('month', CURRENT_DATE)
@@ -243,7 +243,7 @@ monthly_profit AS (
         -- We join with original sales_item to ensure we use the correct original purchase_rate and unit_ratio
         SELECT
             sri.tenant_id,
-            -(sri.taxable_value - (((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) AS profit
+            -(sri.taxable_value - (((((COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)) * COALESCE(NULLIF(si.purchase_rate_at_sale, 0), NULLIF(si.purchase_rate, 0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), 0))) AS profit
         FROM sales_return_item sri
         JOIN sales_return sr ON sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id
         JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id
@@ -329,3 +329,118 @@ LEFT JOIN purchase_period_totals ppt ON t.tenant_id = ppt.tenant_id;
 
 -- Unique index required for REFRESH MATERIALIZED VIEW CONCURRENTLY
 CREATE UNIQUE INDEX idx_mvw_dashboard_stats_tenant_id ON mvw_dashboard_stats (tenant_id);
+
+-- Retail Analytics Views (updated for promotional free_quantity inclusion in sold units and COGS)
+DROP VIEW IF EXISTS v_wholesale_retail_sales_summary;
+
+CREATE VIEW v_wholesale_retail_sales_summary AS
+SELECT
+    si.tenant_id,
+    si.invoice_date::date                                    AS sale_date,
+
+    CASE
+        WHEN UPPER(COALESCE(c.customer_type, 'RETAIL')) IN ('WHOLESALE', 'B2B', 'DISTRIBUTOR')
+            THEN 'WHOLESALE'
+        ELSE 'RETAIL'
+    END                                                      AS channel,
+
+    COUNT(DISTINCT si.id)                                    AS invoice_count,
+    SUM(COALESCE(si.total_amount, 0))                        AS gross_revenue,
+    SUM(COALESCE(si.discount_amount, 0))                     AS total_discount,
+    SUM(COALESCE(si.taxable_amount, 0))                      AS taxable_revenue,
+    SUM(COALESCE(si.tax_amount, 0))                          AS total_gst,
+    SUM(COALESCE(si.net_amount, 0))                          AS net_revenue,
+    SUM(COALESCE(si_agg.total_items, 0))                     AS total_items_sold,
+    COUNT(DISTINCT si.customer_id)                           AS unique_customers
+FROM sales_invoice si
+LEFT JOIN customer c
+       ON c.id = si.customer_id AND c.tenant_id = si.tenant_id
+LEFT JOIN (
+    SELECT
+        sales_id,
+        tenant_id,
+        SUM(
+            ((COALESCE(quantity, 0) + COALESCE(free_quantity, 0)) * COALESCE(NULLIF(unit_ratio, 0), 1) + COALESCE(loose_quantity, 0))::numeric
+            / COALESCE(NULLIF(unit_ratio, 0), 1)
+        ) AS total_items
+    FROM sales_item
+    GROUP BY sales_id, tenant_id
+) si_agg
+       ON si_agg.sales_id = si.id AND si_agg.tenant_id = si.tenant_id
+WHERE UPPER(COALESCE(si.status, 'ACTIVE')) NOT IN ('CANCELLED', 'DRAFT')
+GROUP BY
+    si.tenant_id,
+    si.invoice_date::date,
+    CASE
+        WHEN UPPER(COALESCE(c.customer_type, 'RETAIL')) IN ('WHOLESALE', 'B2B', 'DISTRIBUTOR')
+            THEN 'WHOLESALE'
+        ELSE 'RETAIL'
+    END;
+
+DROP VIEW IF EXISTS v_seasonal_category_report;
+
+CREATE VIEW v_seasonal_category_report AS
+SELECT
+    si.tenant_id,
+    DATE_TRUNC('month', si.invoice_date)::date               AS month_start,
+    TO_CHAR(si.invoice_date, 'Mon YYYY')                     AS month_label,
+    EXTRACT(YEAR  FROM si.invoice_date)::int                 AS sale_year,
+    EXTRACT(MONTH FROM si.invoice_date)::int                 AS sale_month,
+
+    COALESCE(cat.name, 'Uncategorized')                      AS category,
+    COALESCE(br.name,  'General')                            AS sub_category,
+
+    COUNT(DISTINCT si.id)                                    AS invoice_count,
+    SUM(
+        ((COALESCE(sii.quantity, 0) + COALESCE(sii.free_quantity, 0)) * COALESCE(NULLIF(sii.unit_ratio, 0), NULLIF(i.pack_size, 0), NULLIF(i.ratio, 0), 1)
+         + COALESCE(sii.loose_quantity, 0))::numeric
+        / COALESCE(NULLIF(sii.unit_ratio, 0), NULLIF(i.pack_size, 0), NULLIF(i.ratio, 0), 1)
+    )                                                        AS units_sold,
+    SUM(COALESCE(sii.net_amount, 0))                         AS net_revenue,
+    SUM(
+        COALESCE(sii.net_amount, 0)
+        - (
+            (
+                ((COALESCE(sii.quantity, 0) + COALESCE(sii.free_quantity, 0)) * COALESCE(NULLIF(sii.unit_ratio, 0), NULLIF(i.pack_size, 0), NULLIF(i.ratio, 0), 1)
+                 + COALESCE(sii.loose_quantity, 0))::numeric
+                / COALESCE(NULLIF(sii.unit_ratio, 0), NULLIF(i.pack_size, 0), NULLIF(i.ratio, 0), 1)
+            ) * COALESCE(NULLIF(sii.purchase_rate, 0), i.purchase_rate, 0)
+        )
+    )                                                        AS gross_profit,
+    CASE
+        WHEN SUM(COALESCE(sii.net_amount, 0)) > 0
+        THEN ROUND(
+            (
+                SUM(
+                    COALESCE(sii.net_amount, 0)
+                    - (
+                        (
+                            ((COALESCE(sii.quantity, 0) + COALESCE(sii.free_quantity, 0)) * COALESCE(NULLIF(sii.unit_ratio, 0), NULLIF(i.pack_size, 0), NULLIF(i.ratio, 0), 1)
+                             + COALESCE(sii.loose_quantity, 0))::numeric
+                            / COALESCE(NULLIF(sii.unit_ratio, 0), NULLIF(i.pack_size, 0), NULLIF(i.ratio, 0), 1)
+                        ) * COALESCE(NULLIF(sii.purchase_rate, 0), i.purchase_rate, 0)
+                    )
+                ) / SUM(COALESCE(sii.net_amount, 0))
+            ) * 100,
+            2
+        )
+        ELSE 0
+    END                                                      AS margin_pct
+FROM sales_invoice si
+JOIN sales_item sii
+     ON sii.sales_id = si.id AND sii.tenant_id = si.tenant_id
+LEFT JOIN item i
+       ON i.id = sii.item_id AND i.tenant_id = sii.tenant_id
+LEFT JOIN category cat
+       ON cat.id = i.category_id
+LEFT JOIN brand br
+       ON br.id = i.brand_id
+WHERE UPPER(COALESCE(si.status, 'ACTIVE')) NOT IN ('CANCELLED', 'DRAFT')
+GROUP BY
+    si.tenant_id,
+    DATE_TRUNC('month', si.invoice_date),
+    TO_CHAR(si.invoice_date, 'Mon YYYY'),
+    EXTRACT(YEAR  FROM si.invoice_date),
+    EXTRACT(MONTH FROM si.invoice_date),
+    COALESCE(cat.name, 'Uncategorized'),
+    COALESCE(br.name,  'General');

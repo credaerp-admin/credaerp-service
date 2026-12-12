@@ -20,12 +20,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>Behaviour:</p>
  * <ul>
- *   <li>Broadcasts the legacy-compatible discovery payload every 5 s to 255.255.255.255:9091.</li>
+ *   <li>Broadcasts the endpoint-only discovery payload every 5 s to 255.255.255.255:9091.</li>
  *   <li>Listens on UDP port 9091 for {@code DISCOVER} packets from phones and replies directly.</li>
  * </ul>
  *
  * <p>The Flutter mobile app listens on UDP 9091 and parses the broadcast payload to
- * auto-fill the connection form without any manual IP entry.</p>
+ * auto-fill the connection form without exposing the pairing PIN on the LAN. The
+ * PIN is supplied through the QR pairing flow or entered manually.</p>
  */
 public class ScannerDiscoveryServer {
 
@@ -36,7 +37,6 @@ public class ScannerDiscoveryServer {
     private static final String DISCOVER_REQUEST    = "DISCOVER";
     private static final String PAYLOAD_PREFIX      = "AROGYA_POS_DISCOVERY:";
 
-    private volatile String pairingPin;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     private ScheduledExecutorService broadcastScheduler;
@@ -44,12 +44,6 @@ public class ScannerDiscoveryServer {
     private DatagramSocket listenSocket;
 
     public ScannerDiscoveryServer(String pairingPin) {
-        this.pairingPin = pairingPin;
-    }
-
-    /** Called by ScannerManager when the PIN rotates — next broadcast will carry the new PIN. */
-    public void updatePin(String newPin) {
-        this.pairingPin = newPin;
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -95,7 +89,7 @@ public class ScannerDiscoveryServer {
         String localIp = getLocalIp();
         if (localIp == null) return;
 
-        String message = PAYLOAD_PREFIX + localIp + ":" + WS_PORT + ":" + pairingPin;
+        String message = discoveryPayload(localIp);
         byte[] data = message.getBytes(StandardCharsets.UTF_8);
 
         try (DatagramSocket socket = new DatagramSocket()) {
@@ -127,7 +121,7 @@ public class ScannerDiscoveryServer {
                     if (DISCOVER_REQUEST.equals(received)) {
                         String localIp = getLocalIp();
                         if (localIp != null) {
-                            String reply = PAYLOAD_PREFIX + localIp + ":" + WS_PORT + ":" + pairingPin;
+                            String reply = discoveryPayload(localIp);
                             byte[] replyData = reply.getBytes(StandardCharsets.UTF_8);
                             DatagramPacket replyPacket = new DatagramPacket(
                                     replyData, replyData.length, packet.getAddress(), packet.getPort());
@@ -144,6 +138,10 @@ public class ScannerDiscoveryServer {
         } catch (SocketException e) {
             if (running.get()) logger.error("Discovery listen socket failed", e);
         }
+    }
+
+    private String discoveryPayload(String localIp) {
+        return PAYLOAD_PREFIX + localIp + ":" + WS_PORT;
     }
 
     // ── Utility ───────────────────────────────────────────────────────────────

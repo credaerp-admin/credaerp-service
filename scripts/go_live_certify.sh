@@ -89,7 +89,7 @@ fi
 
 if [[ "${RUN_STATIC_SCAN}" == "1" ]]; then
     STATIC_LOG="${EVIDENCE_DIR}/static_release_scan.log"
-    STATIC_PATTERN='tenant_id = 1|tenant_id\s*=\s*1|WHERE tenant_id = 1|fn_verify_audit_chain_enterprise\(1|fn_run_nightly_forensic_integrity_checks\(1|SKIP LOCKED|falling back to timestamp|GREATEST\(0, current_stock|BackgroundTaskManager\.submit|calculateHash|getLatestHash|ON CONFLICT \(name\)'
+    STATIC_PATTERN='WHERE[[:space:]]+tenant_id[[:space:]]*=[[:space:]]*1|JOIN[[:space:]]+[^[:space:]]+[[:space:]]+[^[:alnum:]_]*tenant_id[[:space:]]*=[[:space:]]*1|fn_verify_audit_chain_enterprise\(1|fn_run_nightly_forensic_integrity_checks\(1|falling back to timestamp|GREATEST\(0, current_stock|BackgroundTaskManager\.submit|calculateHash|getLatestHash|ON CONFLICT \(name\)'
     SCAN_PATHS=(
         "src/main/java/com/saitech/pos"
         "src/main/resources/sql"

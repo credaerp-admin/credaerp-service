@@ -93,11 +93,6 @@
                 <Label text="For immediate assistance, please keep AnyDesk or RustDesk open with your ID ready." wrapText="true" style="-fx-text-fill: #166534;" />
                 
                 <HBox alignment="CENTER_LEFT" spacing="10">
-                    <Label text="📞" style="-fx-font-size: 16px;"/>
-                    <Label text="Support Contact:" style="-fx-font-weight: bold; -fx-text-fill: #166534;" />
-                    <Label text="+91 87775 27458" style="-fx-font-weight: bold; -fx-text-fill: #15803d; -fx-font-size: 16px;" />
-                </HBox>
-                <HBox alignment="CENTER_LEFT" spacing="10">
                     <Label text="📧" style="-fx-font-size: 16px;"/>
                     <Label text="Support Email:" style="-fx-font-weight: bold; -fx-text-fill: #166534;" />
                     <Label text="credaerp@gmail.com" style="-fx-font-weight: bold; -fx-text-fill: #15803d;" />

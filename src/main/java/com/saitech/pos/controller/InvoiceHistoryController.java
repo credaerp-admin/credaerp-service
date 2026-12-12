@@ -366,20 +366,22 @@ public class InvoiceHistoryController implements Initializable {
         sb.append("Discount       : Rs. ").append(formatMoney(invoice.getDiscountAmount())).append("\n");
         sb.append("Net Amount     : Rs. ").append(formatMoney(invoice.getNetAmount())).append("\n\n");
 
+        boolean isPharma = com.saitech.pos.util.FeatureFlags.isPharmacy();
         sb.append("=== ITEMS (").append(invoice.getItems() != null ? invoice.getItems().size() : 0).append(") ===\n");
         sb.append(String.format("%-30s | %-12s | %-8s | %-8s | %-10s\n", 
-                "Item Name", "Batch", "Qty", "Rate", "Net Amt"));
+                "Item Name", isPharma ? "Batch" : "SKU / Var", "Qty", "Rate", "Net Amt"));
         sb.append("-".repeat(80)).append("\n");
         
         if (invoice.getItems() != null) {
             for (com.saitech.pos.model.SaleItem item : invoice.getItems()) {
                 String displayName = item.getItemName();
-                if (item.getVariantName() != null && !item.getVariantName().isEmpty()) {
-                    displayName += " [" + item.getVariantName() + "]";
+                if (item.getVariantName() != null && !item.getVariantName().isEmpty()
+                        && (displayName == null || !displayName.contains(item.getVariantName()))) {
+                    displayName = (displayName != null ? displayName : "Unknown") + " [" + item.getVariantName() + "]";
                 }
                 sb.append(String.format("%-30s | %-12s | %-8s | %-8s | %-10s\n",
                         displayName != null ? (displayName.length() > 28 ? displayName.substring(0, 28) + ".." : displayName) : "Unknown",
-                        item.getBatchNo(),
+                        item.getBatchNo() != null ? item.getBatchNo() : "-",
                         item.getQuantity(),
                         formatMoney(item.getItemPrice()), // Rate
                         formatMoney(item.getNetAmount())

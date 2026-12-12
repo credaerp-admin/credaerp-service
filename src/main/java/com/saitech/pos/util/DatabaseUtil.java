@@ -86,7 +86,17 @@ public class DatabaseUtil {
 
                     logger.info("Initializing HikariCP connection pool for database: {} (driver: {})",
                             activeDatabaseUrl, Constants.DB_DRIVER);
-                    dataSource = createDataSource(config);
+                    try {
+                        dataSource = createDataSource(config);
+                    } catch (SQLException ex) {
+                        if (isPostgresUrl(activeDatabaseUrl) && isDatabaseDoesNotExist(ex)) {
+                            logger.info("Target database missing; attempting auto-creation for {}", activeDatabaseUrl);
+                            ensureDatabaseExists(activeDatabaseUrl);
+                            dataSource = createDataSource(config);
+                        } else {
+                            throw ex;
+                        }
+                    }
 
                     // Schema and index creation is governed exclusively by Flyway.
                 }
@@ -248,6 +258,17 @@ public class DatabaseUtil {
         } catch (ClassNotFoundException e) {
             throw new SQLException("Database driver not found", e);
         }
+    }
+
+    private static boolean isDatabaseDoesNotExist(Throwable error) {
+        Throwable cursor = error;
+        while (cursor != null) {
+            if (cursor instanceof SQLException sqlEx && "3D000".equals(sqlEx.getSQLState())) {
+                return true;
+            }
+            cursor = cursor.getCause();
+        }
+        return false;
     }
 
     /** Creates a PostgreSQL database when it is missing, using the configured DB user. */

@@ -15,7 +15,7 @@
             <Label fx:id="titleLabel" text="Item Record Management" styleClass="header-label"/>
             <Label text="Configure product details, pricing, and vertical-specific attributes" styleClass="sub-header-label"/>
         </VBox>
-        <Button text="Import Reference Data" onAction="#handleBulkImport" styleClass="secondary-button" style="-fx-border-color: -t-primary;"/>
+        <Button fx:id="importRefBtn" text="Import Reference Data" onAction="#handleBulkImport" styleClass="secondary-button" style="-fx-border-color: -t-primary;"/>
     </HBox>
 
     <ScrollPane fitToWidth="true" styleClass="premium-scroll-pane" VBox.vgrow="ALWAYS" minHeight="150" prefHeight="450">
@@ -66,7 +66,7 @@
                     </VBox>
 
                     <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
-                        <Label text="Manufacturer *" styleClass="details-label"/>
+                        <Label fx:id="manufacturerLabel" text="Manufacturer *" styleClass="details-label"/>
                         <TextField fx:id="manufacturerField" promptText="Enter Manufacturer" maxWidth="Infinity" styleClass="premium-text-field"/>
                     </VBox>
                     <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
@@ -80,8 +80,15 @@
 
                     <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnIndex="1">
                         <Label text="Barcode / SKU" styleClass="details-label"/>
-                        <TextField fx:id="barcodeField" promptText="Scan barcode — or auto-generated on save" styleClass="premium-text-field"/>
-                        <Label text="Auto-generated if left blank" style="-fx-font-size: 10px; -fx-text-fill: #94a3b8;"/>
+                        <HBox spacing="8" alignment="CENTER_LEFT">
+                            <TextField fx:id="barcodeField" promptText="Type or scan barcode / SKU" styleClass="premium-text-field" HBox.hgrow="ALWAYS"/>
+                            <Button fx:id="generateBarcodeButton" text="Generate" onAction="#handleGenerateBarcode" styleClass="secondary-button">
+                                <tooltip>
+                                    <Tooltip text="Generate an internal barcode"/>
+                                </tooltip>
+                            </Button>
+                        </HBox>
+                        <Label text="Type, scan, use the mobile app, or click Generate" style="-fx-font-size: 10px; -fx-text-fill: #94a3b8;"/>
                     </VBox>
 
                 </GridPane>
@@ -89,35 +96,38 @@
 
             <!-- Retail Specifications Card (Clothing/Fashion) -->
             <VBox fx:id="retailSpecCard" spacing="15" styleClass="card">
-                <Label text="Retail Specifications (Fashion/General)" styleClass="card-title-small"/>
+                <Label text="Style &amp; Fabric Specifications" styleClass="card-title-small"/>
                 <GridPane hgap="15" vgap="12">
                     <columnConstraints>
-                        <ColumnConstraints percentWidth="20" />
-                        <ColumnConstraints percentWidth="20" />
-                        <ColumnConstraints percentWidth="20" />
-                        <ColumnConstraints percentWidth="20" />
-                        <ColumnConstraints percentWidth="20" />
+                        <ColumnConstraints percentWidth="33.33" />
+                        <ColumnConstraints percentWidth="33.33" />
+                        <ColumnConstraints percentWidth="33.34" />
                     </columnConstraints>
                     
                     <VBox spacing="5" GridPane.columnIndex="0">
-                        <Label text="Color" styleClass="details-label"/>
-                        <TextField fx:id="colorField" promptText="e.g. Navy Blue" styleClass="premium-text-field"/>
+                        <Label text="Style / Model No." styleClass="details-label"/>
+                        <TextField fx:id="styleCodeField" promptText="e.g. POLO-501 or Art No." styleClass="premium-text-field"/>
                     </VBox>
                     <VBox spacing="5" GridPane.columnIndex="1">
-                        <Label text="Size / Fit" styleClass="details-label"/>
-                        <TextField fx:id="sizeField" promptText="e.g. XL, 42, 10" styleClass="premium-text-field"/>
+                        <Label text="Gender" styleClass="details-label"/>
+                        <ComboBox fx:id="genderComboBox" promptText="Select Gender" maxWidth="Infinity" styleClass="premium-combo"/>
                     </VBox>
                     <VBox spacing="5" GridPane.columnIndex="2">
-                        <Label text="Gender" styleClass="details-label"/>
-                        <ComboBox fx:id="genderComboBox" promptText="Select" maxWidth="Infinity" styleClass="premium-combo"/>
-                    </VBox>
-                    <VBox spacing="5" GridPane.columnIndex="3">
-                        <Label text="Style / Model" styleClass="details-label"/>
-                        <TextField fx:id="styleCodeField" promptText="Manufacturer SKU" styleClass="premium-text-field"/>
-                    </VBox>
-                    <VBox spacing="5" GridPane.columnIndex="4">
                         <Label text="Material" styleClass="details-label"/>
-                        <TextField fx:id="materialField" promptText="e.g. Cotton" styleClass="premium-text-field"/>
+                        <TextField fx:id="materialField" promptText="e.g. Cotton, Linen, Silk" styleClass="premium-text-field"/>
+                    </VBox>
+
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
+                        <Label text="Season / Collection" styleClass="details-label"/>
+                        <TextField fx:id="seasonField" promptText="e.g. Summer 2026, Festive" styleClass="premium-text-field"/>
+                    </VBox>
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
+                        <Label text="GSM (Weight)" styleClass="details-label"/>
+                        <TextField fx:id="gsmField" promptText="e.g. 180 GSM" styleClass="premium-text-field"/>
+                    </VBox>
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="2">
+                        <Label text="Fabric Composition" styleClass="details-label"/>
+                        <TextField fx:id="compositionField" promptText="e.g. 60% Cotton, 40% Polyester" styleClass="premium-text-field"/>
                     </VBox>
                 </GridPane>
             </VBox>
@@ -127,23 +137,22 @@
                 <Label text="Commercials &amp; Safety" styleClass="card-title-small"/>
                 <GridPane hgap="15" vgap="12">
                     <columnConstraints>
-                        <ColumnConstraints percentWidth="33" />
-                        <ColumnConstraints percentWidth="33" />
-                        <ColumnConstraints percentWidth="34" />
+                        <ColumnConstraints percentWidth="33.33" />
+                        <ColumnConstraints percentWidth="33.33" />
+                        <ColumnConstraints percentWidth="33.34" />
                     </columnConstraints>
                     
-                    <VBox spacing="5" GridPane.columnIndex="0">
+                    <VBox spacing="5" GridPane.rowIndex="0" GridPane.columnIndex="0">
                         <Label text="MRP (Rs. ) *" styleClass="details-label"/>
                         <TextField fx:id="mrpField" promptText="0.00" styleClass="premium-text-field"/>
                     </VBox>
-                    <VBox spacing="5" GridPane.columnIndex="1">
+                    <VBox spacing="5" GridPane.rowIndex="0" GridPane.columnIndex="1">
                         <Label text="Sale Rate (Rs. ) *" styleClass="details-label"/>
                         <TextField fx:id="sellingRateField" promptText="0.00" styleClass="premium-text-field"/>
                     </VBox>
-                    <VBox spacing="5" GridPane.columnIndex="2">
-                        <Label text="Reorder Level" styleClass="details-label"/>
-                        <TextField fx:id="reorderLevelField" promptText="Min pack qty" styleClass="premium-text-field"/>
-
+                    <VBox fx:id="wholesaleRateBox" spacing="5" GridPane.rowIndex="0" GridPane.columnIndex="2">
+                        <Label text="Wholesale Rate (Rs. )" styleClass="details-label"/>
+                        <TextField fx:id="wholesaleRateField" promptText="0.00" styleClass="premium-text-field"/>
                     </VBox>
                     
                     <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
@@ -153,6 +162,15 @@
                     <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
                         <Label text="Cess %" styleClass="details-label"/>
                         <TextField fx:id="cessPercentField" promptText="0.00" styleClass="premium-text-field"/>
+                    </VBox>
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="2">
+                        <Label text="Reorder Level" styleClass="details-label"/>
+                        <TextField fx:id="reorderLevelField" promptText="Min pack qty" styleClass="premium-text-field"/>
+                    </VBox>
+
+                    <VBox fx:id="purchaseRateBox" spacing="5" visible="false" managed="false">
+                        <Label text="Purchase Rate (Rs. )" styleClass="details-label"/>
+                        <TextField fx:id="purchaseRateField" promptText="0.00" styleClass="premium-text-field"/>
                     </VBox>
                 </GridPane>
             </VBox>
@@ -214,6 +232,7 @@
                 <HBox alignment="CENTER_LEFT" spacing="10">
                     <Label text="Item Variants &amp; Matrix" styleClass="card-title-small"/>
                     <Region HBox.hgrow="ALWAYS"/>
+                    <Button text="🏷️ Print All Variant Tags" onAction="#handlePrintAllVariantTags" styleClass="action-button" style="-fx-font-size: 11px; -fx-background-color: -t-surface; -fx-text-fill: #16A34A; -fx-border-color: #16A34A; -fx-border-width: 1; -fx-border-radius: 4;"/>
                     <Button text="➕ Add Variant" onAction="#handleAddVariant" styleClass="secondary-button" style="-fx-font-size: 11px;"/>
                 </HBox>
                 <TableView fx:id="variantTable" prefHeight="200" styleClass="entry-ledger-table">
@@ -222,11 +241,12 @@
                         <TableColumn fx:id="variantColorCol" text="Color" prefWidth="100"/>
                         <TableColumn fx:id="variantSizeCol" text="Size" prefWidth="80"/>
                         <TableColumn fx:id="variantSkuCol" text="SKU / Barcode" prefWidth="150"/>
-                        <TableColumn fx:id="variantMrpCol" text="MRP" prefWidth="100"/>
-                        <TableColumn fx:id="variantPriceCol" text="Sale Price" prefWidth="100"/>
-                        <TableColumn fx:id="variantStockCol" text="Stock" prefWidth="80"/>
-                        <TableColumn fx:id="variantReorderCol" text="Reorder" prefWidth="80"/>
-                        <TableColumn fx:id="variantActionCol" text="Action" prefWidth="60"/>
+                        <TableColumn fx:id="variantMrpCol" text="MRP" prefWidth="90"/>
+                        <TableColumn fx:id="variantPriceCol" text="Sale Price" prefWidth="90"/>
+                        <TableColumn fx:id="variantWholesaleCol" text="Wholesale" prefWidth="90"/>
+                        <TableColumn fx:id="variantStockCol" text="Stock" prefWidth="70"/>
+                        <TableColumn fx:id="variantReorderCol" text="Reorder" prefWidth="70"/>
+                        <TableColumn fx:id="variantActionCol" text="Action" prefWidth="90"/>
                     </columns>
                     <placeholder>
                         <Label text="No variants defined. Add individual variants or use matrix generator." style="-fx-text-fill: -t-text-muted;"/>

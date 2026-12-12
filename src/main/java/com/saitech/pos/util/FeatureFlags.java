@@ -35,6 +35,10 @@ public final class FeatureFlags {
         if (packagedProduct != null && !packagedProduct.isBlank()) {
             productProfile = ProductProfile.fromString(packagedProduct);
         }
+        String packagedVertical = System.getProperty("creda.vertical");
+        if (packagedVertical != null && !packagedVertical.isBlank()) {
+            vertical = BusinessVertical.fromString(packagedVertical);
+        }
     }
 
     /**
@@ -42,6 +46,25 @@ public final class FeatureFlags {
      */
     public static void init(BusinessVertical v) {
         vertical = (v != null) ? v : BusinessVertical.PHARMACY;
+    }
+
+    /**
+     * Initialize with an explicit fallback vertical when the profile may be null or broken.
+     * Prevents silently defaulting to PHARMACY for non-pharmacy tenants when profile load fails.
+     *
+     * @param profile  the loaded business profile (may be null on first run or DB error)
+     * @param fallback the vertical to use if the profile has no vertical set; use
+     *                 {@link BusinessVertical#CLOTHING} for retail-first deployments
+     */
+    public static void initWithFallback(BusinessProfile profile, BusinessVertical fallback) {
+        if (profile == null || profile.getVertical() == null) {
+            BusinessVertical safe = (fallback != null) ? fallback : BusinessVertical.CLOTHING;
+            org.slf4j.LoggerFactory.getLogger(FeatureFlags.class)
+                    .warn("BusinessProfile not loaded or has no vertical — using fallback: {}", safe);
+            vertical = safe;
+        } else {
+            init(profile);
+        }
     }
 
     /** Get the active business vertical. */
@@ -115,6 +138,11 @@ public final class FeatureFlags {
     /** Check if the current vertical is pharmacy. */
     public static boolean isPharmacy() {
         return vertical == BusinessVertical.PHARMACY;
+    }
+
+    /** Check if the current vertical is jewellery. */
+    public static boolean isJewellery() {
+        return vertical == BusinessVertical.JEWELLERY;
     }
 
     /** Check if the current vertical is a retail/fashion/general vertical. */

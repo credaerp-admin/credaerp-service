@@ -26,11 +26,11 @@ final class GstInvoiceFxRenderer {
     private static final double FIRST_PAGE_ITEM_BUDGET = 520d;
     private static final double CONTINUATION_ITEM_BUDGET = 700d;
 
-    private static final String FONT_BODY = "Courier New";
+    private static final String FONT_BODY = "Arial";
     private static final String FONT_HEAD = "Arial";
-    private static final String COLOR_TEXT = "#111111";
-    private static final String COLOR_MUTED = "#111111";
-    private static final String COLOR_BORDER = "#111111";
+    private static final String COLOR_TEXT = "#000000";
+    private static final String COLOR_MUTED = "#000000";
+    private static final String COLOR_BORDER = "#000000";
     private static final String COLOR_SURFACE = "#eef2f5";
 
     private GstInvoiceFxRenderer() {
@@ -233,7 +233,9 @@ final class GstInvoiceFxRenderer {
         if (!"-".equals(document.customer().gstin()) && !document.customer().gstin().isBlank()) {
             metaPairs.add(rowPair("CUSTOMER GST", document.customer().gstin()));
         }
-        metaPairs.add(rowPair("DOCTOR", document.customer().doctorName()));
+        if (com.saitech.pos.util.FeatureFlags.isDoctorEnabled()) {
+            metaPairs.add(rowPair("DOCTOR", document.customer().doctorName()));
+        }
         metaPairs.add(rowPair("POS", document.customer().placeOfSupply()));
         metaPairs.add(rowPair("BILL TYPE", firstPage ? "GST INVOICE" : "CONTINUATION"));
 
@@ -509,6 +511,10 @@ final class GstInvoiceFxRenderer {
         box.getChildren().add(thermalLine("Round Off: " + GstInvoiceSupport.currency(summary.roundOff())));
         box.getChildren().add(text("NET VALUE : " + GstInvoiceSupport.currency(summary.grandTotal()),
                 FONT_BODY, 9.5, true, Pos.CENTER_LEFT, COLOR_TEXT));
+        if (summary.totalDiscount() != null && summary.totalDiscount().compareTo(java.math.BigDecimal.ZERO) > 0) {
+            box.getChildren().add(text("YOU SAVED : " + GstInvoiceSupport.currency(summary.totalDiscount()),
+                    FONT_BODY, 8.5, true, Pos.CENTER_LEFT, COLOR_TEXT));
+        }
         return box;
     }
 

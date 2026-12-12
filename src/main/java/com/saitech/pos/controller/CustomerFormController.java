@@ -35,6 +35,8 @@ public class CustomerFormController {
     @FXML
     private VBox doctorBox;
     @FXML
+    private VBox pincodeBox;
+    @FXML
     private TextField nameField;
     @FXML
     private TextField legalNameField;
@@ -57,9 +59,17 @@ public class CustomerFormController {
     @FXML
     private ComboBox<String> gstRegistrationTypeComboBox;
     @FXML
+    private VBox customerTypeBox;
+    @FXML
+    private ComboBox<String> customerTypeComboBox;
+    @FXML
     private VBox creditLimitBox;
     @FXML
     private TextField creditLimitField;
+    @FXML
+    private VBox creditPeriodBox;
+    @FXML
+    private TextField creditPeriodDaysField;
     @FXML
     private Button customerFormCancelBtn;
     @FXML
@@ -89,6 +99,15 @@ public class CustomerFormController {
             );
             gstRegistrationTypeComboBox.setValue(GstComplianceUtil.REGISTRATION_CONSUMER);
         }
+        if (customerTypeComboBox != null) {
+            customerTypeComboBox.getItems().setAll("Retail (Standard)", "Wholesale / Bulk");
+            customerTypeComboBox.setValue("Retail (Standard)");
+        }
+        if (!com.saitech.pos.util.FeatureFlags.isPharmacy()) {
+            if (legalNameField != null) legalNameField.setPromptText("Auto-fills from customer / business name if blank");
+            if (emailField != null) emailField.setPromptText("customer@example.com");
+            if (addressField != null) addressField.setPromptText("Billing / delivery address");
+        }
         if (gstNoField != null) {
             gstNoField.textProperty().addListener((obs, oldValue, newValue) -> applyDerivedComplianceFields());
         }
@@ -116,10 +135,24 @@ public class CustomerFormController {
             doctorBox.setVisible(isPharmacy);
             doctorBox.setManaged(isPharmacy);
         }
+        if (pincodeBox != null) {
+            javafx.scene.layout.GridPane.setColumnIndex(pincodeBox, isPharmacy ? 1 : 0);
+            javafx.scene.layout.GridPane.setColumnSpan(pincodeBox, isPharmacy ? 1 : 2);
+        }
+        if (customerTypeBox != null) {
+            boolean showPartyPricing = Capabilities.supportsPartyPricing();
+            customerTypeBox.setVisible(showPartyPricing);
+            customerTypeBox.setManaged(showPartyPricing);
+        }
         if (creditLimitBox != null) {
             boolean showCreditLimit = Capabilities.supportsCustomerCreditLimit();
             creditLimitBox.setVisible(showCreditLimit);
             creditLimitBox.setManaged(showCreditLimit);
+        }
+        if (creditPeriodBox != null) {
+            boolean showCreditLimit = Capabilities.supportsCustomerCreditLimit();
+            creditPeriodBox.setVisible(showCreditLimit);
+            creditPeriodBox.setManaged(showCreditLimit);
         }
     }
 
@@ -143,11 +176,18 @@ public class CustomerFormController {
             if (creditLimitField != null) {
                 creditLimitField.setText(customer.getCreditLimit() != null ? customer.getCreditLimit().toPlainString() : "0.00");
             }
+            if (creditPeriodDaysField != null) {
+                creditPeriodDaysField.setText(customer.getCreditPeriodDays() > 0 ? String.valueOf(customer.getCreditPeriodDays()) : "");
+            }
             if (gstRegistrationTypeComboBox != null) {
                 String registrationType = GstComplianceUtil.trimToEmpty(customer.getGstRegistrationType());
                 gstRegistrationTypeComboBox.setValue(
                         registrationType.isEmpty() ? GstComplianceUtil.REGISTRATION_CONSUMER : registrationType
                 );
+            }
+            if (customerTypeComboBox != null) {
+                String cType = customer.getCustomerType();
+                customerTypeComboBox.setValue("WHOLESALE".equalsIgnoreCase(cType) ? "Wholesale / Bulk" : "Retail (Standard)");
             }
         }
         applyDerivedComplianceFields();
@@ -197,6 +237,19 @@ public class CustomerFormController {
         customerToSave.setStateCode(resolvedStateCode);
         customerToSave.setGstRegistrationType(resolvedRegistrationType);
         customerToSave.setCreditLimit(parseNonNegativeAmount(creditLimitField, "Credit limit"));
+        if (creditPeriodDaysField != null) {
+            String cpd = trimmedText(creditPeriodDaysField);
+            try {
+                customerToSave.setCreditPeriodDays(!cpd.isEmpty() ? Math.max(0, Integer.parseInt(cpd)) : 0);
+            } catch (NumberFormatException e) {
+                customerToSave.setCreditPeriodDays(0);
+            }
+        }
+        if (customerTypeComboBox != null && customerTypeComboBox.getValue() != null) {
+            customerToSave.setCustomerType(customerTypeComboBox.getValue().contains("Wholesale") ? "WHOLESALE" : "RETAIL");
+        } else {
+            customerToSave.setCustomerType("RETAIL");
+        }
 
         setFormBusy(true);
         Task<Boolean> saveTask = new Task<>() {

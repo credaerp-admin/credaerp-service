@@ -1,0 +1,85 @@
+name: Retail Assistant production checks
+
+on:
+  push:
+    paths:
+      - "firebase/**"
+      - "src/main/java/com/saitech/pos/**Assistant**"
+      - "src/main/resources/db/migration/V12*.sql"
+  pull_request:
+    paths:
+      - "firebase/**"
+      - "src/main/java/com/saitech/pos/**Assistant**"
+      - "src/main/resources/db/migration/V12*.sql"
+  workflow_dispatch:
+
+jobs:
+  assistant-flutter:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firebase/assistant_flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.38.5"
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: dart run tool/model_contract_check.dart
+      - name: Verify release preflight rejects unconfigured builds
+        run: |
+          if dart run tool/release_preflight.dart; then
+            echo "Release preflight unexpectedly accepted missing Firebase configuration" >&2
+            exit 1
+          fi
+      - run: flutter build apk --debug --no-pub
+
+  assistant-pwa-reference:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firebase/assistant-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: firebase/assistant-app/package-lock.json
+      - run: npm ci
+      - run: npm run test:contract
+
+  assistant-functions:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firebase/functions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: firebase/functions/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+  assistant-ios:
+    runs-on: macos-14
+    defaults:
+      run:
+        working-directory: firebase/assistant_flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.38.5"
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build ios --no-codesign --no-pub

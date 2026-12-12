@@ -108,7 +108,7 @@ public class DashboardController implements Initializable {
     private TableColumn<SaleInvoice, String> saleInvoiceCol, saleCustomerCol, saleAmountCol, saleTimeCol;
 
     @FXML
-    private VBox doctorsChartContainer;
+    private VBox doctorsChartContainer, expiryCard, valueAtRiskCard, expiryTableCard;
     @FXML
     private Button addItemBtn, addPatientBtn;
 
@@ -211,6 +211,18 @@ public class DashboardController implements Initializable {
             doctorsChartContainer.setVisible(isPharmacy);
             doctorsChartContainer.setManaged(isPharmacy);
         }
+        if (expiryCard != null) {
+            expiryCard.setVisible(isPharmacy);
+            expiryCard.setManaged(isPharmacy);
+        }
+        if (valueAtRiskCard != null) {
+            valueAtRiskCard.setVisible(isPharmacy);
+            valueAtRiskCard.setManaged(isPharmacy);
+        }
+        if (expiryTableCard != null) {
+            expiryTableCard.setVisible(isPharmacy);
+            expiryTableCard.setManaged(isPharmacy);
+        }
         if (addPatientBtn != null) {
             addPatientBtn.setText("👥 Add " + customerTerm);
         }
@@ -267,6 +279,45 @@ public class DashboardController implements Initializable {
             // Enforce standard layout and responsiveness
             TableFormatUtil.configureStandardTable(recentSalesTable);
             TableFormatUtil.configureStandardTable(expiryTable);
+
+            if (!FeatureFlags.isPharmacy()) {
+                TableColumn<SaleInvoice, String> phoneCol = new TableColumn<>("Phone");
+                phoneCol.setCellValueFactory(cellData -> {
+                    String p = cellData.getValue().getCustomerPhone();
+                    return new SimpleStringProperty(p != null && !p.isBlank() ? p : "-");
+                });
+                phoneCol.setPrefWidth(120);
+                phoneCol.setStyle("-fx-alignment: CENTER;");
+
+                TableColumn<SaleInvoice, String> modeCol = new TableColumn<>("Payment Mode");
+                modeCol.setCellValueFactory(cellData -> {
+                    String m = cellData.getValue().getPaymentMode();
+                    return new SimpleStringProperty(m != null && !m.isBlank() ? m : "-");
+                });
+                modeCol.setPrefWidth(120);
+                modeCol.setStyle("-fx-alignment: CENTER;");
+
+                TableColumn<SaleInvoice, String> statusCol = new TableColumn<>("Status");
+                statusCol.setCellValueFactory(cellData -> {
+                    String s = cellData.getValue().getPaymentStatus();
+                    return new SimpleStringProperty(s != null && !s.isBlank() ? s : "Paid");
+                });
+                statusCol.setPrefWidth(100);
+                statusCol.setStyle("-fx-alignment: CENTER;");
+
+                recentSalesTable.getColumns().add(2, phoneCol);
+                recentSalesTable.getColumns().add(3, modeCol);
+                recentSalesTable.getColumns().add(4, statusCol);
+            }
+
+            saleAmountCol.setStyle("-fx-alignment: CENTER-RIGHT;");
+            saleTimeCol.setStyle("-fx-alignment: CENTER;");
+            recentSalesTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+            expiryTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+
+            Label emptySalesLabel = new Label("No transactions recorded today.");
+            emptySalesLabel.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 13px;");
+            recentSalesTable.setPlaceholder(emptySalesLabel);
         } catch (Exception e) {
             logger.error("Error setting up dashboard tables", e);
         }
@@ -280,8 +331,14 @@ public class DashboardController implements Initializable {
             public String toString(Item item) {
                 if (item == null) return "";
                 String name = item.getName() != null ? item.getName() : "";
-                String generic = item.getGenericName() != null && !item.getGenericName().isBlank() ? " (" + item.getGenericName() + ")" : "";
-                return name + generic;
+                if (FeatureFlags.isPharmacy()) {
+                    String generic = item.getGenericName() != null && !item.getGenericName().isBlank()
+                            ? " (" + item.getGenericName() + ")" : "";
+                    return name + generic;
+                }
+                String brand = item.getBrandName() != null && !item.getBrandName().isBlank()
+                        ? " [" + item.getBrandName() + "]" : "";
+                return name + brand;
             }
 
             @Override
@@ -311,11 +368,16 @@ public class DashboardController implements Initializable {
         dialog.setTitle("Product Lookup");
         dialog.initOwner(dashboardRoot.getScene().getWindow());
 
+        boolean isPharma = FeatureFlags.isPharmacy();
+
         // Header
         Label nameLabel = new Label(item.getName() != null ? item.getName() : "Unknown");
         nameLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;");
         
-        Label genericLabel = new Label(item.getGenericName() != null ? item.getGenericName() : "");
+        String subText = isPharma
+                ? (item.getGenericName() != null ? item.getGenericName() : "")
+                : (item.getBrandName() != null && !item.getBrandName().isBlank() ? "Brand: " + item.getBrandName() : "");
+        Label genericLabel = new Label(subText);
         genericLabel.setStyle("-fx-font-size: 12px; -fx-text-fill: -t-text-muted; -fx-font-style: italic;");
         
         VBox headerBox = new VBox(2, nameLabel, genericLabel);
@@ -334,31 +396,51 @@ public class DashboardController implements Initializable {
         Label stockTitle = new Label("Current Stock");
         stockTitle.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 700;");
         
-        String stockDisplay = String.valueOf(item.getCurrentStock());
+        String stockDisplay = com.saitech.pos.util.PharmacyQuantityUtil.formatStockWithUnit(
+                item.getCurrentStock(), item.getEffectivePackSize(), item.getUnitCode());
         Label stockValue = new Label(stockDisplay);
         
         stockValue.setStyle("-fx-font-size: 16px; -fx-font-weight: 800; -fx-text-fill: " + (item.getCurrentStock() > 0 ? "-t-success" : "-t-danger") + ";");
         grid.add(stockTitle, 0, row);
         grid.add(stockValue, 1, row++);
 
-        // Pack Size Row
-        Label packTitle = new Label("Pack Size");
-        packTitle.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 700;");
-        String packingDisplay = item.getPackingDisplay();
-        String packDisplay;
-        if (packingDisplay != null && !packingDisplay.isBlank()) {
-            packDisplay = packingDisplay;
-        } else if (item.getNetContent() != null && !item.getNetContent().isBlank()) {
-            packDisplay = item.getNetContent();
-        } else if (item.getPackSize() != null && item.getPackSize().compareTo(java.math.BigDecimal.ZERO) > 0) {
-            packDisplay = item.getPackSize().stripTrailingZeros().toPlainString();
+        if (isPharma) {
+            // Pack Size Row
+            Label packTitle = new Label("Pack Size");
+            packTitle.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 700;");
+            String packingDisplay = item.getPackingDisplay();
+            String packDisplay;
+            if (packingDisplay != null && !packingDisplay.isBlank()) {
+                packDisplay = packingDisplay;
+            } else if (item.getNetContent() != null && !item.getNetContent().isBlank()) {
+                packDisplay = item.getNetContent();
+            } else if (item.getPackSize() != null && item.getPackSize().compareTo(java.math.BigDecimal.ZERO) > 0) {
+                packDisplay = item.getPackSize().stripTrailingZeros().toPlainString();
+            } else {
+                packDisplay = "1";
+            }
+            Label packValue = new Label(packDisplay);
+            packValue.setStyle("-fx-font-size: 14px; -fx-font-weight: 700; -fx-text-fill: -t-text-primary;");
+            grid.add(packTitle, 0, row);
+            grid.add(packValue, 1, row++);
         } else {
-            packDisplay = "1";
+            if (item.getSellingRate() != null && item.getSellingRate().compareTo(java.math.BigDecimal.ZERO) > 0) {
+                Label spTitle = new Label("Sale Price");
+                spTitle.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 700;");
+                Label spValue = new Label("Rs. " + String.format("%,.2f", item.getSellingRate()));
+                spValue.setStyle("-fx-font-size: 14px; -fx-font-weight: 700; -fx-text-fill: -t-text-primary;");
+                grid.add(spTitle, 0, row);
+                grid.add(spValue, 1, row++);
+            }
+            if (item.getWholesaleRate() != null && item.getWholesaleRate().compareTo(java.math.BigDecimal.ZERO) > 0) {
+                Label wsTitle = new Label("Wholesale Rate");
+                wsTitle.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 700;");
+                Label wsValue = new Label("Rs. " + String.format("%,.2f", item.getWholesaleRate()));
+                wsValue.setStyle("-fx-font-size: 14px; -fx-font-weight: 700; -fx-text-fill: -t-text-primary;");
+                grid.add(wsTitle, 0, row);
+                grid.add(wsValue, 1, row++);
+            }
         }
-        Label packValue = new Label(packDisplay);
-        packValue.setStyle("-fx-font-size: 14px; -fx-font-weight: 700; -fx-text-fill: -t-text-primary;");
-        grid.add(packTitle, 0, row);
-        grid.add(packValue, 1, row++);
 
         // Rack Row
         Label rackTitle = new Label("Location (Rack)");
@@ -415,12 +497,15 @@ public class DashboardController implements Initializable {
                 
                 DashboardData d = new DashboardData();
                 d.topItems = dashboardDAO.getTopSellingItems(8);
-                d.topDoctors = FeatureFlags.isPharmacy()
+                boolean isPharma = FeatureFlags.isPharmacy();
+                d.topDoctors = isPharma
                         ? dashboardDAO.getDoctorPrescriptionStats()
                         : new HashMap<>();
-                d.riskValue = dashboardDAO.getExpiryValueRisk();
+                d.riskValue = isPharma ? dashboardDAO.getExpiryValueRisk() : java.math.BigDecimal.ZERO;
                 d.todaySales = saleDAO.getTodaySales(RECENT_SALES_PREVIEW_LIMIT);
-                d.expiringBatches = itemDAO.getExpiringSoonBatches(90, EXPIRY_PREVIEW_LIMIT);
+                d.expiringBatches = isPharma
+                        ? itemDAO.getExpiringSoonBatches(90, EXPIRY_PREVIEW_LIMIT)
+                        : new ArrayList<>();
                 if (d.expiringBatches != null) {
                     d.expiringBatches.sort(Comparator.comparing(
                             ItemBatch::getExpiryDate,
@@ -511,9 +596,9 @@ public class DashboardController implements Initializable {
                 marginPercentLabel.setText(String.format("(%,.1f%%)", margin));
 
                 if (costWarningLabel != null) {
-                    // Warn if margin > 50% — almost certainly means purchase rates are missing
-                    // (typical pharmacy margin is 15-30%; > 50% is a data quality flag)
-                    boolean showWarning = margin.compareTo(new BigDecimal("50")) >= 0;
+                    // Warn if margin exceeds expected vertical ceiling (missing purchase rates)
+                    BigDecimal warnThreshold = FeatureFlags.isPharmacy() ? new BigDecimal("50") : new BigDecimal("75");
+                    boolean showWarning = margin.compareTo(warnThreshold) >= 0;
                     costWarningLabel.setText(String.format("⚠️ Margin %.1f%% — check purchase rates", margin));
                     costWarningLabel.setVisible(showWarning);
                     costWarningLabel.setManaged(showWarning);

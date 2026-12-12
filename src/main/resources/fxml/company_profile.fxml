@@ -126,6 +126,31 @@
                     <CheckBox fx:id="eInvoiceEnabledCheck" text="Enable E-Invoice (IRN Generation for B2B invoices)" />
                     <Label text="When enabled, B2B invoices will generate IRN via NIC portal" style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" />
                     <Label text="Mandatory for turnover &gt; ₹5 Crore (as per CBIC notification)" style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" />
+
+                    <!-- Apparel Dynamic GST Slab Card (Gated to Fashion/Retail) -->
+                    <VBox fx:id="apparelSlabBox" spacing="10" style="-fx-background-color: #f8fafc; -fx-padding: 12; -fx-border-color: #cbd5e1; -fx-border-radius: 6; -fx-background-radius: 6;">
+                        <Label text="👗 Apparel / Ready-made Garments Dynamic GST Slab" style="-fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: #1e293b;" />
+                        <Label text="Applies automatic value-based tax switching at billing time for apparel HSN chapters (61, 62, 63)." style="-fx-text-fill: #64748b; -fx-font-size: 11px;" wrapText="true" />
+                        <CheckBox fx:id="apparelGstSlabEnabledCheck" text="Enable Dynamic Apparel GST Slab" style="-fx-font-weight: 600;" />
+                        <GridPane hgap="10" vgap="8">
+                            <columnConstraints>
+                                <ColumnConstraints prefWidth="180" />
+                                <ColumnConstraints hgrow="ALWAYS" />
+                            </columnConstraints>
+                            <Label text="Slab Threshold (₹):" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                            <TextField fx:id="apparelSlabThresholdField" promptText="2500.00" maxWidth="160" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+                            <Label text="Lower Tax Rate (≤ Threshold):" GridPane.rowIndex="1" GridPane.columnIndex="0" />
+                            <HBox spacing="5" alignment="CENTER_LEFT" GridPane.rowIndex="1" GridPane.columnIndex="1">
+                                <TextField fx:id="apparelLowerTaxPercentField" promptText="5.00" maxWidth="100" />
+                                <Label text=" %" />
+                            </HBox>
+                            <Label text="Higher Tax Rate (&gt; Threshold):" GridPane.rowIndex="2" GridPane.columnIndex="0" />
+                            <HBox spacing="5" alignment="CENTER_LEFT" GridPane.rowIndex="2" GridPane.columnIndex="1">
+                                <TextField fx:id="apparelHigherTaxPercentField" promptText="18.00" maxWidth="100" />
+                                <Label text=" %" />
+                            </HBox>
+                        </GridPane>
+                    </VBox>
                 </VBox>
             </TitledPane>
 
@@ -136,10 +161,10 @@
                         <ColumnConstraints hgrow="ALWAYS" />
                     </columnConstraints>
 
-                    <Label text="Drug License No" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                    <Label fx:id="drugLicenseLabel" text="Drug License No" GridPane.rowIndex="0" GridPane.columnIndex="0" />
                     <TextField fx:id="drugLicenseNoField" promptText="Drug license number" GridPane.rowIndex="0" GridPane.columnIndex="1" />
 
-                    <Label text="FSSAI No" GridPane.rowIndex="1" GridPane.columnIndex="0" />
+                    <Label fx:id="fssaiLabel" text="FSSAI No" GridPane.rowIndex="1" GridPane.columnIndex="0" />
                     <TextField fx:id="fssaiNoField" promptText="FSSAI license number" GridPane.rowIndex="1" GridPane.columnIndex="1" />
 
                     <Label text="CIN No" GridPane.rowIndex="2" GridPane.columnIndex="0" />
@@ -147,6 +172,12 @@
 
                     <Label text="PAN No" GridPane.rowIndex="3" GridPane.columnIndex="0" />
                     <TextField fx:id="panNoField" promptText="PAN number" GridPane.rowIndex="3" GridPane.columnIndex="1" />
+
+                    <Label fx:id="udyamNoLabel" text="MSME / Udyam No" GridPane.rowIndex="4" GridPane.columnIndex="0" />
+                    <TextField fx:id="udyamNoField" promptText="e.g. UDYAM-MH-00-0000000" GridPane.rowIndex="4" GridPane.columnIndex="1" />
+
+                    <Label fx:id="tradeLicenseLabel" text="Trade / Shop Act No" GridPane.rowIndex="5" GridPane.columnIndex="0" />
+                    <TextField fx:id="tradeLicenseNoField" promptText="Municipal Trade License / Gumasta No" GridPane.rowIndex="5" GridPane.columnIndex="1" />
                 </GridPane>
             </TitledPane>
 

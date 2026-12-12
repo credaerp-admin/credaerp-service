@@ -1,0 +1,10 @@
+# Project selection and credentials are deployment-environment state.
+.firebaserc
+.env
+.env.*
+!.env.example
+!assistant_flutter/.env.production.example
+*-service-account.json
+firebase-adminsdk-*.json
+*.p12
+*.pem

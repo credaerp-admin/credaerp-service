@@ -20,6 +20,7 @@ class CustomerDAOTest {
     private CustomerDAO customerDAO;
     private MockedStatic<DatabaseUtil> mockedDatabaseUtil;
     private MockedStatic<TenantContext> mockedTenantContext;
+    private MockedStatic<CompanySettingsDAO> mockedCompanySettingsDAO;
     
     private Connection mockConnection;
     private PreparedStatement mockPreparedStatement;
@@ -29,6 +30,7 @@ class CustomerDAOTest {
     void setUp() throws SQLException {
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedTenantContext = mockStatic(TenantContext.class);
+        mockedCompanySettingsDAO = mockStatic(CompanySettingsDAO.class);
 
         mockConnection = mock(Connection.class);
         mockPreparedStatement = mock(PreparedStatement.class);
@@ -36,12 +38,15 @@ class CustomerDAOTest {
 
         mockedDatabaseUtil.when(DatabaseUtil::getConnection).thenReturn(mockConnection);
         mockedTenantContext.when(TenantContext::getCurrentTenantId).thenReturn(1);
+        mockedCompanySettingsDAO.when(CompanySettingsDAO::getCachedSettings)
+                .thenReturn(new com.saitech.pos.model.CompanySettings());
 
         customerDAO = new CustomerDAO();
     }
 
     @AfterEach
     void tearDown() {
+        mockedCompanySettingsDAO.close();
         mockedDatabaseUtil.close();
         mockedTenantContext.close();
     }
@@ -78,5 +83,25 @@ class CustomerDAOTest {
 
         assertTrue(success);
         assertEquals(101, customer.getId());
+    }
+
+    @Test
+    void testGetCustomersPageSelectsCustomerTypeAndCreditPeriodDays() throws SQLException {
+        org.mockito.ArgumentCaptor<String> sqlCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(mockConnection.prepareStatement(sqlCaptor.capture())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(true, false);
+        when(mockResultSet.getInt("id")).thenReturn(55);
+        when(mockResultSet.getString("name")).thenReturn("Saikat Wholesale");
+        when(mockResultSet.getString("customer_type")).thenReturn("WHOLESALE");
+        when(mockResultSet.getInt("credit_period_days")).thenReturn(30);
+
+        List<Customer> page = customerDAO.getCustomersPage(null, 0, 20);
+
+        assertEquals(1, page.size());
+        assertEquals("WHOLESALE", page.get(0).getCustomerType());
+        assertEquals(30, page.get(0).getCreditPeriodDays());
+        assertTrue(sqlCaptor.getValue().contains("customer_type"));
+        assertTrue(sqlCaptor.getValue().contains("credit_period_days"));
     }
 }

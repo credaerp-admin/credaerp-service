@@ -161,6 +161,18 @@ class ItemDAOTest {
     }
 
     @Test
+    void medicineDuplicateIdentityIncludesPackAndNetContent() throws SQLException {
+        when(mockResultSet.next()).thenReturn(false);
+
+        boolean duplicate = itemDAO.existsByNameAndManufacturer(
+                "Cough Syrup", 7, new BigDecimal("1"), "250 ml", 0);
+
+        assertFalse(duplicate);
+        verify(mockPreparedStatement).setBigDecimal(3, BigDecimal.ONE);
+        verify(mockPreparedStatement).setString(4, "250 ml");
+    }
+
+    @Test
     void applyReservedQuantityToBatchesRemovesReservedStockFifo() {
         ItemBatch first = new ItemBatch();
         first.setId(1);
@@ -179,6 +191,21 @@ class ItemDAOTest {
         assertEquals(1, adjusted.size());
         assertEquals("B", adjusted.get(0).getBatchNo());
         assertEquals(2, adjusted.get(0).getQuantity());
+    }
+
+    @Test
+    void applyReservedQuantityToBatchesPreservesBatchPackSize() {
+        ItemBatch batch = new ItemBatch();
+        batch.setId(1);
+        batch.setBatchNo("A");
+        batch.setQuantity(20);
+        batch.setPackSize(new BigDecimal("10"));
+
+        List<ItemBatch> adjusted = ItemDAO.applyReservedQuantityToBatches(List.of(batch), 5);
+
+        assertEquals(1, adjusted.size());
+        assertEquals(15, adjusted.get(0).getQuantity());
+        assertEquals(new BigDecimal("10"), adjusted.get(0).getPackSize());
     }
 
     @Test

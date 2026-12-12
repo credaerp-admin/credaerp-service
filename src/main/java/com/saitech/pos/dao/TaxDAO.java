@@ -20,6 +20,7 @@ import com.saitech.pos.util.QueryResultCache;
 public class TaxDAO extends BaseDAO<Tax> {
     private static final Logger logger = LoggerFactory.getLogger(TaxDAO.class);
     private static final Map<Integer, List<Tax>> STATIC_CACHE = new ConcurrentHashMap<>();
+    private static final java.util.Set<Integer> SEEDED_TENANTS = ConcurrentHashMap.newKeySet();
 
     @Override
     protected String getTableName() {
@@ -50,8 +51,12 @@ public class TaxDAO extends BaseDAO<Tax> {
         }
 
         // Fetch from database using JdbcTemplate
-        String sql = "SELECT * FROM tax WHERE tenant_id = ? ORDER BY name";
+        String sql = "SELECT * FROM tax WHERE tenant_id = ? ORDER BY percentage ASC, name ASC";
         List<Tax> taxes = JdbcTemplate.query(sql, this::mapResultSetToEntity, tenantId);
+
+        if (SEEDED_TENANTS.add(tenantId) && ensureDefaultGstSlabs(tenantId, taxes)) {
+            taxes = JdbcTemplate.query(sql, this::mapResultSetToEntity, tenantId);
+        }
 
         if (!taxes.isEmpty()) {
             STATIC_CACHE.put(tenantId, taxes);
@@ -59,6 +64,39 @@ public class TaxDAO extends BaseDAO<Tax> {
         }
 
         return taxes;
+    }
+
+    /**
+     * Ensures standard Indian GST slabs (0%, 5%, 12%, 18%, 28%) exist for the tenant
+     * without duplicating or overwriting any user-configured tax rates.
+     */
+    private boolean ensureDefaultGstSlabs(int tenantId, List<Tax> existing) {
+        Object[][] defaults = {
+                {"GST 0% (Exempt)", new java.math.BigDecimal("0.00"), GstComplianceUtil.SUPPLY_CATEGORY_EXEMPT, "Exempt / 0% GST"},
+                {"GST 3%", new java.math.BigDecimal("3.00"), GstComplianceUtil.SUPPLY_CATEGORY_TAXABLE, "Standard 3% GST slab (Jewellery / HSN 7117)"},
+                {"GST 5%", new java.math.BigDecimal("5.00"), GstComplianceUtil.SUPPLY_CATEGORY_TAXABLE, "Standard 5% GST slab"},
+                {"GST 12%", new java.math.BigDecimal("12.00"), GstComplianceUtil.SUPPLY_CATEGORY_TAXABLE, "Standard 12% GST slab"},
+                {"GST 18%", new java.math.BigDecimal("18.00"), GstComplianceUtil.SUPPLY_CATEGORY_TAXABLE, "Standard 18% GST slab"},
+                {"GST 28%", new java.math.BigDecimal("28.00"), GstComplianceUtil.SUPPLY_CATEGORY_TAXABLE, "Standard 28% GST slab"}
+        };
+        boolean inserted = false;
+        for (Object[] row : defaults) {
+            java.math.BigDecimal pct = (java.math.BigDecimal) row[1];
+            boolean exists = existing.stream().anyMatch(t ->
+                    t.getPercentage() != null && t.getPercentage().compareTo(pct) == 0);
+            if (!exists) {
+                Tax tax = new Tax();
+                tax.setName((String) row[0]);
+                tax.setPercentage(pct);
+                tax.setTaxType((String) row[2]);
+                tax.setDefault(pct.compareTo(new java.math.BigDecimal("5.00")) == 0);
+                tax.setDescription((String) row[3]);
+                if (super.save(tax)) {
+                    inserted = true;
+                }
+            }
+        }
+        return inserted;
     }
 
     public void invalidateTaxCache() {

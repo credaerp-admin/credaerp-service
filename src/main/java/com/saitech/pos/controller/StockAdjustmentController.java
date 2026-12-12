@@ -23,11 +23,11 @@ import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.control.cell.TextFieldTableCell;
 import javafx.stage.Stage;
 import javafx.util.Duration;
-import javafx.util.converter.IntegerStringConverter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.controlsfx.control.textfield.TextFields;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -53,11 +53,11 @@ public class StockAdjustmentController {
     @FXML
     private TableColumn<AdjustmentItem, String> expiryCol;
     @FXML
-    private TableColumn<AdjustmentItem, Integer> systemStockCol;
+    private TableColumn<AdjustmentItem, String> systemStockCol;
     @FXML
-    private TableColumn<AdjustmentItem, Integer> physicalStockCol;
+    private TableColumn<AdjustmentItem, String> physicalStockCol;
     @FXML
-    private TableColumn<AdjustmentItem, Integer> differenceCol;
+    private TableColumn<AdjustmentItem, String> differenceCol;
     @FXML
     private TableColumn<AdjustmentItem, Void> actionCol;
     @FXML
@@ -88,6 +88,10 @@ public class StockAdjustmentController {
     private void setupTable() {
         itemNameCol.setCellValueFactory(cellData ->
                 new SimpleStringProperty(cellData.getValue().getItemName()));
+        boolean isPharmacy = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        batchNoCol.setVisible(isPharmacy);
+        expiryCol.setVisible(isPharmacy);
+
         batchNoCol.setCellValueFactory(cellData ->
                 new SimpleStringProperty(cellData.getValue().getBatchNo()));
 
@@ -98,26 +102,21 @@ public class StockAdjustmentController {
                     : "");
         });
 
-        systemStockCol.setCellValueFactory(new PropertyValueFactory<>("systemStock"));
+        systemStockCol.setCellValueFactory(new PropertyValueFactory<>("systemDisplay"));
 
-        physicalStockCol.setCellValueFactory(new PropertyValueFactory<>("physicalStock"));
-        physicalStockCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
+        physicalStockCol.setCellValueFactory(new PropertyValueFactory<>("physicalInputDisplay"));
+        physicalStockCol.setCellFactory(TextFieldTableCell.forTableColumn());
         physicalStockCol.setOnEditCommit(event -> {
             AdjustmentItem item = event.getRowValue();
-            int newValue = event.getNewValue() != null ? event.getNewValue() : item.getSystemStock();
-            if (newValue < 0) {
-                item.setPhysicalStock(item.getSystemStock());
-                updateChangedAdjustment(item);
-                stockTable.refresh();
-                showAlert("Invalid Stock", "Physical stock cannot be negative.");
-                return;
-            }
-            item.setPhysicalStock(newValue);
+            boolean valid = item.applyPhysicalStockInput(event.getNewValue());
             updateChangedAdjustment(item);
             stockTable.refresh();
+            if (!valid) {
+                showAlert("Invalid Stock", "Physical stock cannot be negative.");
+            }
         });
 
-        differenceCol.setCellValueFactory(new PropertyValueFactory<>("difference"));
+        differenceCol.setCellValueFactory(new PropertyValueFactory<>("differenceDisplay"));
 
         actionCol.setCellFactory(param -> new TableCell<>() {
             private final Button resetBtn = new Button("Reset");
@@ -405,6 +404,8 @@ public class StockAdjustmentController {
         private String variantName;
         private String batchNo;
         private LocalDate expiryDate;
+        private BigDecimal unitRatio = BigDecimal.ONE;
+        private String unitCode;
         private int systemStock;
         private int physicalStock;
         private int difference;
@@ -429,6 +430,63 @@ public class StockAdjustmentController {
 
         public LocalDate getExpiryDate() { return expiryDate; }
         public void setExpiryDate(LocalDate expiryDate) { this.expiryDate = expiryDate; }
+
+        public BigDecimal getUnitRatio() { return unitRatio; }
+        public void setUnitRatio(BigDecimal unitRatio) {
+            this.unitRatio = unitRatio != null && unitRatio.compareTo(BigDecimal.ZERO) > 0
+                    ? unitRatio
+                    : BigDecimal.ONE;
+        }
+
+        public String getUnitCode() { return unitCode; }
+        public void setUnitCode(String unitCode) { this.unitCode = unitCode; }
+
+        public boolean isDecimalMeasurement() {
+            return com.saitech.pos.util.PharmacyQuantityUtil.isDecimalMeasurementRatio(unitRatio);
+        }
+
+        public String getSystemDisplay() {
+            return com.saitech.pos.util.PharmacyQuantityUtil.formatStockWithUnit(systemStock, unitRatio, unitCode);
+        }
+
+        public String getPhysicalInputDisplay() {
+            if (isDecimalMeasurement()) {
+                return com.saitech.pos.util.PharmacyQuantityUtil.formatBaseUnitsAsPacks(physicalStock, unitRatio);
+            }
+            return String.valueOf(physicalStock);
+        }
+
+        public String getDifferenceDisplay() {
+            return com.saitech.pos.util.PharmacyQuantityUtil.formatSignedStockDifference(difference, unitRatio, unitCode);
+        }
+
+        /**
+         * Parses edited physical stock input into base sub-units.
+         *
+         * @return {@code false} if a negative value was entered (reverts to system stock)
+         */
+        public boolean applyPhysicalStockInput(String rawInput) {
+            String trimmed = rawInput != null ? rawInput.trim().replaceAll("\\s*[a-zA-Z]+$", "").trim() : "";
+            if (trimmed.isEmpty()) {
+                setPhysicalStock(systemStock);
+                return true;
+            }
+            try {
+                BigDecimal parsed = new BigDecimal(trimmed);
+                if (parsed.compareTo(BigDecimal.ZERO) < 0) {
+                    setPhysicalStock(systemStock);
+                    return false;
+                }
+                int baseUnits = isDecimalMeasurement()
+                        ? com.saitech.pos.util.PharmacyQuantityUtil.parsePacksInputToBaseUnits(trimmed, unitRatio)
+                        : parsed.setScale(0, java.math.RoundingMode.HALF_UP).intValue();
+                setPhysicalStock(baseUnits);
+                return true;
+            } catch (NumberFormatException ignored) {
+                setPhysicalStock(systemStock);
+                return true;
+            }
+        }
 
         public int getSystemStock() { return systemStock; }
         public void setSystemStock(int systemStock) { this.systemStock = systemStock; }

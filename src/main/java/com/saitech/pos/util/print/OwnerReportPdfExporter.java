@@ -186,7 +186,7 @@ public final class OwnerReportPdfExporter {
                                     CompanySettings settings, SnapshotData data, float topY) throws IOException {
         float y = topY;
         String pharmacy = settings != null && settings.getPharmacyName() != null && !settings.getPharmacyName().isBlank()
-                ? settings.getPharmacyName() : "Arogya Pharmacy";
+                ? settings.getPharmacyName() : com.saitech.pos.util.FeatureFlags.getBrandName();
 
         // Store Name
         text(cs, bold, 17f, NAVY_DARK, MARGIN, y, pharmacy);

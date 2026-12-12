@@ -77,12 +77,33 @@ public class EInvoiceJsonBuilderService {
             i.setPrdDesc(item.getItemName());
             i.setIsServc("N");
             i.setHsnCd(item.getHsnCode());
-            i.setQty(BigDecimal.valueOf(item.getQuantity()));
+            BigDecimal chargeableQty = com.saitech.pos.util.PharmacyQuantityUtil.computeEffectivePackCount(
+                    item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio());
+            if (chargeableQty.compareTo(BigDecimal.ZERO) <= 0) {
+                chargeableQty = BigDecimal.ONE;
+            }
+            i.setQty(scale(chargeableQty));
+            i.setFreeQty(BigDecimal.valueOf(Math.max(0, item.getFreeQuantity())));
             i.setUnit("NOS");
-            i.setUnitPrice(scale(item.getItemPrice()));
-            i.setTotAmt(scale(item.getMrp().multiply(BigDecimal.valueOf(item.getQuantity()))));
-            i.setDiscount(scale(item.getDiscountAmount()));
-            i.setAssAmt(scale(item.getTaxableValue()));
+
+            BigDecimal assAmt = scale(item.getTaxableValue());
+            BigDecimal mrp = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
+            BigDecimal taxPct = item.getTaxPercent() != null ? item.getTaxPercent() : BigDecimal.ZERO;
+            BigDecimal taxFactor = BigDecimal.ONE.add(taxPct.divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP));
+            BigDecimal grossExGst = mrp.multiply(chargeableQty).divide(taxFactor, 2, RoundingMode.HALF_UP);
+            BigDecimal unitPrice = grossExGst.divide(chargeableQty, 2, RoundingMode.HALF_UP);
+            BigDecimal totAmt = scale(unitPrice.multiply(chargeableQty));
+            if (totAmt.compareTo(assAmt) < 0) {
+                totAmt = assAmt;
+                unitPrice = totAmt.divide(chargeableQty, 2, RoundingMode.HALF_UP);
+                totAmt = scale(unitPrice.multiply(chargeableQty));
+            }
+            BigDecimal exGstDiscount = scale(totAmt.subtract(assAmt).max(BigDecimal.ZERO));
+
+            i.setUnitPrice(scale(unitPrice));
+            i.setTotAmt(totAmt);
+            i.setDiscount(exGstDiscount);
+            i.setAssAmt(assAmt);
             i.setGstRt(scale(item.getTaxPercent()));
             i.setIgstAmt(scale(item.getIgstAmount()));
             i.setCgstAmt(scale(item.getCgstAmount()));

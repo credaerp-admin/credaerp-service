@@ -91,6 +91,14 @@ public class SessionManager {
         lastActivityTime = LocalDateTime.now();
     }
 
+    /**
+     * Returns the current session's User object (read-only snapshot), or null if not logged in.
+     * Use this only for display/audit purposes — never modify the returned object.
+     */
+    public static User getCurrentUser() {
+        return currentUser;
+    }
+
     public static boolean isLoggedIn() {
         if (currentUser == null) return false;
         // Check session timeout
@@ -159,9 +167,24 @@ public class SessionManager {
         return "ADMIN".equals(role) || "MANAGER".equals(role);
     }
 
-    public static boolean isPharmacist() {
+    /**
+     * Returns {@code true} for senior staff roles that have elevated access.
+     * Recognises {@code ADMIN}, {@code MANAGER}, {@code PHARMACIST} (Pharmacy), and
+     * {@code STAFF} (Retail / non-pharmacy) so all vertical types work correctly.
+     */
+    public static boolean isSeniorStaff() {
         String role = normalizeRole();
-        return "ADMIN".equals(role) || "MANAGER".equals(role) || "PHARMACIST".equals(role);
+        return "ADMIN".equals(role) || "MANAGER".equals(role)
+                || "PHARMACIST".equals(role) || "STAFF".equals(role);
+    }
+
+    /**
+     * @deprecated Use {@link #isSeniorStaff()} which works for all verticals.
+     *             Retained for backward compatibility with pharmacy-specific callers.
+     */
+    @Deprecated
+    public static boolean isPharmacist() {
+        return isSeniorStaff();
     }
 
     public static boolean isCashier() {

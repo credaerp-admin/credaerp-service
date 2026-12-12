@@ -28,7 +28,10 @@ public final class AdvanceOrderPrintLayout {
         info.add(new TransactionPrintDocument.InfoField("Required By", order.getRequiredByDate() != null ? order.getRequiredByDate().format(DATE_FMT) : "Asap"));
         info.add(new TransactionPrintDocument.InfoField("Customer", order.getCustomerName()));
         info.add(new TransactionPrintDocument.InfoField("Mobile", order.getCustomerPhone()));
-        info.add(new TransactionPrintDocument.InfoField("Doctor", order.getDoctorName() != null ? order.getDoctorName() : "-"));
+        boolean isPharma = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        if (isPharma) {
+            info.add(new TransactionPrintDocument.InfoField("Doctor", order.getDoctorName() != null ? order.getDoctorName() : "-"));
+        }
         info.add(new TransactionPrintDocument.InfoField("Status", order.getStatusDisplay()));
         info.add(new TransactionPrintDocument.InfoField("Payment Mode", order.getPaymentMode()));
         info.add(new TransactionPrintDocument.InfoField("Payment", order.getPaymentMode()));
@@ -46,20 +49,21 @@ public final class AdvanceOrderPrintLayout {
             }
         }
 
-        List<TransactionPrintDocument.Column> columns = List.of(
-                new TransactionPrintDocument.Column("Sr.", 28, false),
-                new TransactionPrintDocument.Column("Item Name", 180, false),
-                new TransactionPrintDocument.Column("Manuf.", 78, false),
-                new TransactionPrintDocument.Column("Packing", 82, false),
-                new TransactionPrintDocument.Column("Batch", 84, false),
-                new TransactionPrintDocument.Column("Exp", 52, false),
-                new TransactionPrintDocument.Column("MRP", 68, true),
-                new TransactionPrintDocument.Column("QTY.", 42, true),
-                new TransactionPrintDocument.Column("Disc.", 48, true),
-                new TransactionPrintDocument.Column("D.Price", 70, true),
-                new TransactionPrintDocument.Column("GST", 48, true),
-                new TransactionPrintDocument.Column("Amount", 78, true)
-        );
+        List<TransactionPrintDocument.Column> columns = new ArrayList<>();
+        columns.add(new TransactionPrintDocument.Column("Sr.", 28, false));
+        columns.add(new TransactionPrintDocument.Column("Item Name", isPharma ? 180 : 230, false));
+        columns.add(new TransactionPrintDocument.Column(isPharma ? "Manuf." : "Brand", 78, false));
+        columns.add(new TransactionPrintDocument.Column(isPharma ? "Packing" : "Variant", 82, false));
+        if (isPharma) {
+            columns.add(new TransactionPrintDocument.Column("Batch", 84, false));
+            columns.add(new TransactionPrintDocument.Column("Exp", 52, false));
+        }
+        columns.add(new TransactionPrintDocument.Column(isPharma ? "MRP" : "Rate", 68, true));
+        columns.add(new TransactionPrintDocument.Column("QTY.", 42, true));
+        columns.add(new TransactionPrintDocument.Column("Disc.", 48, true));
+        columns.add(new TransactionPrintDocument.Column("D.Price", 70, true));
+        columns.add(new TransactionPrintDocument.Column("GST", 48, true));
+        columns.add(new TransactionPrintDocument.Column("Amount", 78, true));
 
         List<List<String>> rows = new ArrayList<>();
         com.saitech.pos.dao.ItemDAO itemDAO = new com.saitech.pos.dao.ItemDAO();
@@ -68,23 +72,34 @@ public final class AdvanceOrderPrintLayout {
             com.saitech.pos.model.Item dbItem = itemDAO.getItemById(item.getItemId());
             BigDecimal ratio = dbItem != null ? dbItem.getEffectivePackSize() : BigDecimal.ONE;
             BigDecimal rate = item.getUnitMrp() != null ? item.getUnitMrp() : BigDecimal.ZERO;
-            BigDecimal lineTotal = com.saitech.pos.util.PharmacyQuantityUtil.calculateTotalValue(rate, 0, item.getQuantity(), ratio);
+            BigDecimal lineTotal = isPharma
+                    ? com.saitech.pos.util.PharmacyQuantityUtil.calculateTotalValue(rate, 0, item.getQuantity(), ratio)
+                    : rate.multiply(BigDecimal.valueOf(item.getQuantity()));
             
-            rows.add(List.of(
-                    String.valueOf(serial++),
-                    item.getItemName() + (item.getGenericName() != null ? " (" + item.getGenericName() + ")" : ""),
-                    dbItem != null ? safe(dbItem.getManufacturerName()) : "-",
-                    dbItem != null ? safe(dbItem.getPackingDisplay()) : "-",
-                    "-",
-                    "-",
-                    String.format("%,.2f", rate),
-                    String.valueOf(item.getQuantity()),
-                    "0%",
-                    String.format("%,.2f", rate),
-                    dbItem != null && dbItem.getTaxPercentage() != null
-                            ? dbItem.getTaxPercentage().stripTrailingZeros().toPlainString() + "%" : "0%",
-                    String.format("%,.2f", lineTotal)
-            ));
+            String col3 = isPharma
+                    ? (dbItem != null ? safe(dbItem.getManufacturerName()) : "-")
+                    : (dbItem != null ? safe(dbItem.getBrandName()) : "-");
+            String col4 = isPharma
+                    ? (dbItem != null ? safe(dbItem.getPackingDisplay()) : "-")
+                    : safe(item.getVariantName());
+
+            List<String> row = new ArrayList<>();
+            row.add(String.valueOf(serial++));
+            row.add(item.getItemName() + (isPharma && item.getGenericName() != null ? " (" + item.getGenericName() + ")" : ""));
+            row.add(col3);
+            row.add(col4);
+            if (isPharma) {
+                row.add("-");
+                row.add("-");
+            }
+            row.add(String.format("%,.2f", rate));
+            row.add(String.valueOf(item.getQuantity()));
+            row.add("0%");
+            row.add(String.format("%,.2f", rate));
+            row.add(dbItem != null && dbItem.getTaxPercentage() != null
+                    ? dbItem.getTaxPercentage().stripTrailingZeros().toPlainString() + "%" : "0%");
+            row.add(String.format("%,.2f", lineTotal));
+            rows.add(row);
         }
 
         List<TransactionPrintDocument.TotalLine> totals = new ArrayList<>();
@@ -101,7 +116,7 @@ public final class AdvanceOrderPrintLayout {
                 "ADVANCE ORDER RECEIPT",
                 PrintDesignSupport.accentInfo(),
                 info,
-                "Ordered Medicines",
+                isPharma ? "Ordered Medicines" : "Ordered Items",
                 columns,
                 rows,
                 totals,

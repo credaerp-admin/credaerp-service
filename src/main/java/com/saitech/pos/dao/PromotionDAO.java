@@ -41,7 +41,8 @@ public class PromotionDAO {
         List<PromotionOffer> list = new ArrayList<>();
         int tenantId = TenantContext.getCurrentTenantId();
         String sql = "SELECT * FROM promotion_offer WHERE tenant_id = ? AND is_active = true " +
-                "AND start_date <= ? AND (end_date IS NULL OR end_date >= ?) ORDER BY id ASC";
+                "AND start_date <= ? AND (end_date IS NULL OR end_date >= ?) " +
+                "ORDER BY priority DESC, id ASC";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -68,13 +69,13 @@ public class PromotionDAO {
         String sqlInsert = "INSERT INTO promotion_offer (" +
                 "name, description, offer_type, applies_to, buy_quantity, get_quantity, " +
                 "discount_percent, flat_discount_amount, min_bill_amount, start_date, end_date, " +
-                "start_time, end_time, applicable_days, is_active, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
+                "start_time, end_time, applicable_days, is_active, priority, stackable, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
 
         String sqlUpdate = "UPDATE promotion_offer SET " +
                 "name = ?, description = ?, offer_type = ?, applies_to = ?, buy_quantity = ?, get_quantity = ?, " +
                 "discount_percent = ?, flat_discount_amount = ?, min_bill_amount = ?, start_date = ?, end_date = ?, " +
-                "start_time = ?, end_time = ?, applicable_days = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP " +
+                "start_time = ?, end_time = ?, applicable_days = ?, is_active = ?, priority = ?, stackable = ?, updated_at = CURRENT_TIMESTAMP " +
                 "WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection()) {
@@ -83,14 +84,14 @@ public class PromotionDAO {
                 if (offer.getId() > 0) {
                     try (PreparedStatement ps = conn.prepareStatement(sqlUpdate)) {
                         bindOfferParameters(ps, offer);
-                        ps.setInt(16, offer.getId());
-                        ps.setInt(17, tenantId);
+                        ps.setInt(18, offer.getId());
+                        ps.setInt(19, tenantId);
                         ps.executeUpdate();
                     }
                 } else {
                     try (PreparedStatement ps = conn.prepareStatement(sqlInsert)) {
                         bindOfferParameters(ps, offer);
-                        ps.setInt(16, tenantId);
+                        ps.setInt(18, tenantId);
                         try (ResultSet rs = ps.executeQuery()) {
                             if (rs.next()) {
                                 offer.setId(rs.getInt(1));
@@ -153,8 +154,8 @@ public class PromotionDAO {
         ps.setString(2, offer.getDescription());
         ps.setString(3, offer.getOfferType() != null ? offer.getOfferType().name() : PromotionOffer.OfferType.BOGO.name());
         ps.setString(4, offer.getAppliesTo() != null ? offer.getAppliesTo().name() : PromotionOffer.AppliesTo.SPECIFIC_ITEM.name());
-        ps.setInt(5, offer.getBuyQuantity());
-        ps.setInt(6, offer.getGetQuantity());
+        ps.setInt(5, Math.max(1, offer.getBuyQuantity()));
+        ps.setInt(6, Math.max(0, offer.getGetQuantity()));
         ps.setBigDecimal(7, offer.getDiscountPercent() != null ? offer.getDiscountPercent() : BigDecimal.ZERO);
         ps.setBigDecimal(8, offer.getFlatDiscountAmount() != null ? offer.getFlatDiscountAmount() : BigDecimal.ZERO);
         ps.setBigDecimal(9, offer.getMinBillAmount() != null ? offer.getMinBillAmount() : BigDecimal.ZERO);
@@ -162,8 +163,10 @@ public class PromotionDAO {
         ps.setDate(11, offer.getEndDate() != null ? Date.valueOf(offer.getEndDate()) : null);
         ps.setTime(12, offer.getStartTime() != null ? Time.valueOf(offer.getStartTime()) : null);
         ps.setTime(13, offer.getEndTime() != null ? Time.valueOf(offer.getEndTime()) : null);
-        ps.setString(14, offer.getApplicableDays() != null ? offer.getApplicableDays() : "ALL");
+        ps.setString(14, offer.getApplicableDays() != null && !offer.getApplicableDays().isBlank() ? offer.getApplicableDays() : "ALL");
         ps.setBoolean(15, offer.isActive());
+        ps.setInt(16, offer.getPriority());
+        ps.setBoolean(17, offer.isStackable());
     }
 
     private void saveTargets(Connection conn, PromotionOffer offer, int tenantId) throws SQLException {
@@ -174,7 +177,8 @@ public class PromotionDAO {
             ps.executeUpdate();
         }
 
-        if (offer.getTargetIds() == null || offer.getTargetIds().isEmpty()) {
+        if (offer.getAppliesTo() == PromotionOffer.AppliesTo.ALL_ITEMS
+                || offer.getTargetIds() == null || offer.getTargetIds().isEmpty()) {
             return;
         }
 
@@ -202,20 +206,37 @@ public class PromotionDAO {
     }
 
     private void loadTargets(Connection conn, PromotionOffer offer, int tenantId) {
-        String sql = "SELECT target_id FROM promotion_offer_target WHERE offer_id = ? AND tenant_id = ?";
+        if (offer.getAppliesTo() == PromotionOffer.AppliesTo.ALL_ITEMS) {
+            offer.setTargetIds(List.of());
+            offer.setTargetDisplayNames("All Store Items");
+            return;
+        }
+        String sql = "SELECT pot.target_id, " +
+                "CASE pot.target_type " +
+                "  WHEN 'CATEGORY' THEN (SELECT c.name FROM category c WHERE c.id = pot.target_id AND c.tenant_id = pot.tenant_id) " +
+                "  WHEN 'BRAND' THEN (SELECT b.name FROM brand b WHERE b.id = pot.target_id AND b.tenant_id = pot.tenant_id) " +
+                "  ELSE (SELECT i.name FROM item i WHERE i.id = pot.target_id AND i.tenant_id = pot.tenant_id) " +
+                "END AS target_name " +
+                "FROM promotion_offer_target pot WHERE pot.offer_id = ? AND pot.tenant_id = ? ORDER BY pot.id ASC";
         List<Integer> targets = new ArrayList<>();
+        List<String> names = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, offer.getId());
             ps.setInt(2, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     targets.add(rs.getInt("target_id"));
+                    String tName = rs.getString("target_name");
+                    if (tName != null && !tName.isBlank()) {
+                        names.add(tName);
+                    }
                 }
             }
         } catch (SQLException e) {
             logger.error("Error loading targets for offer {}", offer.getId(), e);
         }
         offer.setTargetIds(targets);
+        offer.setTargetDisplayNames(String.join(", ", names));
     }
 
     private PromotionOffer mapOffer(ResultSet rs) throws SQLException {
@@ -251,6 +272,12 @@ public class PromotionDAO {
 
         o.setApplicableDays(rs.getString("applicable_days"));
         o.setActive(rs.getBoolean("is_active"));
+        try {
+            o.setPriority(rs.getInt("priority"));
+            o.setStackable(rs.getBoolean("stackable"));
+        } catch (SQLException ignored) {
+            // Backward compatibility before V126 migration runs
+        }
         o.setTenantId(rs.getInt("tenant_id"));
         return o;
     }

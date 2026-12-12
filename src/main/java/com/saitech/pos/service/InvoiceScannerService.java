@@ -5,6 +5,9 @@ import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.InvoiceExtractedData;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import org.slf4j.Logger;
@@ -25,11 +28,39 @@ public class InvoiceScannerService {
 
         String fileName = file.getName().toLowerCase();
         boolean isPdf = fileName.endsWith(".pdf");
+        String sourceHash = sha256(file);
 
-        // 1. Digital PDF always parsed offline via PDFBox (fast, accurate, no api/network needed)
+        // 1. Digital PDF parsed offline via PDFBox first (fast, zero-cost, skips e-Way Bill copies).
+        // If PDF is image-based (0 items extracted) and Gemini API is configured & online, fall back to Vision OCR.
         if (isPdf) {
             logger.info("Parsing PDF file offline using PDFBox: {}", file.getName());
-            return pdfBoxParser.parse(file);
+            InvoiceExtractedData offlineData = pdfBoxParser.parse(file);
+            if (offlineData != null && offlineData.getItems() != null && !offlineData.getItems().isEmpty()) {
+                return applySourceMetadata(offlineData, sourceHash, "PDFBOX");
+            }
+            CompanySettings settings = CompanySettingsDAO.getCachedSettings();
+            String apiKey = settings != null ? settings.getGeminiApiKey() : null;
+            if (apiKey != null && !apiKey.trim().isEmpty() && isInternetAvailable()) {
+                logger.info("Offline PDFBox found no text rows in {} — rendering non-eWay pages for Gemini Vision fallback", file.getName());
+                java.util.List<File> pagePngs = PDFBoxParser.renderInvoicePagesToTempPngs(file);
+                try {
+                    if (!pagePngs.isEmpty()) {
+                        InvoiceExtractedData visionData = GeminiVisionClient.parseImages(pagePngs, apiKey);
+                        visionData.setFilePath(file.getAbsolutePath());
+                        visionData.setPdf(true);
+                        if ((visionData.getEWayBillNo() == null || visionData.getEWayBillNo().isBlank())
+                                && offlineData != null && offlineData.getEWayBillNo() != null) {
+                            visionData.setEWayBillNo(offlineData.getEWayBillNo());
+                        }
+                        return applySourceMetadata(visionData, sourceHash, "GEMINI_VISION");
+                    }
+                } finally {
+                    for (File png : pagePngs) {
+                        png.delete();
+                    }
+                }
+            }
+            return applySourceMetadata(offlineData, sourceHash, "PDFBOX");
         }
 
         // 2. Images (JPG, PNG, WEBP) parsed via Gemini API
@@ -46,11 +77,24 @@ public class InvoiceScannerService {
 
         try {
             logger.info("Attempting online OCR via Gemini Vision API: {}", file.getName());
-            return GeminiVisionClient.parseImage(file, apiKey);
+            return applySourceMetadata(GeminiVisionClient.parseImage(file, apiKey), sourceHash, "GEMINI_VISION");
         } catch (Exception e) {
             logger.error("Gemini OCR failed for file: " + file.getName(), e);
             throw new Exception("Gemini OCR failed to scan the image: " + e.getMessage() + "\n\nPlease try again or proceed with manual invoice entry.", e);
         }
+    }
+
+    private InvoiceExtractedData applySourceMetadata(InvoiceExtractedData data, String hash, String engine) {
+        if (data != null) {
+            data.setSourceDocumentHash(hash);
+            data.setExtractionEngine(engine);
+            data.setExtractedAt(java.time.Instant.now().toString());
+        }
+        return data;
+    }
+
+    private String sha256(File file) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file.toPath())));
     }
 
     /**

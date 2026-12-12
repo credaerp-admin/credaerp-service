@@ -222,4 +222,39 @@ class PurchaseDAOTest {
         verify(mockConnection, times(1)).rollback(); // Only one rollback from the wrapper
         verify(mockConnection, never()).commit();
     }
+
+    @Test
+    void testSavePurchase_VariantStockInward_Success() throws SQLException {
+        PurchaseInvoice invoice = new PurchaseInvoice();
+        invoice.setInvoiceNo("PUR-VAR-001");
+        invoice.setInvoiceDate(LocalDate.now());
+        invoice.setTotalAmount(new BigDecimal("1200.00"));
+        invoice.setNetAmount(new BigDecimal("1260.00"));
+        invoice.setTaxAmount(new BigDecimal("60.00"));
+
+        PurchaseItem item = new PurchaseItem();
+        item.setItemId(10);
+        item.setVariantId(42);
+        item.setItemName("Cotton Shirt [L / Blue]");
+        item.setBatchNo("SHIRT-BLU-L");
+        item.setHsnCode("620520");
+        item.setExpiryDate(LocalDate.now().plusYears(2));
+        item.setQuantity(24);
+        item.setFreeQuantity(0);
+        item.setPurchaseRate(new BigDecimal("50.00"));
+        item.setMrp(new BigDecimal("99.00"));
+        invoice.setItems(Collections.singletonList(item));
+
+        int result = purchaseDAO.savePurchase(invoice);
+
+        assertEquals(1, result);
+        verify(mockConnection).setAutoCommit(false);
+        verify(mockConnection).commit();
+
+        // Verify variantId was set on psItem
+        verify(mockPreparedStatement).setObject(eq(4), eq(42));
+        // Verify variant stock adjustment was called with variantId 42 and qty 24
+        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(24));
+        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(2), eq(42));
+    }
 }

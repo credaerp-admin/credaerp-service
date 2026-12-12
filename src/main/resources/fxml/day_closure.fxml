@@ -36,35 +36,38 @@
                         <Button fx:id="btnFetchLastCash" text="📋 Last" onAction="#handleFetchLastCash" styleClass="btn, btn-outline" style="-fx-font-size: 11px; -fx-padding: 4 8;"/>
                     </HBox>
                     
-                    <Label text="System Cash (Sales):" GridPane.columnIndex="0" GridPane.rowIndex="2" style="-fx-font-weight: 600;"/>
+                    <Label text="Cash Inflow (Sales + Credit):" GridPane.columnIndex="0" GridPane.rowIndex="2" style="-fx-font-weight: 600;"/>
                     <Label fx:id="systemCashLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="2" style="-fx-font-weight: 700; -fx-font-size: 15px; -fx-text-fill: -t-primary;"/>
                     
-                    <Label text="Cash Withdrawals:" GridPane.columnIndex="0" GridPane.rowIndex="3" style="-fx-font-weight: 600;"/>
-                    <Label fx:id="cashWithdrawnLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="3" style="-fx-font-weight: 700; -fx-font-size: 14px; -fx-text-fill: -t-danger;"/>
+                    <Label text="Credit Collections Recovered:" GridPane.columnIndex="0" GridPane.rowIndex="3" style="-fx-font-weight: 600;"/>
+                    <Label fx:id="creditCollectionsLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="3" style="-fx-font-weight: 700; -fx-font-size: 14px; -fx-text-fill: -t-success;"/>
+                    
+                    <Label text="Cash Withdrawals:" GridPane.columnIndex="0" GridPane.rowIndex="4" style="-fx-font-weight: 600;"/>
+                    <Label fx:id="cashWithdrawnLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="4" style="-fx-font-weight: 700; -fx-font-size: 14px; -fx-text-fill: -t-danger;"/>
 
-                    <VBox spacing="2" GridPane.columnIndex="0" GridPane.rowIndex="4">
+                    <VBox spacing="2" GridPane.columnIndex="0" GridPane.rowIndex="5">
                         <Label text="Expected in Drawer:" style="-fx-font-weight: 800;"/>
-                        <Label text="Opening Float + Cash Sales" style="-fx-font-size: 10px; -fx-text-fill: -t-text-muted;"/>
+                        <Label text="Opening Float + Net Cash Inflow" style="-fx-font-size: 10px; -fx-text-fill: -t-text-muted;"/>
                     </VBox>
-                    <Label fx:id="expectedDrawerCashLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="4" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -t-primary;"/>
+                    <Label fx:id="expectedDrawerCashLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="5" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -t-primary;"/>
 
-                    <Label text="System UPI:" GridPane.columnIndex="0" GridPane.rowIndex="5" style="-fx-font-weight: 600;"/>
-                    <Label fx:id="systemUpiLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="5" style="-fx-font-size: 14px;"/>
+                    <Label text="System UPI:" GridPane.columnIndex="0" GridPane.rowIndex="6" style="-fx-font-weight: 600;"/>
+                    <Label fx:id="systemUpiLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="6" style="-fx-font-size: 14px;"/>
                     
-                    <Label text="System Card:" GridPane.columnIndex="0" GridPane.rowIndex="6" style="-fx-font-weight: 600;"/>
-                    <Label fx:id="systemCardLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="6" style="-fx-font-size: 14px;"/>
+                    <Label text="System Card:" GridPane.columnIndex="0" GridPane.rowIndex="7" style="-fx-font-weight: 600;"/>
+                    <Label fx:id="systemCardLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="7" style="-fx-font-size: 14px;"/>
                     
-                    <VBox spacing="2" GridPane.columnIndex="0" GridPane.rowIndex="7">
-                        <Label text="Total Shift Sales:" style="-fx-font-weight: 700;"/>
-                        <Label text="Cash Sales + UPI + Card" style="-fx-font-size: 10px; -fx-text-fill: -t-text-muted;"/>
-                    </VBox>
-                    <Label fx:id="totalShiftSalesLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="7" style="-fx-font-weight: 700; -fx-font-size: 15px; -fx-text-fill: -t-primary;"/>
-
                     <VBox spacing="2" GridPane.columnIndex="0" GridPane.rowIndex="8">
-                        <Label text="TOTAL FUNDS (Float + Sales):" style="-fx-font-weight: 800;"/>
+                        <Label text="Total Collections (All Modes):" style="-fx-font-weight: 700;"/>
+                        <Label text="Cash + UPI + Card + Bank (incl. Credit Recovery)" style="-fx-font-size: 10px; -fx-text-fill: -t-text-muted;"/>
+                    </VBox>
+                    <Label fx:id="totalShiftSalesLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="8" style="-fx-font-weight: 700; -fx-font-size: 15px; -fx-text-fill: -t-primary;"/>
+
+                    <VBox spacing="2" GridPane.columnIndex="0" GridPane.rowIndex="9">
+                        <Label text="TOTAL FUNDS (Float + Collections):" style="-fx-font-weight: 800;"/>
                         <Label text="Drawer Cash + Digital Collections" style="-fx-font-size: 10px; -fx-text-fill: -t-text-muted;"/>
                     </VBox>
-                    <Label fx:id="systemTotalLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="8" style="-fx-font-weight: 800; -fx-font-size: 17px; -fx-text-fill: -t-success;"/>
+                    <Label fx:id="systemTotalLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="9" style="-fx-font-weight: 800; -fx-font-size: 17px; -fx-text-fill: -t-success;"/>
                 </GridPane>
             </VBox>
             

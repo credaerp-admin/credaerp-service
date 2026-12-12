@@ -16,13 +16,24 @@
         <HBox spacing="10" alignment="CENTER_RIGHT">
             <VBox alignment="CENTER_RIGHT">
                 <Label text="Shortcuts" style="-fx-font-weight: bold; -fx-font-size: 10px; -fx-text-fill: -color-text-muted;" />
-                <Label text="Alt+H: Hold | Alt+R: Resume | F12: Save" style="-fx-font-weight: 700; -fx-font-size: 12px;" />
+                <Label text="Alt+H: Hold | Alt+R: Resume | Alt+D: Disc% | F12: Save" style="-fx-font-weight: 700; -fx-font-size: 12px;" />
+            </VBox>
+            <Separator orientation="VERTICAL" prefHeight="25" />
+            <VBox alignment="CENTER_LEFT" spacing="2">
+                <HBox spacing="6" alignment="CENTER_LEFT">
+                    <Label text="Bill Date" style="-fx-font-weight: bold; -fx-font-size: 9px; -fx-text-fill: -color-text-muted;" />
+                    <Label fx:id="backdatedBadgeLabel" text="⚠ BACK-DATED" visible="false" managed="false"
+                           style="-fx-background-color: #fef3c7; -fx-text-fill: #b45309; -fx-font-size: 9px; -fx-font-weight: 900; -fx-padding: 1 5; -fx-background-radius: 4; -fx-border-color: #f59e0b; -fx-border-radius: 4;" />
+                </HBox>
+                <DatePicker fx:id="billingDatePicker" prefWidth="128" style="-fx-font-size: 11px;" />
             </VBox>
             <Separator orientation="VERTICAL" prefHeight="25" />
             <VBox alignment="CENTER" spacing="2">
                 <Label text="Billing Mode" style="-fx-font-weight: bold; -fx-font-size: 9px; -fx-text-fill: -color-text-muted;" />
                 <CheckBox fx:id="smartBillingToggle" text="SMART MODE" onAction="#toggleBillingMode" styleClass="smart-billing-toggle" />
             </VBox>
+            <Separator orientation="VERTICAL" prefHeight="25" />
+            <Button onAction="#promptBulkDiscount" styleClass="action-button, warning" text="🏷️ All Disc%" style="-fx-padding: 6 12; -fx-background-color: #fef3c7; -fx-text-fill: #92400e; -fx-border-color: #fcd34d; -fx-border-radius: 6; -fx-font-weight: bold; -fx-cursor: hand;" />
             <Separator orientation="VERTICAL" prefHeight="25" />
             <Button onAction="#addItemManually" styleClass="action-button, success" text="➕ Add Item Mode" style="-fx-padding: 6 12;" />
             <Separator orientation="VERTICAL" prefHeight="25" />
@@ -64,6 +75,7 @@
                             <TableColumn fx:id="qtyCol" text="Qty" prefWidth="50" />
                             <TableColumn fx:id="freeQtyCol" text="Free" prefWidth="45" visible="false" />
                             <TableColumn fx:id="looseQtyCol" text="Pack Size" prefWidth="70" />
+                            <TableColumn fx:id="tagMrpCol" text="MRP" prefWidth="70" visible="false" />
                             <TableColumn fx:id="mrpCol" text="MRP" prefWidth="70" />
                             <TableColumn fx:id="discCol" text="Disc%" prefWidth="50" />
                             <TableColumn fx:id="itemPriceCol" text="Rate" visible="false" />
@@ -92,7 +104,7 @@
                                 <Label text="👤" style="-fx-font-size: 18px;" />
                                 <VBox>
                                     <Label fx:id="walkInTitleLabel" text="Customer Not Selected" style="-fx-font-weight: 800; -fx-font-size: 14px;" />
-                                    <Label fx:id="walkInSubtitleLabel" text="Customer selection is mandatory before saving" styleClass="text-muted" />
+                                    <Label fx:id="walkInSubtitleLabel" text="Select customer or choose Skip to Walk-in" styleClass="text-muted" />
                                 </VBox>
                             </HBox>
                         </VBox>
@@ -138,6 +150,16 @@
                         </HBox>
                         <Label fx:id="appliedLoyaltyPointsLabel" text="Points Used: 0" style="-fx-font-size: 11px;" />
                         <Label fx:id="appliedLoyaltyValueLabel" text="Deduction: Rs. 0.00" style="-fx-font-weight: 900; -fx-text-fill: -t-success;" />
+                    </VBox>
+
+                    <!-- Promotional Offers Banner (auto-applied schemes) -->
+                    <VBox fx:id="promoStatusBox" managed="false" visible="false" spacing="4" style="-fx-background-color: #ECFDF5; -fx-padding: 10; -fx-border-color: #6EE7B7; -fx-border-radius: 8; -fx-background-radius: 8;">
+                        <HBox alignment="CENTER_LEFT" spacing="6">
+                            <Label text="🎉" style="-fx-font-size: 13px;" />
+                            <Label text="Active Offers Applied" style="-fx-font-weight: 800; -fx-text-fill: #047857; -fx-font-size: 11px;" />
+                        </HBox>
+                        <Label fx:id="promoOfferNamesLabel" text="-" wrapText="true" style="-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #065F46;" />
+                        <Label fx:id="promoSavingsLabel" text="Promo Savings: Rs. 0.00" style="-fx-font-weight: 900; -fx-font-size: 12px; -fx-text-fill: -t-success;" />
                     </VBox>
                 </VBox>
 
@@ -233,6 +255,7 @@
 
                     <HBox fx:id="exchangeBox" spacing="12" alignment="CENTER">
                         <Button fx:id="exchangeBtn" id="posExchangeBtn" onAction="#handleExchange" maxWidth="Infinity" prefHeight="42" styleClass="action-button, info" text="EXCHANGE (RETAIL)" HBox.hgrow="ALWAYS" />
+                        <Button fx:id="quotationBtn" id="posQuotationBtn" onAction="#handleSaveQuotation" maxWidth="Infinity" prefHeight="42" styleClass="action-button, secondary" text="QUOTE / PI" HBox.hgrow="ALWAYS" />
                     </HBox>
 
                     <HBox spacing="12" alignment="CENTER">

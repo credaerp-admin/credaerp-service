@@ -22,8 +22,11 @@ public class ItemVariant {
     private BigDecimal mrp;
     private BigDecimal sellingRate;
     private BigDecimal purchaseRate;
+    private BigDecimal wholesaleRate;
     private Integer currentStock;
+    @lombok.Builder.Default
     private Integer reorderLevel = 0;
+    @lombok.Builder.Default
     private boolean active = true;
     private Integer tenantId;
     private LocalDateTime createdAt;

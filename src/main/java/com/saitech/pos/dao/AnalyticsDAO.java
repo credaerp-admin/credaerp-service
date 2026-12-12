@@ -957,22 +957,67 @@ public class AnalyticsDAO {
 
     public List<Map<String, Object>> getReorderList() {
         List<Map<String, Object>> items = new ArrayList<>();
-        String sql = "SELECT i.name, i.current_stock, i.reorder_level, " +
-                     "c.name AS category, m.name AS manufacturer, " +
-                     "GREATEST(i.reorder_level - i.current_stock, 0) AS suggested_order, " +
-                     "CASE WHEN i.current_stock <= 0 THEN 'URGENT' " +
-                     "     WHEN i.current_stock <= (i.reorder_level / 2.0) THEN 'HIGH' " +
-                     "     ELSE 'NORMAL' END AS priority " +
-                     "FROM item i " +
-                     "LEFT JOIN category c ON i.category_id = c.id AND c.tenant_id = i.tenant_id " +
-                     "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id AND m.tenant_id = i.tenant_id " +
-                     "WHERE i.is_active = true AND i.current_stock <= i.reorder_level " +
-                     "AND i.tenant_id = ? " +
-                     "ORDER BY i.name ASC";
-        
+        String brandOrMfgExpr = com.saitech.pos.util.FeatureFlags.isPharmacy()
+                ? "COALESCE(m.name, b.name)"
+                : "COALESCE(b.name, m.name)";
+        boolean withVariants = com.saitech.pos.util.Capabilities.supportsVariants();
+        String sql;
+        if (withVariants) {
+            sql = "SELECT * FROM (" +
+                  "  SELECT i.name || ' (' || COALESCE(NULLIF(TRIM(iv.variant_name), ''), CONCAT_WS(' / ', NULLIF(iv.size, ''), NULLIF(iv.color, ''))) || ')' AS name, " +
+                  "         COALESCE(iv.current_stock, 0) AS current_stock, " +
+                  "         COALESCE(iv.reorder_level, i.reorder_level, 0) AS reorder_level, " +
+                  "         c.name AS category, " + brandOrMfgExpr + " AS manufacturer, " +
+                  "         GREATEST(COALESCE(iv.reorder_level, i.reorder_level, 0) - COALESCE(iv.current_stock, 0), 0) AS suggested_order, " +
+                  "         CASE WHEN COALESCE(iv.current_stock, 0) <= 0 THEN 'URGENT' " +
+                  "              WHEN COALESCE(iv.current_stock, 0) <= (COALESCE(iv.reorder_level, i.reorder_level, 0) / 2.0) THEN 'HIGH' " +
+                  "              ELSE 'NORMAL' END AS priority " +
+                  "  FROM item_variant iv " +
+                  "  JOIN item i ON iv.item_id = i.id AND iv.tenant_id = i.tenant_id " +
+                  "  LEFT JOIN category c ON i.category_id = c.id AND c.tenant_id = i.tenant_id " +
+                  "  LEFT JOIN manufacturer m ON i.manufacturer_id = m.id AND m.tenant_id = i.tenant_id " +
+                  "  LEFT JOIN brand b ON i.brand_id = b.id AND b.tenant_id = i.tenant_id " +
+                  "  WHERE i.is_active = true AND COALESCE(iv.is_active, true) = true " +
+                  "    AND COALESCE(iv.current_stock, 0) <= COALESCE(iv.reorder_level, i.reorder_level, 0) " +
+                  "    AND i.tenant_id = ? " +
+                  "  UNION ALL " +
+                  "  SELECT i.name, i.current_stock, i.reorder_level, " +
+                  "         c.name AS category, " + brandOrMfgExpr + " AS manufacturer, " +
+                  "         GREATEST(i.reorder_level - i.current_stock, 0) AS suggested_order, " +
+                  "         CASE WHEN i.current_stock <= 0 THEN 'URGENT' " +
+                  "              WHEN i.current_stock <= (i.reorder_level / 2.0) THEN 'HIGH' " +
+                  "              ELSE 'NORMAL' END AS priority " +
+                  "  FROM item i " +
+                  "  LEFT JOIN category c ON i.category_id = c.id AND c.tenant_id = i.tenant_id " +
+                  "  LEFT JOIN manufacturer m ON i.manufacturer_id = m.id AND m.tenant_id = i.tenant_id " +
+                  "  LEFT JOIN brand b ON i.brand_id = b.id AND b.tenant_id = i.tenant_id " +
+                  "  WHERE i.is_active = true AND i.current_stock <= i.reorder_level " +
+                  "    AND i.tenant_id = ? " +
+                  "    AND NOT EXISTS (SELECT 1 FROM item_variant iv2 WHERE iv2.item_id = i.id AND iv2.tenant_id = i.tenant_id AND COALESCE(iv2.is_active, true) = true) " +
+                  ") reorder_all ORDER BY name ASC";
+        } else {
+            sql = "SELECT i.name, i.current_stock, i.reorder_level, " +
+                  "c.name AS category, " + brandOrMfgExpr + " AS manufacturer, " +
+                  "GREATEST(i.reorder_level - i.current_stock, 0) AS suggested_order, " +
+                  "CASE WHEN i.current_stock <= 0 THEN 'URGENT' " +
+                  "     WHEN i.current_stock <= (i.reorder_level / 2.0) THEN 'HIGH' " +
+                  "     ELSE 'NORMAL' END AS priority " +
+                  "FROM item i " +
+                  "LEFT JOIN category c ON i.category_id = c.id AND c.tenant_id = i.tenant_id " +
+                  "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id AND m.tenant_id = i.tenant_id " +
+                  "LEFT JOIN brand b ON i.brand_id = b.id AND b.tenant_id = i.tenant_id " +
+                  "WHERE i.is_active = true AND i.current_stock <= i.reorder_level " +
+                  "AND i.tenant_id = ? " +
+                  "ORDER BY i.name ASC";
+        }
+
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(1, tenantId);
+            if (withVariants) {
+                ps.setInt(2, tenantId);
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> map = new HashMap<>();
@@ -1155,7 +1200,7 @@ public class AnalyticsDAO {
                       "  FROM sales_invoice s" +
                       "  LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id" +
                       "  LEFT JOIN (" +
-                      "    SELECT sales_id, SUM((((quantity + COALESCE(free_quantity, 0)) * COALESCE(unit_ratio, 1) + COALESCE(loose_quantity, 0))::numeric / NULLIF(COALESCE(unit_ratio, 1), 0)) * COALESCE(purchase_rate, 0)) as total_cost" +
+                      "    SELECT sales_id, SUM((((quantity + COALESCE(free_quantity, 0)) * COALESCE(unit_ratio, 1) + COALESCE(loose_quantity, 0))::numeric / NULLIF(COALESCE(unit_ratio, 1), 0)) * COALESCE(NULLIF(purchase_rate_at_sale, 0), NULLIF(purchase_rate, 0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = sales_item.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = sales_item.item_id), 0)) as total_cost" +
                       "    FROM sales_item WHERE tenant_id = ? GROUP BY sales_id" +
                       "  ) cost_agg ON s.id = cost_agg.sales_id" +
                       "  WHERE s.invoice_date >= ? AND s.invoice_date <= ? AND s.tenant_id = ?" +
@@ -1174,7 +1219,7 @@ public class AnalyticsDAO {
                       "    SELECT sri.return_id," +
                       "      SUM(COALESCE(sri.taxable_value, 0)) as total_taxable," +
                       "      SUM(COALESCE(sri.tax_amount, 0)) as total_tax," +
-                      "      SUM((((sri.quantity + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0)) as total_cost" +
+                      "      SUM((((sri.quantity + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)) * COALESCE(NULLIF(si.purchase_rate_at_sale, 0), NULLIF(si.purchase_rate, 0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), 0)) as total_cost" +
                       "    FROM sales_return_item sri" +
                       "    JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id" +
                       "    WHERE sri.tenant_id = ? GROUP BY sri.return_id" +
@@ -1227,7 +1272,7 @@ public class AnalyticsDAO {
     }
 
     private BigDecimal calculateInvoiceCost(Connection conn, int salesId) throws SQLException {
-        String sql = "SELECT SUM(((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0)) FROM sales_item si WHERE si.sales_id = ? AND si.tenant_id = ?";
+        String sql = "SELECT SUM((((si.quantity + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(NULLIF(si.purchase_rate_at_sale, 0), NULLIF(si.purchase_rate, 0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), 0)) FROM sales_item si WHERE si.sales_id = ? AND si.tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, salesId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
@@ -1241,18 +1286,20 @@ public class AnalyticsDAO {
     public Map<String, BigDecimal> getProfitLossSummary(LocalDateTime start, LocalDateTime end) {
         Map<String, BigDecimal> summary = new HashMap<>();
         String salesSql = "SELECT COALESCE(SUM(si.net_amount), 0) - COALESCE((SELECT SUM(sr.net_amount) FROM sales_return sr " +
-                          "WHERE sr.tenant_id = si.tenant_id AND sr.return_date >= ? AND sr.return_date <= ?), 0) AS total_sales, " +
-                          "COALESCE(SUM(si.discount_amount), 0) AS total_discount FROM sales_invoice si " +
+                          "WHERE sr.tenant_id = ? AND sr.return_date >= ? AND sr.return_date <= ?), 0) AS total_sales, " +
+                          "COALESCE(SUM(si.discount_amount), 0) - COALESCE((SELECT SUM(sri.discount_amount) FROM sales_return_item sri " +
+                          "JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
+                          "WHERE sr.tenant_id = ? AND sr.return_date >= ? AND sr.return_date <= ?), 0) AS total_discount FROM sales_invoice si " +
                           "WHERE si.invoice_date >= ? AND si.invoice_date <= ? AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled')";
         String purchaseSql = "SELECT SUM(net_amount) as total_purchases FROM purchase_invoice " +
                              "WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ?";
         String profitSql = "WITH profit_base AS ( " +
-                           "  SELECT si.taxable_value - (((((si.quantity + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0)) as profit " +
+                           "  SELECT si.taxable_value - (((((si.quantity + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(NULLIF(si.purchase_rate_at_sale, 0), NULLIF(si.purchase_rate, 0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), 0)) as profit " +
                            "  FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                            "  WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? AND sinv.tenant_id = ? " +
                            "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                            "  UNION ALL " +
-                           "  SELECT -(sri.taxable_value - (((((sri.quantity + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
+                           "  SELECT -(sri.taxable_value - (((((sri.quantity + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)) * COALESCE(NULLIF(si.purchase_rate_at_sale, 0), NULLIF(si.purchase_rate, 0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), 0))) as profit " +
                            "  FROM sales_return_item sri " +
                            "  JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                            "  JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +
@@ -1262,11 +1309,15 @@ public class AnalyticsDAO {
         try (Connection conn = DatabaseUtil.getConnection()) {
             int tenantId = TenantContext.getCurrentTenantId();
             try (PreparedStatement ps = conn.prepareStatement(salesSql)) {
-                ps.setTimestamp(1, Timestamp.valueOf(start));
-                ps.setTimestamp(2, Timestamp.valueOf(end));
-                ps.setTimestamp(3, Timestamp.valueOf(start));
-                ps.setTimestamp(4, Timestamp.valueOf(end));
-                ps.setInt(5, tenantId);
+                ps.setInt(1, tenantId);
+                ps.setTimestamp(2, Timestamp.valueOf(start));
+                ps.setTimestamp(3, Timestamp.valueOf(end));
+                ps.setInt(4, tenantId);
+                ps.setTimestamp(5, Timestamp.valueOf(start));
+                ps.setTimestamp(6, Timestamp.valueOf(end));
+                ps.setTimestamp(7, Timestamp.valueOf(start));
+                ps.setTimestamp(8, Timestamp.valueOf(end));
+                ps.setInt(9, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         summary.put("totalSales", JdbcUtil.safeGetBigDecimal(rs, "total_sales"));

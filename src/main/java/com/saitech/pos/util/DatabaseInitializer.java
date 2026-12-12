@@ -110,7 +110,7 @@ public class DatabaseInitializer {
                         try {
                             // Load business profile
                             BusinessProfile profile = new BusinessProfileDAO().getProfile();
-                            FeatureFlags.init(profile);
+                            FeatureFlags.initWithFallback(profile, com.saitech.pos.model.BusinessVertical.CLOTHING);
                             TenantContext.setBusinessProfile(profile);
                         } catch (Exception e) {
                             logger.error("Error in profile initialization", e);
@@ -268,6 +268,7 @@ public class DatabaseInitializer {
                 try {
                     BackupVerificationService.runDailyVerification();
                     BackupVerificationService.enforceRetentionPolicy(30); // Default to 30 days
+                    com.saitech.pos.service.SmartProcurementEvidenceService.enforceDiscardedRetention();
                 } catch (Exception e) {
                     logger.error("Daily backup maintenance task failed", e);
                 }

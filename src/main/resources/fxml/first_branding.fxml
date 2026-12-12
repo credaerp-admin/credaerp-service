@@ -20,7 +20,7 @@
 
     <VBox spacing="15">
         <Label text="Business Configuration" style="-fx-text-fill: #27ae60; -fx-font-weight: bold; -fx-font-size: 14px;" />
-        <TextField fx:id="pharmacyNameField" promptText="Business Name (e.g. Apollo Pharmacy)"
+        <TextField fx:id="pharmacyNameField" promptText="Business Name (e.g. Sharma Textiles / Apollo Pharmacy)"
                    style="-fx-background-color: rgba(255,255,255,0.1); -fx-text-fill: white; -fx-padding: 10; -fx-background-radius: 8;" />
         <ComboBox fx:id="productProfileComboBox" promptText="Select Creda Product" maxWidth="Infinity"
                   style="-fx-background-color: #2d3436; -fx-text-fill: white; -fx-background-radius: 8; -fx-padding: 5;"/>

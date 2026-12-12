@@ -22,7 +22,7 @@
                 <TableColumn fx:id="nameCol" text="Patient Name" prefWidth="250" />
                 <TableColumn fx:id="contactCol" text="Contact" prefWidth="110" />
                 <TableColumn fx:id="emailCol" text="Email" prefWidth="150" />
-                <TableColumn fx:id="creditCol" text="Credit" prefWidth="100" />
+                <TableColumn fx:id="creditCol" text="Credit Due" prefWidth="100" />
             </columns>
             <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
         </TableView>

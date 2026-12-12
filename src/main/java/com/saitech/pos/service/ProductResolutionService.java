@@ -38,6 +38,30 @@ public class ProductResolutionService {
 
         String trimmedName = name.trim();
 
+        boolean hasBarcode = extItem.getBarcode() != null && !extItem.getBarcode().trim().isEmpty();
+        if (hasBarcode) {
+            try {
+                Item barcodeMatch = itemDAO.findByBarcode(extItem.getBarcode().trim());
+                if (barcodeMatch != null) {
+                    applyMatch(extItem, barcodeMatch, "MATCHED");
+                    return;
+                }
+            } catch (Exception e) {
+                logger.warn("Error during barcode resolution for '{}': {}", extItem.getBarcode(), e.getMessage());
+            }
+        }
+
+        // An unknown printed barcode is a strong identity signal. Do not link it
+        // to an exact-name item: the same name can exist in another pack,
+        // strength, manufacturer, or variant. The operator must explicitly link
+        // it or create the new inventory item.
+        if (hasBarcode) {
+            extItem.setStatus("NEW");
+            extItem.setMatchedItemId(0);
+            extItem.setMatchedItemName(null);
+            return;
+        }
+
         // 1. Try Exact Name Match (case-insensitive via DB)
         try {
             Item exactMatch = itemDAO.findExactByName(trimmedName);
@@ -55,6 +79,9 @@ public class ProductResolutionService {
 
         try {
             List<Item> candidates = itemDAO.findResolutionCandidates(trimmedName, 10);
+            if (candidates == null || candidates.isEmpty()) {
+                candidates = itemDAO.getAllItems();
+            }
             for (Item item : candidates) {
                 double similarity = getSimilarity(trimmedName, item.getName());
                 if (similarity > highestSimilarity) {
@@ -66,11 +93,11 @@ public class ProductResolutionService {
             logger.warn("Error querying resolution candidates for '{}': {}", trimmedName, e.getMessage());
         }
 
-        // Set matching status based on threshold
+        // Any name-only match requires operator confirmation; only exact names and barcodes auto-link.
         if (bestMatch != null && highestSimilarity >= 0.85) {
-            applyMatch(extItem, bestMatch, "MATCHED"); // High confidence auto-match
+            applyMatch(extItem, bestMatch, "FUZZY");
         } else if (bestMatch != null && highestSimilarity >= 0.70) {
-            applyMatch(extItem, bestMatch, "FUZZY"); // Needs user verification
+            applyMatch(extItem, bestMatch, "FUZZY");
         } else {
             extItem.setStatus("NEW"); // Item doesn't exist, will be created on compile
             extItem.setMatchedItemId(0);
@@ -81,7 +108,14 @@ public class ProductResolutionService {
     private void applyMatch(InvoiceLineItem extItem, Item match, String status) {
         extItem.setMatchedItemId(match.getId());
         extItem.setMatchedItemName(match.getName());
-        extItem.setStatus(status);
+        // A parent-item match is not enough for apparel/accessories.  OCR may
+        // identify the correct style while extracting a different size or
+        // colour from the supplier invoice.  Keep the suggested parent, but
+        // force the operator through the existing confirmation flow so the
+        // correct variant (or a deliberate new variant) is selected.
+        boolean hasVariantAttributes = (extItem.getSize() != null && !extItem.getSize().trim().isEmpty())
+                || (extItem.getColor() != null && !extItem.getColor().trim().isEmpty());
+        extItem.setStatus(hasVariantAttributes ? "FUZZY" : status);
 
         // Populate default tax details if missing from invoice
         if (extItem.getTaxPercent() == null || extItem.getTaxPercent().signum() == 0) {

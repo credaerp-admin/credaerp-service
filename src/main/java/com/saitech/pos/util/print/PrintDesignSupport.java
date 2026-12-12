@@ -31,14 +31,14 @@ import java.util.function.Function;
 final class PrintDesignSupport {
     private static final String FONT_FAMILY = "Arial";
     private static final String HEAD_FONT_FAMILY = "Arial";
-    private static final String COLOR_TEXT = "#111111";
-    private static final String COLOR_MUTED = "#111111";
-    private static final String COLOR_BORDER = "#111111";
+    private static final String COLOR_TEXT = "#000000";
+    private static final String COLOR_MUTED = "#000000";
+    private static final String COLOR_BORDER = "#000000";
     private static final String COLOR_SOFT = "#f7f7f7";
     private static final String COLOR_PAGE = "#FFFFFF";
-    private static final String COLOR_SUCCESS = "#111111";
-    private static final String COLOR_DANGER = "#111111";
-    private static final String COLOR_INFO = "#111111";
+    private static final String COLOR_SUCCESS = "#000000";
+    private static final String COLOR_DANGER = "#000000";
+    private static final String COLOR_INFO = "#000000";
 
     private PrintDesignSupport() {
     }

@@ -1,0 +1,28 @@
+:root { font-family: Inter, system-ui, sans-serif; color: #16302d; background: #f5faf9; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+button, input { font: inherit; }
+button { border: 0; border-radius: 10px; padding: .75rem 1rem; font-weight: 700; cursor: pointer; }
+button.primary { color: white; background: #0f766e; }
+button.secondary { color: #0f766e; background: #dff4ef; }
+button.danger { color: #991b1b; background: #fee2e2; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.shell { max-width: 760px; margin: auto; padding: 18px 16px 42px; }
+header { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 14px; }
+h1 { font-size: 1.35rem; margin: 0; } h2 { font-size: 1rem; margin: 0 0 12px; }
+.muted { color: #5b716d; font-size: .85rem; }
+.card { background: white; border: 1px solid #d7e8e4; border-radius: 16px; padding: 16px; margin: 12px 0; box-shadow: 0 4px 16px #0f766e0d; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.full { grid-column: 1 / -1; }
+label { display: grid; gap: 5px; font-size: .78rem; font-weight: 700; color: #42605b; }
+input { width: 100%; border: 1px solid #bdd5d0; border-radius: 9px; padding: .72rem; background: #fbfefd; }
+.toolbar, .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.status { padding: 9px 11px; border-radius: 9px; background: #eef7f5; font-size: .82rem; }
+.status.error { background: #fff1f2; color: #9f1239; }
+.line { border-top: 1px solid #e4efed; padding: 12px 0; display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.line strong { display: block; } .line small { color: #617873; }
+.total { display: flex; justify-content: space-between; font-size: 1.15rem; font-weight: 800; margin-top: 12px; }
+.offline { color: #92400e; background: #fffbeb; }
+.hidden { display: none !important; }
+@media (max-width: 520px) { .grid { grid-template-columns: 1fr; } .full { grid-column: auto; } header { align-items: flex-start; } }
+@media print { .no-print { display: none !important; } body { background: white; } .shell { max-width: none; } .card { box-shadow: none; } }

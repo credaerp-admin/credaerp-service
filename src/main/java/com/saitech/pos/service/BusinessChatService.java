@@ -60,20 +60,36 @@ public final class BusinessChatService {
                 && com.saitech.pos.util.Permission.PURCHASE.isAllowedFor(userRole);
         boolean canViewPurchases = com.saitech.pos.util.Permission.PURCHASE.isAllowedFor(userRole);
 
+        boolean isPharmacy = com.saitech.pos.util.FeatureFlags.isPharmacy();
         if (isGreeting(question)) {
             if (canViewProfits) {
-                return new ChatResponse("👋 Welcome to Creda Business Assistant!\nI can assist you across all key roles in your store:\n\n"
+                return new ChatResponse(isPharmacy
+                        ? "👋 Welcome to Creda Business Assistant!\nI can assist you across all key roles in your store:\n\n"
                         + "• 👑 Owner: 'business overview', 'today profit', 'this month sales'\n"
                         + "• 💳 Cashier: 'Paracetamol stock', 'substitute of Dolo 650', 'where is Januvia'\n"
                         + "• 📦 Manager: 'low stock items', 'reorder list', 'fast moving medicines', 'near expiry'\n"
                         + "• 📑 CA / Accounts: 'this month gst', 'customer pending amount', 'today day closure'\n\n"
+                        + "Type in English, Hinglish, or Banglish (e.g. 'ajker bikri koto', 'kal ka profit', 'vendor baki')."
+                        : "👋 Welcome to Creda Business Assistant!\nI can assist you across all key roles in your store:\n\n"
+                        + "• 👑 Owner: 'business overview', 'today profit', 'this month sales'\n"
+                        + "• 💳 Cashier: 'Cotton Shirt stock', 'price of Denim Jeans', 'where is Kurti'\n"
+                        + "• 📦 Manager: 'low stock items', 'reorder list', 'fast moving items', 'dead stock'\n"
+                        + "• 📑 CA / Accounts: 'this month gst', 'customer pending amount', 'today day closure'\n\n"
                         + "Type in English, Hinglish, or Banglish (e.g. 'ajker bikri koto', 'kal ka profit', 'vendor baki').", "greeting", false);
             } else {
-                return new ChatResponse("👋 Welcome to Creda Business Assistant (Cashier Terminal)!\n"
+                return new ChatResponse(isPharmacy
+                        ? "👋 Welcome to Creda Business Assistant (Cashier Terminal)!\n"
                         + "Here are some quick things you can ask:\n\n"
                         + "• 💊 Stock & Rates: 'Paracetamol stock', 'mrp of Crocin', 'Azithromycin rate'\n"
                         + "• 🔄 Salt Substitutes: 'substitute of Dolo 650', 'Augmentin 625 substitute'\n"
                         + "• 📍 Medicine Location: 'where is Januvia', 'rack of Pantocid'\n"
+                        + "• 💰 Counter Sales: 'ajker bikri koto', 'today sales', 'cash upi card'\n"
+                        + "• 👥 Customer Balance: 'customer balance Rahul', 'customer list'\n\n"
+                        + "Type in English, Hinglish, or Banglish."
+                        : "👋 Welcome to Creda Business Assistant (Cashier Terminal)!\n"
+                        + "Here are some quick things you can ask:\n\n"
+                        + "• 👕 Stock & Rates: 'Cotton Shirt stock', 'mrp of Denim Jeans', 'Kurti rate'\n"
+                        + "• 📍 Item Location: 'where is Denim Jeans', 'rack of Saree'\n"
                         + "• 💰 Counter Sales: 'ajker bikri koto', 'today sales', 'cash upi card'\n"
                         + "• 👥 Customer Balance: 'customer balance Rahul', 'customer list'\n\n"
                         + "Type in English, Hinglish, or Banglish.", "greeting", false);
@@ -89,7 +105,10 @@ public final class BusinessChatService {
             if (requestedPeriod != null) {
                 if (containsAny(question, "profit", "margin", "munafa", "munapha", "labh", "gross profit", "net profit")) {
                     if (!canViewProfits) {
-                        return new ChatResponse("🔒 Access Denied: Profit and margin metrics are restricted to Store Manager and Owner accounts. Cashiers may query medicine stock, locations, generic substitutes, and sales totals.", "access_denied_profit", false);
+                        return new ChatResponse(isPharmacy
+                                ? "🔒 Access Denied: Profit and margin metrics are restricted to Store Manager and Owner accounts. Cashiers may query medicine stock, locations, generic substitutes, and sales totals."
+                                : "🔒 Access Denied: Profit and margin metrics are restricted to Store Manager and Owner accounts. Cashiers may query item stock, rack locations, and sales totals.",
+                                "access_denied_profit", false);
                     }
                     return profitResponse(connection, tenantId, requestedPeriod);
                 }
@@ -220,7 +239,10 @@ public final class BusinessChatService {
             }
             if (containsAny(question, "profit", "margin", "munafa", "munapha", "labh", "lab", "gross profit", "net profit", "profit koto")) {
                 if (!canViewProfits) {
-                    return new ChatResponse("🔒 Access Denied: Profit and margin metrics are restricted to Store Manager and Owner accounts. Cashiers may query medicine stock, locations, generic substitutes, and sales totals.", "access_denied_profit", false);
+                    return new ChatResponse(isPharmacy
+                            ? "🔒 Access Denied: Profit and margin metrics are restricted to Store Manager and Owner accounts. Cashiers may query medicine stock, locations, generic substitutes, and sales totals."
+                            : "🔒 Access Denied: Profit and margin metrics are restricted to Store Manager and Owner accounts. Cashiers may query item stock, rack locations, and sales totals.",
+                            "access_denied_profit", false);
                 }
                 YearMonth month = YearMonth.now();
                 return profitResponse(connection, tenantId, new DateRange(month.atDay(1), month.atEndOfMonth(), "This month's"));
@@ -274,7 +296,10 @@ public final class BusinessChatService {
                 return directLookup;
             }
 
-            return new ChatResponse("I want to give a correct answer, but I need a little more detail. Ask about sales, profit, stock, medicine location, fast-moving/dead stock, reorder quantity, customers, suppliers, expiry, invoices, GST, collections, or day closing. Examples: 'Januvia stock koto?', 'last 7 days sale', 'kal ka profit', 'customer pending Rahul', or 'which medicine should I order?'.", "clarification", false);
+            return new ChatResponse(isPharmacy
+                    ? "I want to give a correct answer, but I need a little more detail. Ask about sales, profit, stock, medicine location, fast-moving/dead stock, reorder quantity, customers, suppliers, expiry, invoices, GST, collections, or day closing. Examples: 'Januvia stock koto?', 'last 7 days sale', 'kal ka profit', 'customer pending Rahul', or 'which medicine should I order?'."
+                    : "I want to give a correct answer, but I need a little more detail. Ask about sales, profit, stock, rack location, fast-moving/dead stock, reorder quantity, customers, suppliers, invoices, GST, collections, or day closing. Examples: 'Cotton Shirt stock koto?', 'last 7 days sale', 'kal ka profit', 'customer pending Rahul', or 'which item should I order?'.",
+                    "clarification", false);
         } catch (SQLException e) {
             return new ChatResponse("I could not read the business data right now. Please check that the database is running and try again.", "database_error", true);
         }
@@ -337,11 +362,11 @@ public final class BusinessChatService {
 
     private ChatResponse profitResponse(Connection c, int tenant, DateRange period) throws SQLException {
         String sql = "WITH lines AS ("
-                + "SELECT si.taxable_value AS revenue, (((((si.quantity + COALESCE(si.free_quantity,0)) * COALESCE(si.unit_ratio,1)) + COALESCE(si.loose_quantity,0))::numeric / NULLIF(COALESCE(si.unit_ratio,1),0)) * COALESCE(NULLIF(si.purchase_rate_at_sale,0), NULLIF(si.purchase_rate,0),0)) AS cost "
+                + "SELECT si.taxable_value AS revenue, (((((si.quantity + COALESCE(si.free_quantity,0)) * COALESCE(si.unit_ratio,1)) + COALESCE(si.loose_quantity,0))::numeric / NULLIF(COALESCE(si.unit_ratio,1),0)) * COALESCE(NULLIF(si.purchase_rate_at_sale,0), NULLIF(si.purchase_rate,0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), 0)) AS cost "
                 + "FROM sales_item si JOIN sales_invoice inv ON inv.id=si.sales_id AND inv.tenant_id=si.tenant_id "
                 + "WHERE si.tenant_id=? AND inv.invoice_date::date BETWEEN ? AND ? AND UPPER(COALESCE(inv.status,'')) NOT IN ('CANCELLED','VOID') "
                 + "UNION ALL "
-                + "SELECT -sri.taxable_value AS revenue, -(((((sri.quantity + COALESCE(sri.free_quantity,0)) * COALESCE(sri.unit_ratio,COALESCE(orig.unit_ratio,1))) + COALESCE(sri.loose_quantity,0))::numeric / NULLIF(COALESCE(sri.unit_ratio,COALESCE(orig.unit_ratio,1)),0)) * COALESCE(NULLIF(orig.purchase_rate_at_sale,0), NULLIF(orig.purchase_rate,0),0)) AS cost "
+                + "SELECT -sri.taxable_value AS revenue, -(((((sri.quantity + COALESCE(sri.free_quantity,0)) * COALESCE(sri.unit_ratio,COALESCE(orig.unit_ratio,1))) + COALESCE(sri.loose_quantity,0))::numeric / NULLIF(COALESCE(sri.unit_ratio,COALESCE(orig.unit_ratio,1)),0)) * COALESCE(NULLIF(orig.purchase_rate_at_sale,0), NULLIF(orig.purchase_rate,0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = orig.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = orig.item_id), 0)) AS cost "
                 + "FROM sales_return_item sri JOIN sales_return ret ON ret.id=sri.return_id AND ret.tenant_id=sri.tenant_id "
                 + "LEFT JOIN sales_item orig ON orig.id=sri.sales_item_id AND orig.tenant_id=sri.tenant_id "
                 + "WHERE sri.tenant_id=? AND ret.return_date::date BETWEEN ? AND ?) "
@@ -697,7 +722,7 @@ public final class BusinessChatService {
 
         String sql = "SELECT i.id, i.name, i.generic_name, i.current_stock, i.mrp, i.selling_rate, COALESCE(r.name, '') AS rack_name "
                 + "FROM item i LEFT JOIN rack r ON r.id=i.rack_id AND r.tenant_id=i.tenant_id "
-                + "WHERE i.tenant_id=? AND i.is_active=true AND (i.name ILIKE ? OR i.generic_name ILIKE ? OR i.barcode = ?) "
+                + "WHERE i.tenant_id=? AND i.is_active=true AND (i.name ILIKE ? OR i.generic_name ILIKE ? OR lower(btrim(i.barcode)) = lower(btrim(?))) "
                 + "ORDER BY CASE WHEN LOWER(i.name) = LOWER(?) THEN 0 WHEN LOWER(i.name) LIKE LOWER(?) THEN 1 ELSE 2 END, i.name LIMIT 8";
         List<String> rows = new ArrayList<>();
         int singleItemId = -1;
@@ -1396,7 +1421,9 @@ public final class BusinessChatService {
                         + "\nMissing purchase rate: " + rs.getInt(3)
                         + "\nMissing HSN: " + rs.getInt(4)
                         + "\nMissing rack/location: " + rs.getInt(5)
-                        + "\nThese gaps can affect scanning, profit estimates, GST reports, and medicine-location answers. Open Inventory and correct the master data.", "data_quality", false);
+                        + "\nThese gaps can affect scanning, profit estimates, GST reports, and "
+                        + (com.saitech.pos.util.FeatureFlags.isPharmacy() ? "medicine-location" : "item-location")
+                        + " answers. Open Inventory and correct the master data.", "data_quality", false);
             }
         }
     }

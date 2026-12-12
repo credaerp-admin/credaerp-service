@@ -7,7 +7,7 @@
 <VBox xmlns="http://javafx.com/javafx"
       xmlns:fx="http://javafx.com/fxml"
       fx:controller="com.saitech.pos.controller.VariantSelectorController"
-      spacing="15" prefWidth="550" styleClass="premium-dialog-root">
+      spacing="15" prefWidth="680" styleClass="premium-dialog-root">
     
     <padding>
         <Insets top="20" right="20" bottom="20" left="20"/>
@@ -22,18 +22,48 @@
         <Button text="✖" onAction="#handleCancel" styleClass="icon-button-close"/>
     </HBox>
 
-    <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" prefHeight="300" styleClass="premium-scroll-pane" style="-fx-background-color: transparent;">
-        <FlowPane fx:id="variantContainer" hgap="12" vgap="12">
-            <padding>
-                <Insets top="10" right="10" bottom="10" left="10"/>
-            </padding>
-            <!-- Content added programmatically -->
-        </FlowPane>
-    </ScrollPane>
+    <HBox spacing="10" alignment="CENTER_LEFT">
+        <ToggleButton fx:id="singleSelectToggle" text="🎯 Single Pick" selected="true" styleClass="secondary-button" onAction="#handleModeChange"/>
+        <ToggleButton fx:id="sizeRunToggle" text="📦 Wholesale Size-Run / Bulk" styleClass="secondary-button" onAction="#handleModeChange"/>
+    </HBox>
+
+    <StackPane VBox.vgrow="ALWAYS" prefHeight="320">
+        <!-- Single Step-by-Step Picker -->
+        <ScrollPane fx:id="stepPickerPane" fitToWidth="true" styleClass="premium-scroll-pane" style="-fx-background-color: transparent;">
+            <FlowPane fx:id="variantContainer" hgap="12" vgap="12">
+                <padding>
+                    <Insets top="10" right="10" bottom="10" left="10"/>
+                </padding>
+            </FlowPane>
+        </ScrollPane>
+
+        <!-- Bulk Wholesale Size-Run Table -->
+        <VBox fx:id="bulkSizeRunPane" spacing="10" visible="false" managed="false">
+            <TableView fx:id="sizeRunTable" VBox.vgrow="ALWAYS" prefHeight="280" styleClass="entry-ledger-table">
+                <columns>
+                    <TableColumn fx:id="bulkColorCol" text="Color" prefWidth="95"/>
+                    <TableColumn fx:id="bulkSizeCol" text="Size" prefWidth="65"/>
+                    <TableColumn fx:id="bulkSkuCol" text="SKU / Barcode" prefWidth="120"/>
+                    <TableColumn fx:id="bulkStockCol" text="Stock" prefWidth="65"/>
+                    <TableColumn fx:id="bulkPriceCol" text="Rate (₹)" prefWidth="105"/>
+                    <TableColumn fx:id="bulkMrpCol" text="MRP (₹)" prefWidth="90" visible="false"/>
+                    <TableColumn fx:id="bulkQtyCol" text="Order Qty" prefWidth="90"/>
+                </columns>
+                <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/></columnResizePolicy>
+            </TableView>
+            <HBox spacing="10" alignment="CENTER_LEFT">
+                <Label text="Quick fill all:" style="-fx-font-size: 11px; -fx-text-fill: -t-text-muted;"/>
+                <Button text="1 Dozen (12)" onAction="#handleFillDozen" styleClass="secondary-button" style="-fx-font-size: 11px; -fx-padding: 3 8;"/>
+                <Button text="Clear" onAction="#handleClearQuantities" styleClass="secondary-button" style="-fx-font-size: 11px; -fx-padding: 3 8;"/>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Label fx:id="totalBulkPiecesLabel" text="Total: 0 pcs" style="-fx-font-weight: bold; -fx-text-fill: -t-primary;"/>
+            </HBox>
+        </VBox>
+    </StackPane>
 
     <HBox spacing="10" alignment="CENTER_RIGHT">
         <Button text="Cancel" onAction="#handleCancel" styleClass="secondary-button"/>
-        <Button text="Select &amp; Add [ENTER]" onAction="#handleSelect" styleClass="primary-button"/>
+        <Button fx:id="primaryActionBtn" text="Select &amp; Add [ENTER]" onAction="#handleSelect" styleClass="primary-button"/>
     </HBox>
 
 </VBox>

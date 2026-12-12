@@ -214,4 +214,40 @@ class SalesReturnControllerTest {
         assertEquals(new BigDecimal("0.25"), returnItem.getSgstAmount());
         assertEquals(new BigDecimal("10.55"), returnItem.getNetAmount());
     }
+
+    @Test
+    void buildReturnItemZeroesRefundWhenOnlyFreePromotionalUnitsReturned() {
+        SaleItem bogoOriginal = new SaleItem();
+        bogoOriginal.setId(21);
+        bogoOriginal.setItemId(301);
+        bogoOriginal.setItemName("BOGO Shirt");
+        bogoOriginal.setQuantity(1);
+        bogoOriginal.setFreeQuantity(1);
+        bogoOriginal.setUnitRatio(BigDecimal.ONE);
+        bogoOriginal.setItemPrice(new BigDecimal("952.38"));
+        bogoOriginal.setTaxableValue(new BigDecimal("952.38"));
+        bogoOriginal.setCgstAmount(new BigDecimal("23.81"));
+        bogoOriginal.setSgstAmount(new BigDecimal("23.81"));
+        bogoOriginal.setTaxAmount(new BigDecimal("47.62"));
+        bogoOriginal.setNetAmount(new BigDecimal("1000.00"));
+        bogoOriginal.setTaxPercent(new BigDecimal("5.00"));
+
+        // 1) Returning ONLY the free unit restores stock (freeQty=1) but refunds Rs. 0.00
+        SaleReturnItem freeOnly = SalesReturnController.buildReturnItem(bogoOriginal, 0, 1);
+        assertEquals(0, freeOnly.getQuantity());
+        assertEquals(1, freeOnly.getFreeQuantity());
+        assertEquals(BigDecimal.ZERO, freeOnly.getTaxableValue());
+        assertEquals(BigDecimal.ZERO, freeOnly.getTaxAmount());
+        assertEquals(BigDecimal.ZERO, freeOnly.getNetAmount());
+
+        // 2) Returning the full BOGO pair (1 paid + 1 free = 2/2 pieces) refunds 100% (Rs. 1000.00)
+        SaleReturnItem fullPair = SalesReturnController.buildReturnItem(bogoOriginal, 1, 1);
+        assertEquals(new BigDecimal("952.38"), fullPair.getTaxableValue());
+        assertEquals(new BigDecimal("47.62"), fullPair.getTaxAmount());
+        assertEquals(new BigDecimal("1000.00"), fullPair.getNetAmount());
+
+        // 3) Returning paid unit while keeping free unit (1/2 pieces) prorates to 50% (Rs. 500.00)
+        SaleReturnItem paidOnly = SalesReturnController.buildReturnItem(bogoOriginal, 1, 0);
+        assertEquals(new BigDecimal("500.00"), paidOnly.getNetAmount());
+    }
 }

@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox fx:id="rootPane" spacing="0"
+      style="-fx-background-color: white; -fx-pref-width: 900px; -fx-pref-height: 700px;"
+      xmlns="http://javafx.com/javafx/17"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="com.saitech.pos.controller.DeliveryChallanFormController">
+
+    <!-- ══ HEADER ════════════════════════════════════════════════════ -->
+    <HBox alignment="CENTER_LEFT" spacing="16"
+          style="-fx-background-color: white; -fx-padding: 16 24 12 24;
+                 -fx-border-color: -t-border; -fx-border-width: 0 0 1 0;">
+        <VBox spacing="2">
+            <Label fx:id="titleLabel" text="🚛 New Delivery Challan" styleClass="header-label"/>
+            <Label fx:id="challanNoLabel" text="Challan No: (auto-generated)"
+                   style="-fx-font-size:12px; -fx-text-fill:#64748b;"/>
+        </VBox>
+        <Region HBox.hgrow="ALWAYS"/>
+        <ComboBox fx:id="statusCombo" promptText="Status"
+                  style="-fx-pref-width:160px; -fx-background-radius:8;"/>
+    </HBox>
+
+    <!-- ══ SCROLL BODY ════════════════════════════════════════════════ -->
+    <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS"
+                style="-fx-background-color: transparent; -fx-border-width:0;">
+        <VBox spacing="16" style="-fx-padding: 20 24;">
+
+            <!-- Section: Challan Details -->
+            <VBox spacing="12" style="-fx-background-color:#f8fafc; -fx-background-radius:12;
+                                       -fx-border-color:-t-border; -fx-border-radius:12;
+                                       -fx-border-width:1; -fx-padding:16;">
+                <Label text="📋 Challan Details"
+                       style="-fx-font-weight:800; -fx-font-size:13px; -fx-text-fill:#1e293b;"/>
+                <GridPane hgap="16" vgap="10">
+                    <Label text="Challan Date *" GridPane.columnIndex="0" GridPane.rowIndex="0"
+                           styleClass="form-label"/>
+                    <DatePicker fx:id="challanDatePicker" GridPane.columnIndex="1" GridPane.rowIndex="0"
+                                style="-fx-pref-width:170px;"/>
+                    <Label text="Challan Type *" GridPane.columnIndex="2" GridPane.rowIndex="0"
+                           styleClass="form-label"/>
+                    <ComboBox fx:id="challanTypeCombo" GridPane.columnIndex="3" GridPane.rowIndex="0"
+                              style="-fx-pref-width:160px;"/>
+                </GridPane>
+            </VBox>
+
+            <!-- Section: Customer -->
+            <VBox spacing="12" style="-fx-background-color:#f8fafc; -fx-background-radius:12;
+                                       -fx-border-color:-t-border; -fx-border-radius:12;
+                                       -fx-border-width:1; -fx-padding:16;">
+                <Label text="👤 Customer / Party"
+                       style="-fx-font-weight:800; -fx-font-size:13px; -fx-text-fill:#1e293b;"/>
+                <GridPane hgap="16" vgap="10">
+                    <Label text="Customer" GridPane.columnIndex="0" GridPane.rowIndex="0"
+                           styleClass="form-label"/>
+                    <HBox spacing="8" GridPane.columnIndex="1" GridPane.rowIndex="0" GridPane.columnSpan="3">
+                        <TextField fx:id="customerNameField" promptText="Customer name"
+                                   style="-fx-pref-width:260px; -fx-background-radius:8; -fx-border-radius:8;
+                                          -fx-border-color:-t-border; -fx-border-width:1; -fx-padding:7 10;"/>
+                        <Button fx:id="selectCustomerBtn" text="👤 Select" onAction="#handleSelectCustomer"
+                                style="-fx-background-color:#e0f2fe; -fx-text-fill:#0369a1; -fx-font-weight:700;
+                                       -fx-padding:7 14; -fx-background-radius:8; -fx-cursor:hand;"/>
+                    </HBox>
+                    <Label text="GSTIN" GridPane.columnIndex="0" GridPane.rowIndex="1"
+                           styleClass="form-label"/>
+                    <TextField fx:id="customerGstinField" promptText="GST number (optional)"
+                               GridPane.columnIndex="1" GridPane.rowIndex="1"
+                               style="-fx-pref-width:220px; -fx-background-radius:8; -fx-border-radius:8;
+                                      -fx-border-color:-t-border; -fx-border-width:1; -fx-padding:7 10;"/>
+                    <Label text="Ship To Address" GridPane.columnIndex="0" GridPane.rowIndex="2"
+                           styleClass="form-label"/>
+                    <TextArea fx:id="shipToAddressArea" promptText="Delivery address (optional)"
+                              GridPane.columnIndex="1" GridPane.rowIndex="2" GridPane.columnSpan="3"
+                              prefRowCount="2"
+                              style="-fx-pref-width:420px; -fx-background-radius:8; -fx-border-radius:8;
+                                     -fx-border-color:-t-border; -fx-border-width:1; -fx-padding:7 10;"/>
+                </GridPane>
+            </VBox>
+
+            <!-- Section: Transport -->
+            <VBox spacing="12" style="-fx-background-color:#f8fafc; -fx-background-radius:12;
+                                       -fx-border-color:-t-border; -fx-border-radius:12;
+                                       -fx-border-width:1; -fx-padding:16;">
+                <Label text="🚚 Transport Details"
+                       style="-fx-font-weight:800; -fx-font-size:13px; -fx-text-fill:#1e293b;"/>
+                <GridPane hgap="16" vgap="10">
+                    <Label text="Transporter" GridPane.columnIndex="0" GridPane.rowIndex="0"
+                           styleClass="form-label"/>
+                    <TextField fx:id="transporterField" promptText="Transporter / courier name"
+                               GridPane.columnIndex="1" GridPane.rowIndex="0"
+                               style="-fx-pref-width:220px; -fx-background-radius:8; -fx-border-radius:8;
+                                      -fx-border-color:-t-border; -fx-border-width:1; -fx-padding:7 10;"/>
+                    <Label text="Vehicle No" GridPane.columnIndex="2" GridPane.rowIndex="0"
+                           styleClass="form-label"/>
+                    <TextField fx:id="vehicleNoField" promptText="Vehicle / GR number"
+                               GridPane.columnIndex="3" GridPane.rowIndex="0"
+                               style="-fx-pref-width:170px; -fx-background-radius:8; -fx-border-radius:8;
+                                      -fx-border-color:-t-border; -fx-border-width:1; -fx-padding:7 10;"/>
+                    <Label text="LR No" GridPane.columnIndex="0" GridPane.rowIndex="1"
+                           styleClass="form-label"/>
+                    <TextField fx:id="lrNoField" promptText="LR / GR number"
+                               GridPane.columnIndex="1" GridPane.rowIndex="1"
+                               style="-fx-pref-width:220px; -fx-background-radius:8; -fx-border-radius:8;
+                                      -fx-border-color:-t-border; -fx-border-width:1; -fx-padding:7 10;"/>
+                    <Label text="Dispatch Through" GridPane.columnIndex="2" GridPane.rowIndex="1"
+                           styleClass="form-label"/>
+                    <TextField fx:id="dispatchThroughField" promptText="e.g. DTDC, hand delivery"
+                               GridPane.columnIndex="3" GridPane.rowIndex="1"
+                               style="-fx-pref-width:170px; -fx-background-radius:8; -fx-border-radius:8;
+                                      -fx-border-color:-t-border; -fx-border-width:1; -fx-padding:7 10;"/>
+                </GridPane>
+            </VBox>
+
+            <!-- Section: Items -->
+            <VBox spacing="10" style="-fx-background-color:#f8fafc; -fx-background-radius:12;
+                                       -fx-border-color:-t-border; -fx-border-radius:12;
+                                       -fx-border-width:1; -fx-padding:16;">
+                <HBox alignment="CENTER_LEFT" spacing="10">
+                    <Label text="📦 Items"
+                           style="-fx-font-weight:800; -fx-font-size:13px; -fx-text-fill:#1e293b;"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Button fx:id="addItemBtn" text="＋ Add Item" onAction="#handleAddItem"
+                            style="-fx-background-color:#0f766e; -fx-text-fill:white; -fx-font-weight:700;
+                                   -fx-padding:6 14; -fx-background-radius:8; -fx-cursor:hand;"/>
+                </HBox>
+                <TableView fx:id="itemTable" prefHeight="220">
+                    <columns>
+                        <TableColumn fx:id="colItemName"    text="Item / Variant" prefWidth="250"/>
+                        <TableColumn fx:id="colBarcode"     text="Barcode"        prefWidth="130"/>
+                        <TableColumn fx:id="colHsn"         text="HSN"            prefWidth="90"/>
+                        <TableColumn fx:id="colQty"         text="Qty"            prefWidth="80"
+                                     style="-fx-alignment:CENTER_RIGHT;"/>
+                        <TableColumn fx:id="colUnit"        text="Unit"           prefWidth="70"/>
+                        <TableColumn fx:id="colRate"        text="Rate (₹)"       prefWidth="100"
+                                     style="-fx-alignment:CENTER_RIGHT;"/>
+                        <TableColumn fx:id="colAmount"      text="Amount (₹)"     prefWidth="110"
+                                     style="-fx-alignment:CENTER_RIGHT;"/>
+                        <TableColumn fx:id="colItemActions" text=""               prefWidth="50"
+                                     style="-fx-alignment:CENTER;"/>
+                    </columns>
+                    <placeholder>
+                        <Label text="No items added yet — click '＋ Add Item' above"
+                               style="-fx-text-fill:#94a3b8; -fx-font-size:13px;"/>
+                    </placeholder>
+                </TableView>
+                <!-- Totals -->
+                <HBox alignment="CENTER_RIGHT" spacing="24"
+                      style="-fx-padding:10 4 0 4; -fx-border-color:-t-border; -fx-border-width:1 0 0 0;">
+                    <Label fx:id="totalQtyLabel" text="Total Qty: 0"
+                           style="-fx-font-weight:700; -fx-text-fill:#475569;"/>
+                    <Label fx:id="totalValueLabel" text="Total Value: ₹0.00"
+                           style="-fx-font-weight:800; -fx-font-size:16px; -fx-text-fill:#1066c2;"/>
+                </HBox>
+            </VBox>
+
+            <!-- Section: Notes -->
+            <VBox spacing="8">
+                <Label text="📝 Notes" styleClass="form-label"/>
+                <TextArea fx:id="notesArea" promptText="Remarks, delivery instructions, etc."
+                          prefRowCount="2"
+                          style="-fx-background-radius:8; -fx-border-radius:8;
+                                 -fx-border-color:-t-border; -fx-border-width:1; -fx-padding:8 10;"/>
+            </VBox>
+
+        </VBox>
+    </ScrollPane>
+
+    <!-- ══ ACTION FOOTER ══════════════════════════════════════════════ -->
+    <HBox alignment="CENTER_RIGHT" spacing="12"
+          style="-fx-background-color:#f8fafc; -fx-padding:14 24;
+                 -fx-border-color:-t-border; -fx-border-width:1 0 0 0;">
+        <Label fx:id="errorLabel" text="" style="-fx-text-fill:#dc2626; -fx-font-weight:600;"/>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Button fx:id="cancelBtn" text="Cancel" onAction="#handleCancel"
+                style="-fx-background-color:#f1f5f9; -fx-text-fill:#475569; -fx-font-weight:600;
+                       -fx-padding:9 20; -fx-background-radius:8; -fx-cursor:hand;"/>
+        <Button fx:id="saveDraftBtn" text="💾 Save Draft" onAction="#handleSaveDraft"
+                style="-fx-background-color:#fef3c7; -fx-text-fill:#92400e; -fx-font-weight:700;
+                       -fx-padding:9 20; -fx-background-radius:8; -fx-cursor:hand;"/>
+        <Button fx:id="saveDispatchBtn" text="🚛 Save &amp; Dispatch" onAction="#handleSaveDispatch"
+                style="-fx-background-color: linear-gradient(to right, #1066c2, #0f766e);
+                       -fx-text-fill: white; -fx-font-weight: 800; -fx-font-size: 13px;
+                       -fx-padding: 9 20; -fx-background-radius: 8; -fx-cursor: hand;
+                       -fx-effect: dropshadow(gaussian,rgba(16,102,194,0.3),10,0,0,3);"/>
+        <Button fx:id="printBtn" text="🖨 Print" onAction="#handlePrint"
+                style="-fx-background-color:#0f766e; -fx-text-fill:white; -fx-font-weight:700;
+                       -fx-padding:9 20; -fx-background-radius:8; -fx-cursor:hand;"/>
+    </HBox>
+
+</VBox>

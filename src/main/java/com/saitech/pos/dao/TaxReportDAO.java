@@ -1020,8 +1020,8 @@ public class TaxReportDAO {
                 "    i.name AS item_name," +
                 "    COALESCE(NULLIF(u.uqc_code, ''), NULLIF(u.unit_code, ''), 'OTH') AS uqc," +
                 "    si.item_id," +
-                "    COALESCE(si.quantity, 0) AS unit_qty," +
-                "    (COALESCE(si.quantity, 0) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0) AS total_pieces," +
+                "    (COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0) + (COALESCE(si.loose_quantity, 0)::NUMERIC / NULLIF(COALESCE(si.unit_ratio, 1), 0))) AS unit_qty," +
+                "    ((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0) AS total_pieces," +
                 "    COALESCE(si.taxable_value, 0) AS taxable_value," +
                 "    COALESCE(si.cgst_amount, 0) AS cgst_amount," +
                 "    COALESCE(si.sgst_amount, 0) AS sgst_amount," +
@@ -1045,8 +1045,8 @@ public class TaxReportDAO {
                 "    i.name AS item_name," +
                 "    COALESCE(NULLIF(u.uqc_code, ''), NULLIF(u.unit_code, ''), 'OTH') AS uqc," +
                 "    sri.item_id," +
-                "    -(COALESCE(sri.quantity, 0) + (COALESCE(sri.loose_quantity, 0)::NUMERIC / NULLIF(COALESCE(si_orig.unit_ratio, 1), 0))) AS unit_qty," +
-                "    -((COALESCE(sri.quantity, 0) * COALESCE(si_orig.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0)) AS total_pieces," +
+                "    -(COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0) + (COALESCE(sri.loose_quantity, 0)::NUMERIC / NULLIF(COALESCE(si_orig.unit_ratio, 1), 0))) AS unit_qty," +
+                "    -(((COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) * COALESCE(si_orig.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0)) AS total_pieces," +
                 "    -COALESCE(sri.taxable_value, 0) AS taxable_value," +
                 "    -COALESCE(sri.cgst_amount, 0) AS cgst_amount," +
                 "    -COALESCE(sri.sgst_amount, 0) AS sgst_amount," +

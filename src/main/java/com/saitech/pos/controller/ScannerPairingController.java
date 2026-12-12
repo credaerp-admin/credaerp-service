@@ -5,6 +5,7 @@ import com.google.zxing.EncodeHintType;
 import com.google.zxing.MultiFormatWriter;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.common.BitMatrix;
+import com.saitech.pos.service.RemoteBillingSessionService;
 import com.saitech.pos.service.ScannerDiscoveryServer;
 import com.saitech.pos.service.ScannerManager;
 import com.saitech.pos.service.ScannerWebSocketServer;
@@ -74,7 +75,8 @@ public class ScannerPairingController implements Initializable {
 
         // Generate QR code using already-present ZXing dependency
         if (qrCodeImageView != null && pin != null && localIp != null) {
-            String qrContent = String.format("arogya-pos://pair?ip=%s&port=9090&pin=%s", localIp, pin);
+            String qrContent = String.format("arogya-pos://pair?ip=%s&port=9090&pin=%s&secure=%s",
+                    localIp, pin, ScannerManager.getInstance().isTlsEnabled());
             generateAndShowQr(qrContent);
         }
 
@@ -88,26 +90,49 @@ public class ScannerPairingController implements Initializable {
         java.util.Collection<ScannerWebSocketServer.ScannerSession> sessions = ws.getAuthenticatedSessions();
 
         if (deviceCountLabel != null) {
-            long count = sessions.size();
-            String text = count == 0
-                    ? "No device connected — 1 device allowed at a time"
-                    : "Connected: " + sessions.stream()
+            long count = sessions.stream()
+                    .map(ScannerWebSocketServer.ScannerSession::deviceId)
+                    .distinct()
+                    .count();
+            String text;
+            if (count == 0) {
+                text = "No device connected — up to " + ScannerWebSocketServer.MAX_PAIRED_DEVICES + " devices allowed";
+            } else if (count == 1) {
+                String deviceName = sessions.stream()
                         .map(ScannerWebSocketServer.ScannerSession::deviceName)
                         .findFirst().orElse("Unknown");
+                String mode = ScannerManager.getInstance().isBillingScreenActive()
+                        ? "Live POS Mirror"
+                        : "Headless Mobile Billing";
+                text = "1 device connected (" + deviceName + ") — " + mode;
+            } else {
+                text = count + " devices connected — Independent Multi-Device Mode";
+            }
             deviceCountLabel.setText(text);
             deviceCountLabel.setStyle(count > 0
                     ? "-fx-text-fill: #059669; -fx-font-weight: bold;"
                     : "-fx-text-fill: #6b7280;");
         }
 
-        // Populate device list with Disconnect buttons
+        // Populate device list with mode info + Disconnect buttons
         if (devicesListBox != null) {
             devicesListBox.getChildren().clear();
+            RemoteBillingSessionService remoteBilling = RemoteBillingSessionService.getInstance();
             for (ScannerWebSocketServer.ScannerSession s : sessions) {
-                javafx.scene.control.Button disconnectBtn = new javafx.scene.control.Button("⏏  Disconnect " + s.deviceName());
+                boolean liveMirror = ws.shouldUseDesktopLiveMirror(s.deviceId());
+                String modeInfo;
+                if (liveMirror) {
+                    modeInfo = "Live POS Mirror";
+                } else {
+                    RemoteBillingSessionService.RemoteCartSession cart = remoteBilling.getSession(s.deviceId());
+                    int itemCount = cart != null ? cart.getBillItemsSnapshot().size() : 0;
+                    modeInfo = "Independent Cart (" + itemCount + " items)";
+                }
+                javafx.scene.control.Button disconnectBtn = new javafx.scene.control.Button(
+                        "⏏  Disconnect " + s.deviceName() + " [" + modeInfo + "]");
                 disconnectBtn.setStyle("-fx-background-color: #fee2e2; -fx-text-fill: #b91c1c; -fx-font-size: 12px; -fx-cursor: hand;");
                 disconnectBtn.setOnAction(e -> {
-                    if (ws != null) ws.disconnectDevice(s.deviceId());
+                    ws.disconnectDevice(s.deviceId());
                     Platform.runLater(this::refreshDeviceList);
                 });
                 devicesListBox.getChildren().add(disconnectBtn);

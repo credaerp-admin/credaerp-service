@@ -1,6 +1,7 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.model.Item;
+import com.saitech.pos.model.Customer;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -41,5 +42,17 @@ class AdvanceOrderFormControllerTest {
         assertNull(AdvanceOrderFormController.findItemMatch(List.of(item), null));
         assertNull(AdvanceOrderFormController.findItemMatch(List.of(item), ""));
         assertNull(AdvanceOrderFormController.findItemMatch(List.of(item), "Unknown Item"));
+    }
+
+    @Test
+    void wholesaleCustomerDetectionIsCaseInsensitiveAndRetailByDefault() {
+        Customer wholesale = new Customer();
+        wholesale.setCustomerType("wholesale");
+        Customer retail = new Customer();
+        retail.setCustomerType("RETAIL");
+
+        org.junit.jupiter.api.Assertions.assertTrue(AdvanceOrderFormController.isWholesaleCustomer(wholesale));
+        org.junit.jupiter.api.Assertions.assertFalse(AdvanceOrderFormController.isWholesaleCustomer(retail));
+        org.junit.jupiter.api.Assertions.assertFalse(AdvanceOrderFormController.isWholesaleCustomer(null));
     }
 }

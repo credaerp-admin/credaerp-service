@@ -15,6 +15,8 @@ public class SaleItem {
     private int itemId;
     /** Transient catalog barcode used to synchronize the live POS cart with mobile. */
     private transient String barcode;
+    /** Transient catalog SKU used by the compact retail invoice layout. */
+    private transient String sku;
     private int batchId;
     private Integer variantId;
     private String variantName;
@@ -31,7 +33,9 @@ public class SaleItem {
     private BigDecimal unitRatio = BigDecimal.ONE; // Pieces per pack (e.g., 10)
     private boolean isLoose;              // Flag for loose sale mode
     private int freeQuantity;            // Bonus/Promotional quantity (reduces stock but doesn't affect bill)
-    private BigDecimal mrp = BigDecimal.ZERO;              // MRP (includes tax)
+    /** Printed tag MRP for Retail POS display (billing & discount rate lives in mrp). */
+    private transient BigDecimal tagMrp;
+    private BigDecimal mrp = BigDecimal.ZERO;              // Billing unit rate (MRP in Pharmacy; Sale/Wholesale Rate in Retail)
     private BigDecimal itemPrice = BigDecimal.ZERO;        // Base price before tax
     private BigDecimal discountPercent = BigDecimal.ZERO;  // Cash Discount percentage
     private BigDecimal flatDiscount = BigDecimal.ZERO;     // Flat cash discount (Rs.)
@@ -60,6 +64,11 @@ public class SaleItem {
     // Transient fields for invoice-level discount distribution
     private BigDecimal allocatedDiscount = BigDecimal.ZERO;
     private BigDecimal adjustedTaxableValue = BigDecimal.ZERO;
+
+    // Promotional scheme attribution (persisted on sales_item for audit/ROI reporting)
+    private Integer promotionOfferId;
+    private String promotionName;
+    private BigDecimal promotionDiscountAmount = BigDecimal.ZERO;
 
     private int availableQuantity;       // Sellable quantity in the selected batch at add time
     private boolean isPrescriptionRequired;  // Regulatory flag

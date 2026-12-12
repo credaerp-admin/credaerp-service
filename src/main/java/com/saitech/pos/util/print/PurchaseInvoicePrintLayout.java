@@ -35,9 +35,10 @@ public final class PurchaseInvoicePrintLayout {
         info.add(field("Outstanding", PrintDesignSupport.formatCurrency(invoice.getBalanceAmount())));
         info.add(field("Item Count", String.valueOf(invoice.getItemCount())));
 
+        boolean isPharmacy = com.saitech.pos.util.FeatureFlags.isPharmacy();
         List<TransactionPrintDocument.Column> columns = List.of(
-                new TransactionPrintDocument.Column("Medicine / Details", 292, false),
-                new TransactionPrintDocument.Column("Batch / Exp", 104, false),
+                new TransactionPrintDocument.Column(isPharmacy ? "Medicine / Details" : "Item / Variant Details", 292, false),
+                new TransactionPrintDocument.Column(isPharmacy ? "Batch / Exp" : "SKU / Batch", 104, false),
                 new TransactionPrintDocument.Column("Qty / Free", 110, false),
                 new TransactionPrintDocument.Column("Purchase / MRP", 96, false),
                 new TransactionPrintDocument.Column("GST / Disc", 92, false),
@@ -48,8 +49,8 @@ public final class PurchaseInvoicePrintLayout {
         if (invoice.getItems() != null) {
             for (PurchaseItem item : invoice.getItems()) {
                 rows.add(List.of(
-                        purchaseItemDetails(item),
-                        batchExpiry(item),
+                        purchaseItemDetails(item, isPharmacy),
+                        batchExpiry(item, isPharmacy),
                         quantityDetails(item),
                         "P.Rate: " + PrintDesignSupport.formatCurrency(item.getPurchaseRate()) +
                                 "\nMRP: " + PrintDesignSupport.formatCurrency(item.getMrp()),
@@ -90,7 +91,9 @@ public final class PurchaseInvoicePrintLayout {
                 "Net Purchase Value",
                 invoice.getNetAmount(),
                 "Operational Note",
-                "This inward invoice updates procurement, stock batches, and vendor ledger as recorded in the system.",
+                isPharmacy
+                        ? "This inward invoice updates procurement, stock batches, and vendor ledger as recorded in the system."
+                        : "This inward invoice updates stock, variant inventory, and supplier ledger as recorded in the system.",
                 "Procurement Notes",
                 notes,
                 null);
@@ -104,18 +107,22 @@ public final class PurchaseInvoicePrintLayout {
         return new TransactionPrintDocument.TotalLine(label, amount);
     }
 
-    private static String purchaseItemDetails(PurchaseItem item) {
+    private static String purchaseItemDetails(PurchaseItem item, boolean isPharmacy) {
         List<String> lines = new ArrayList<>();
         lines.add(PrintDesignSupport.safe(item.getItemName(), "Item"));
         if (item.getGenericName() != null && !item.getGenericName().isBlank()) {
-            lines.add("Generic: " + item.getGenericName());
+            lines.add((isPharmacy ? "Generic: " : "Spec: ") + item.getGenericName());
         }
         return String.join("\n", lines);
     }
 
-    private static String batchExpiry(PurchaseItem item) {
+    private static String batchExpiry(PurchaseItem item, boolean isPharmacy) {
+        String batch = PrintDesignSupport.safe(item.getBatchNo(), "-");
+        if (!isPharmacy && item.getExpiryDate() == null) {
+            return batch;
+        }
         String expiry = item.getExpiryDate() != null ? item.getExpiryDate().format(EXPIRY_FORMAT) : "-";
-        return "Batch: " + PrintDesignSupport.safe(item.getBatchNo(), "-") + "\nExp: " + expiry;
+        return "Batch: " + batch + "\nExp: " + expiry;
     }
 
     private static String quantityDetails(PurchaseItem item) {

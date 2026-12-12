@@ -29,6 +29,9 @@ public class UnitDAO extends BaseDAO<Unit> {
             createDefaultUnit("TAB", "TABLET", "TAB", "Tablet based sale unit", true, false, "OTH"),
             createDefaultUnit("SET", "SET", "SET", "Set based sale unit", true, false, "SET"),
             createDefaultUnit("MTR", "METERS", "MTR", "Meter based sale unit", true, false, "MTR"),
+            createDefaultUnit("KGS", "KILOGRAMS", "KGS", "Kilogram based decimal weight unit", true, false, "KGS"),
+            createDefaultUnit("NOS", "NOS", "NOS", "Numbers / piece count unit", true, false, "NOS"),
+            createDefaultUnit("LTR", "LITRES", "LTR", "Litre based decimal volume unit", true, false, "LTR"),
             createDefaultUnit("DOZ", "DOZEN", "DOZ", "Dozen based sale unit", true, false, "DOZ"),
             createDefaultUnit("PAIR", "PAIR", "PAIR", "Pair based sale unit", true, false, "PRS"),
             createDefaultUnit("PKT", "PACKET", "PKT", "Packet based sale unit", true, false, "PAC")

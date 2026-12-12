@@ -4,6 +4,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.security.SecureRandom;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyStore;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -46,6 +52,7 @@ public class ScannerManager {
     }
 
     private volatile boolean billingScreenActive = false;
+    private volatile boolean itemFormActive = false;
 
     public void setBillingScreenActive(boolean active) {
         this.billingScreenActive = active;
@@ -53,6 +60,14 @@ public class ScannerManager {
 
     public boolean isBillingScreenActive() {
         return billingScreenActive;
+    }
+
+    public void setItemFormActive(boolean active) {
+        this.itemFormActive = active;
+    }
+
+    public boolean isItemFormActive() {
+        return itemFormActive;
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -71,7 +86,15 @@ public class ScannerManager {
         currentPin = generatePin();
         logger.info("Scanner pairing PIN: {}", currentPin);
 
-        wsServer = new ScannerWebSocketServer(currentPin);
+        SSLContext sslContext;
+        try {
+            sslContext = buildTlsContext();
+        } catch (Exception e) {
+            logger.error("Scanner TLS is enabled but its keystore could not be loaded; mobile scanner startup aborted", e);
+            return;
+        }
+
+        wsServer = new ScannerWebSocketServer(currentPin, sslContext);
         try {
             wsServer.start();
         } catch (Exception e) {
@@ -90,6 +113,33 @@ public class ScannerManager {
 
         schedulePinRotation();
     }
+
+    /** Returns whether the scanner endpoint is configured for WSS. */
+    public boolean isTlsEnabled() {
+        return com.saitech.pos.util.Constants.SCANNER_TLS_ENABLED;
+    }
+
+    private SSLContext buildTlsContext() throws Exception {
+        if (!isTlsEnabled()) return null;
+
+        String keyStorePath = com.saitech.pos.util.Constants.SCANNER_TLS_KEYSTORE;
+        String keyStorePassword = com.saitech.pos.util.Constants.SCANNER_TLS_KEYSTORE_PASSWORD;
+        String keyStoreType = com.saitech.pos.util.Constants.SCANNER_TLS_KEYSTORE_TYPE;
+        if (keyStorePath.isBlank() || keyStorePassword.isBlank()) {
+            throw new IllegalStateException("scanner.websocket.tls.keystore and scanner.websocket.tls.keystore.password are required");
+        }
+
+        KeyStore keyStore = KeyStore.getInstance(keyStoreType);
+        try (InputStream input = Files.newInputStream(Path.of(keyStorePath))) {
+            keyStore.load(input, keyStorePassword.toCharArray());
+        }
+        KeyManagerFactory keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keyManagers.init(keyStore, keyStorePassword.toCharArray());
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(keyManagers.getKeyManagers(), null, new SecureRandom());
+        return sslContext;
+    }
+
 
     /**
      * Stops both servers gracefully and cancels PIN rotation.
@@ -124,10 +174,6 @@ public class ScannerManager {
         if (wsServer != null) {
             wsServer.updatePin(currentPin);
         }
-        if (discoveryServer != null) {
-            discoveryServer.updatePin(currentPin);
-        }
-
         schedulePinRotation();
         return currentPin;
     }

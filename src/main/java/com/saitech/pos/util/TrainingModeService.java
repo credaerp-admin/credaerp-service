@@ -42,12 +42,14 @@ public class TrainingModeService {
                     copySnapshot(source, target, sourceTenantId, trainingTenantId);
                 }
             }
+            LicenseManager.invalidateCache();
             return buildTrainingUser(liveUser, trainingTenantId);
         } catch (Exception e) {
             logger.error("Unable to prepare isolated training database", e);
             try {
                 DatabaseUtil.switchDatabase(productionUrl);
                 DatabaseInitializer.initialize();
+                LicenseManager.invalidateCache();
             } catch (Exception restoreError) {
                 logger.error("Unable to restore production database after training setup failure", restoreError);
             }
@@ -78,12 +80,11 @@ public class TrainingModeService {
 
     private void copyTenantTable(Connection source, Connection target, String table,
                                  int sourceTenantId, int trainingTenantId) throws SQLException {
-        // Branding is configuration, not training data. Always refresh it from
-        // production so an older sandbox cannot keep showing stale product or
-        // business identity after the live tenant is renamed.
-        if ("business_profile".equals(table)) {
+        // Configuration & licensing tables must always mirror production so an older
+        // sandbox cannot retain an expired license, stale branding, or outdated settings.
+        if ("business_profile".equals(table) || "license_info".equals(table) || "company_settings".equals(table)) {
             try (PreparedStatement clear = target.prepareStatement(
-                    "DELETE FROM business_profile WHERE tenant_id = ?")) {
+                    "DELETE FROM " + table + " WHERE tenant_id = ?")) {
                 clear.setInt(1, trainingTenantId);
                 clear.executeUpdate();
             }

@@ -49,7 +49,7 @@ public class MigrationDAO {
         // To avoid complex SQL division, we pass pack_count as the WAC qty parameters.
         // See bindParams below.
         String sqlUpdateMasterStock = "UPDATE item SET " +
-                "purchase_rate = CASE WHEN COALESCE(current_stock, 0) + ? > 0 THEN ((COALESCE(current_stock, 0) * COALESCE(purchase_rate, 0)) + (? * ?)) / (COALESCE(current_stock, 0) + ?) ELSE ? END, " +
+                "purchase_rate = CASE WHEN COALESCE(purchase_rate, 0) = 0 THEN ? WHEN COALESCE(current_stock, 0) + ? > 0 THEN ((COALESCE(current_stock, 0) * COALESCE(purchase_rate, 0)) + (? * ?)) / (COALESCE(current_stock, 0) + ?) ELSE ? END, " +
                 "current_stock = COALESCE(current_stock, 0) + ?, mrp = COALESCE(NULLIF(?, 0), mrp), " +
                 "pack_size = CASE WHEN ? > 1 THEN ? ELSE COALESCE(NULLIF(pack_size, 0), 1) END, " +
                 "ratio = CASE WHEN ? > 1 THEN ? ELSE COALESCE(NULLIF(ratio, 0), 1) END WHERE id = ? AND tenant_id = ?";
@@ -111,39 +111,36 @@ public class MigrationDAO {
                 BigDecimal packCount = new BigDecimal(totalStockPieces)
                         .divide(packSize, 4, java.math.RoundingMode.HALF_UP);
 
-                // Update Master Stock.
-                // The WAC formula in SQL uses totalStockPieces (base units) for the current_stock
-                // increment but packCount for the financial (rate) weighting, keeping
-                // item.purchase_rate in consistent per-pack units.
-                //
-                // SQL params (13 total):
-                //  1 = totalStockPieces  → current_stock += base units
-                //  2 = packCount         → WAC numerator: new packs
-                //  3 = batchRate         → WAC numerator: new rate per pack
-                //  4 = packCount         → WAC denominator: new packs
-                //  5 = batchRate         → fallback rate when existing_stock = 0
-                //  6 = totalStockPieces  → current_stock increment
-                //  7 = mrp
-                //  8 = packSize          → case check
-                //  9 = packSize          → pack_size value
-                // 10 = packSize          → case check
-                // 11 = packSize          → ratio value
-                // 12 = itemId
-                // 13 = tenantId
-                int packCountInt = packCount.intValue() > 0 ? packCount.intValue() : 1;
-                psUpdateMaster.setInt(1, totalStockPieces);
-                psUpdateMaster.setInt(2, packCountInt);
-                psUpdateMaster.setBigDecimal(3, batchRate);
-                psUpdateMaster.setInt(4, packCountInt);
-                psUpdateMaster.setBigDecimal(5, batchRate);
-                psUpdateMaster.setInt(6, totalStockPieces);
-                psUpdateMaster.setBigDecimal(7, item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO);
-                psUpdateMaster.setBigDecimal(8, packSize);
+                // Update Master Stock:
+                // Params:
+                //  1 = batchRate (if existing purchase_rate is 0/null)
+                //  2 = totalStockPieces
+                //  3 = totalStockPieces
+                //  4 = batchRate
+                //  5 = totalStockPieces
+                //  6 = batchRate (fallback)
+                //  7 = totalStockPieces (stock increment)
+                //  8 = mrp
+                //  9 = packSize
+                // 10 = packSize
+                // 11 = packSize
+                // 12 = packSize
+                // 13 = itemId
+                // 14 = tenantId
+                psUpdateMaster.setBigDecimal(1, batchRate);
+                psUpdateMaster.setInt(2, totalStockPieces);
+                psUpdateMaster.setInt(3, totalStockPieces);
+                psUpdateMaster.setBigDecimal(4, batchRate);
+                psUpdateMaster.setInt(5, totalStockPieces);
+                psUpdateMaster.setBigDecimal(6, batchRate);
+                psUpdateMaster.setInt(7, totalStockPieces);
+                psUpdateMaster.setBigDecimal(8, item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO);
                 psUpdateMaster.setBigDecimal(9, packSize);
                 psUpdateMaster.setBigDecimal(10, packSize);
                 psUpdateMaster.setBigDecimal(11, packSize);
-                psUpdateMaster.setInt(12, item.getItemId());
-                psUpdateMaster.setInt(13, tenantId);
+                psUpdateMaster.setBigDecimal(12, packSize);
+                psUpdateMaster.setInt(13, item.getItemId());
+                psUpdateMaster.setInt(14, tenantId);
                 
                 if (psUpdateMaster.executeUpdate() == 0) {
                     throw new SQLException("Failed to update master stock for item " + item.getItemId());

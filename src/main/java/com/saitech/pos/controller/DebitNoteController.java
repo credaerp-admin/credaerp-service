@@ -24,7 +24,6 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.control.cell.TextFieldTableCell;
 import javafx.stage.Stage;
-import javafx.util.converter.IntegerStringConverter;
 import javafx.concurrent.Task;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,8 +59,8 @@ public class DebitNoteController {
     @FXML private TableView<DebitItemWrapper> itemsTable;
     @FXML private TableColumn<DebitItemWrapper, String> itemNameCol;
     @FXML private TableColumn<DebitItemWrapper, String> batchNoCol;
-    @FXML private TableColumn<DebitItemWrapper, Integer> purchasedQtyCol;
-    @FXML private TableColumn<DebitItemWrapper, Integer> debitQtyCol;
+    @FXML private TableColumn<DebitItemWrapper, String> purchasedQtyCol;
+    @FXML private TableColumn<DebitItemWrapper, String> debitQtyCol;
     @FXML private TableColumn<DebitItemWrapper, BigDecimal> rateCol;
     @FXML private TableColumn<DebitItemWrapper, BigDecimal> debitAmountCol;
 
@@ -83,15 +82,18 @@ public class DebitNoteController {
     }
 
     private void setupNoteTypes() {
-        noteTypeCombo.setItems(FXCollections.observableArrayList(
+        ObservableList<String> types = FXCollections.observableArrayList(
                 "Price Discrepancy",
                 "Damaged Goods",
                 "Short Shipment",
                 "Quality Issue",
-                "Expired Goods Received",
                 "Wrong Items Received",
                 "Other"
-        ));
+        );
+        if (com.saitech.pos.util.FeatureFlags.isPharmacy()) {
+            types.add(4, "Expired Goods Received");
+        }
+        noteTypeCombo.setItems(types);
         noteTypeCombo.getSelectionModel().selectFirst();
     }
 
@@ -102,22 +104,19 @@ public class DebitNoteController {
 
     private void setupTable() {
         itemNameCol.setCellValueFactory(new PropertyValueFactory<>("itemName"));
+        batchNoCol.setVisible(com.saitech.pos.util.FeatureFlags.isPharmacy());
         batchNoCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
-        purchasedQtyCol.setCellValueFactory(new PropertyValueFactory<>("availableQty"));
+        purchasedQtyCol.setCellValueFactory(new PropertyValueFactory<>("availableDisplay"));
         rateCol.setCellValueFactory(new PropertyValueFactory<>("rate"));
 
-        debitQtyCol.setCellValueFactory(new PropertyValueFactory<>("debitQty"));
-        debitQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
+        debitQtyCol.setCellValueFactory(new PropertyValueFactory<>("debitQtyInputDisplay"));
+        debitQtyCol.setCellFactory(TextFieldTableCell.forTableColumn());
         debitQtyCol.setOnEditCommit(event -> {
             DebitItemWrapper item = event.getRowValue();
-            int qty = event.getNewValue() != null ? event.getNewValue() : 0;
-            if (qty < 0) qty = 0;
-            if (qty > item.getAvailableQty()) {
-                qty = item.getAvailableQty();
-                showAlert("Limit Exceeded", "Debit quantity cannot exceed remaining eligible quantity (" + item.getAvailableQty() + ")");
+            String[] warning = item.applyDebitQtyInput(event.getNewValue());
+            if (warning != null) {
+                showAlert(warning[0], warning[1]);
             }
-            item.setDebitQty(qty);
-            item.calculateDebitAmount();
             itemsTable.refresh();
             updateTotals();
         });
@@ -176,7 +175,7 @@ public class DebitNoteController {
 
         tableItems.clear();
         for (PurchaseItem item : invoice.getItems()) {
-            if (item.getAvailableQuantity() > 0) {
+            if (item.getAvailableQuantity() > 0 || item.getAvailableBaseUnits() > 0) {
                 tableItems.add(new DebitItemWrapper(item));
             }
         }
@@ -193,7 +192,7 @@ public class DebitNoteController {
         BigDecimal totalNet = BigDecimal.ZERO;
 
         for (DebitItemWrapper item : tableItems) {
-            if (item.getDebitQty() > 0) {
+            if (item.hasDebitQuantity()) {
                 totalTaxable = totalTaxable.add(item.getTaxableValue());
                 totalTax = totalTax.add(item.getTaxAmount());
                 totalNet = totalNet.add(item.getDebitAmount());
@@ -231,12 +230,14 @@ public class DebitNoteController {
         BigDecimal totalTaxable = BigDecimal.ZERO;
 
         for (DebitItemWrapper wrapper : tableItems) {
-            if (wrapper.getDebitQty() > 0) {
+            if (wrapper.hasDebitQuantity()) {
                 PurchaseReturnItem ri = new PurchaseReturnItem();
                 ri.setItemId(wrapper.getItemId());
                 ri.setPurchaseItemId(wrapper.getPurchaseItemId());
                 ri.setBatchNo(wrapper.getBatchNo());
                 ri.setQuantity(wrapper.getDebitQty());
+                ri.setLooseQuantity(wrapper.getDebitLooseQty());
+                ri.setUnitRatio(wrapper.getUnitRatio());
                 ri.setRate(wrapper.getRate());
                 ri.setNetAmount(wrapper.getDebitAmount());
                 ri.setTaxAmount(wrapper.getTaxAmount());
@@ -374,7 +375,10 @@ public class DebitNoteController {
         private String batchNo;
         private int purchasedQty;
         private int availableQty;
+        private int availableBaseUnits;
         private int debitQty;
+        private int debitLooseQty;
+        private BigDecimal unitRatio;
         private BigDecimal rate;
         private BigDecimal taxPercent;
         private BigDecimal taxAmount;
@@ -394,9 +398,17 @@ public class DebitNoteController {
             this.itemName = item.getItemName();
             this.batchNo = item.getBatchNo();
             this.purchasedQty = item.getQuantity();
+            this.unitRatio = item.getUnitRatio() != null && item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0
+                    ? item.getUnitRatio()
+                    : BigDecimal.ONE;
             this.availableQty = item.getAvailableQuantity() > 0 ? item.getAvailableQuantity() : item.getQuantity();
+            int ratioInt = effectiveRatioInt();
+            this.availableBaseUnits = item.getAvailableBaseUnits() > 0
+                    ? item.getAvailableBaseUnits()
+                    : Math.max(0, this.availableQty) * ratioInt + Math.max(0, item.getLooseQuantity());
             this.debitQty = 0;
-            this.rate = item.getPurchaseRate();
+            this.debitLooseQty = 0;
+            this.rate = item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO;
             this.taxPercent = item.getTaxPercent() != null ? item.getTaxPercent() : BigDecimal.ZERO;
             this.isInterstate = item.isInterstate();
             this.taxAmount = BigDecimal.ZERO;
@@ -405,23 +417,108 @@ public class DebitNoteController {
             this.igstAmount = BigDecimal.ZERO;
             this.taxableValue = BigDecimal.ZERO;
             this.debitAmount = BigDecimal.ZERO;
-            
+
             // Calculate effective rate (after invoice-level discount)
-            BigDecimal totalPacks = BigDecimal.valueOf(item.getQuantity())
-                    .add(item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0 
-                            ? BigDecimal.valueOf(item.getLooseQuantity()).divide(item.getUnitRatio(), 8, RoundingMode.HALF_UP) 
-                            : BigDecimal.ZERO);
-            if (totalPacks.compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal totalPacks = com.saitech.pos.util.PharmacyQuantityUtil.toPacksDecimal(
+                    item.getQuantity(), item.getLooseQuantity(), this.unitRatio);
+            if (totalPacks.compareTo(BigDecimal.ZERO) > 0
+                    && item.getDiscountAmount() != null
+                    && item.getDiscountAmount().compareTo(BigDecimal.ZERO) > 0) {
                 this.allocatedDiscountPerUnit = item.getDiscountAmount().divide(totalPacks, 8, RoundingMode.HALF_UP);
             }
         }
 
+        public boolean isDecimalMeasurement() {
+            return com.saitech.pos.util.PharmacyQuantityUtil.isDecimalMeasurementRatio(unitRatio);
+        }
+
+        private int effectiveRatioInt() {
+            return unitRatio != null && unitRatio.compareTo(BigDecimal.ZERO) > 0
+                    ? Math.max(1, unitRatio.intValue())
+                    : 1;
+        }
+
+        private BigDecimal getDebitPacksDecimal() {
+            if (!isDecimalMeasurement() && debitLooseQty == 0) {
+                return BigDecimal.valueOf(Math.max(debitQty, 0));
+            }
+            return com.saitech.pos.util.PharmacyQuantityUtil.toPacksDecimal(debitQty, debitLooseQty, unitRatio);
+        }
+
+        public String getAvailableDisplay() {
+            if (isDecimalMeasurement()) {
+                return com.saitech.pos.util.PharmacyQuantityUtil.formatBaseUnitsAsPacks(availableBaseUnits, unitRatio);
+            }
+            return String.valueOf(availableQty);
+        }
+
+        public String getDebitQtyInputDisplay() {
+            if (isDecimalMeasurement() || debitLooseQty > 0) {
+                int baseUnits = Math.max(debitQty, 0) * effectiveRatioInt() + Math.max(debitLooseQty, 0);
+                return com.saitech.pos.util.PharmacyQuantityUtil.formatBaseUnitsAsPacks(baseUnits, unitRatio);
+            }
+            return String.valueOf(debitQty);
+        }
+
+        public String[] applyDebitQtyInput(String rawInput) {
+            String trimmed = rawInput != null ? rawInput.trim() : "";
+            String[] warning = null;
+
+            if (isDecimalMeasurement()) {
+                int requestedBase = com.saitech.pos.util.PharmacyQuantityUtil.parsePacksInputToBaseUnits(trimmed, unitRatio);
+                int maxAllowedBase = Math.max(0, availableBaseUnits);
+                if (requestedBase > maxAllowedBase) {
+                    requestedBase = maxAllowedBase;
+                    warning = new String[]{
+                            "Limit Exceeded",
+                            "Debit quantity cannot exceed remaining eligible quantity (" +
+                                    com.saitech.pos.util.PharmacyQuantityUtil.formatBaseUnitsAsPacks(maxAllowedBase, unitRatio) + ")"
+                    };
+                }
+                int ratioInt = effectiveRatioInt();
+                this.debitQty = requestedBase / ratioInt;
+                this.debitLooseQty = requestedBase % ratioInt;
+            } else {
+                int qty = 0;
+                if (!trimmed.isEmpty()) {
+                    try {
+                        qty = Integer.parseInt(trimmed);
+                    } catch (NumberFormatException ignored) {
+                        qty = 0;
+                    }
+                }
+                if (qty < 0) qty = 0;
+                if (qty > availableQty) {
+                    qty = availableQty;
+                    warning = new String[]{
+                            "Limit Exceeded",
+                            "Debit quantity cannot exceed remaining eligible quantity (" + availableQty + ")"
+                    };
+                }
+                this.debitQty = qty;
+                this.debitLooseQty = 0;
+            }
+
+            calculateDebitAmount();
+            return warning;
+        }
+
         public void calculateDebitAmount() {
-            BigDecimal qty = BigDecimal.valueOf(debitQty);
-            BigDecimal itemGrossAmount = rate.multiply(qty);
+            BigDecimal qty = getDebitPacksDecimal();
+            if (qty.compareTo(BigDecimal.ZERO) <= 0) {
+                this.taxAmount = BigDecimal.ZERO;
+                this.cgstAmount = BigDecimal.ZERO;
+                this.sgstAmount = BigDecimal.ZERO;
+                this.igstAmount = BigDecimal.ZERO;
+                this.taxableValue = BigDecimal.ZERO;
+                this.debitAmount = BigDecimal.ZERO;
+                return;
+            }
+            BigDecimal currentRate = rate != null ? rate : BigDecimal.ZERO;
+            BigDecimal itemGrossAmount = currentRate.multiply(qty);
             BigDecimal itemAllocatedDiscount = allocatedDiscountPerUnit.multiply(qty);
-            BigDecimal baseAmount = itemGrossAmount.subtract(itemAllocatedDiscount);
-            
+            BigDecimal baseAmount = itemGrossAmount.subtract(itemAllocatedDiscount).setScale(2, RoundingMode.HALF_UP);
+
             TaxCalculationService.TaxBreakdown breakdown = taxService.calculate(baseAmount, taxPercent, isInterstate, false);
             this.taxAmount = breakdown.getTotalTax();
             this.cgstAmount = breakdown.getCgst();
@@ -438,8 +535,13 @@ public class DebitNoteController {
         public String getBatchNo() { return batchNo; }
         public int getPurchasedQty() { return purchasedQty; }
         public int getAvailableQty() { return availableQty; }
+        public int getAvailableBaseUnits() { return availableBaseUnits; }
         public int getDebitQty() { return debitQty; }
         public void setDebitQty(int debitQty) { this.debitQty = debitQty; }
+        public int getDebitLooseQty() { return debitLooseQty; }
+        public void setDebitLooseQty(int debitLooseQty) { this.debitLooseQty = debitLooseQty; }
+        public boolean hasDebitQuantity() { return debitQty > 0 || debitLooseQty > 0; }
+        public BigDecimal getUnitRatio() { return unitRatio; }
         public BigDecimal getRate() { return rate; }
         public BigDecimal getTaxPercent() { return taxPercent; }
         public BigDecimal getTaxAmount() { return taxAmount; }

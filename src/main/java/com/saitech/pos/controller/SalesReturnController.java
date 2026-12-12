@@ -155,7 +155,18 @@ public class SalesReturnController implements Initializable {
         retMrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));  // Using mrp
         retNetCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
 
-        if (!FeatureFlags.isPharmacy()) {
+        boolean isPharma = FeatureFlags.isPharmacy();
+        String itemTerm = FeatureFlags.getItemTerm();
+        itemNameCol.setText(itemTerm + " Name");
+        retItemNameCol.setText(itemTerm + " Name");
+
+        if (!isPharma) {
+            batchCol.setVisible(false);
+            expiryCol.setVisible(false);
+            retBatchCol.setVisible(false);
+            freeQtyCol.setVisible(false);
+            retFreeQtyCol.setVisible(false);
+
             TableColumn<SaleItem, String> variantCol = new TableColumn<>("Variant");
             variantCol.setCellValueFactory(new PropertyValueFactory<>("variantName"));
             variantCol.setPrefWidth(120);
@@ -286,7 +297,7 @@ public class SalesReturnController implements Initializable {
     }
 
     private void removeFromReturn(SaleReturnItem ri) {
-        if (ri == null || currentInvoice == null || ri.getQuantity() <= 0) return;
+        if (ri == null || currentInvoice == null || (ri.getQuantity() <= 0 && ri.getLooseQuantity() <= 0 && ri.getFreeQuantity() <= 0)) return;
 
         // Find reference template from original invoice items
         SaleItem template = currentInvoice.getItems().stream()
@@ -302,27 +313,42 @@ public class SalesReturnController implements Initializable {
 
         if (existingSi == null) {
             SaleItem restoredSi = cloneSaleItem(template);
-            restoredSi.setQuantity(1);
+            if (ri.getQuantity() > 0) {
+                restoredSi.setQuantity(1);
+                restoredSi.setLooseQuantity(0);
+            } else if (ri.getLooseQuantity() > 0) {
+                restoredSi.setQuantity(0);
+                restoredSi.setLooseQuantity(ri.getLooseQuantity());
+            } else {
+                restoredSi.setQuantity(0);
+                restoredSi.setLooseQuantity(0);
+            }
             restoredSi.setFreeQuantity(0);
-            restoredSi.setLooseQuantity(0);
             originalItems.add(restoredSi);
             existingSi = restoredSi;
-        } else {
+        } else if (ri.getQuantity() > 0) {
             existingSi.setQuantity(existingSi.getQuantity() + 1);
+        } else if (ri.getLooseQuantity() > 0) {
+            existingSi.setLooseQuantity(existingSi.getLooseQuantity() + ri.getLooseQuantity());
         }
 
         // Update Return List
-        ri.setQuantity(ri.getQuantity() - 1);
+        if (ri.getQuantity() > 0) {
+            ri.setQuantity(ri.getQuantity() - 1);
+        } else {
+            ri.setLooseQuantity(0);
+        }
         if (ri.getFreeQuantity() > 0) {
             ri.setFreeQuantity(ri.getFreeQuantity() - 1);
             existingSi.setFreeQuantity(existingSi.getFreeQuantity() + 1);
         }
-        if (ri.getQuantity() <= 0 && ri.getFreeQuantity() <= 0) {
+        if (ri.getQuantity() <= 0 && ri.getLooseQuantity() <= 0 && ri.getFreeQuantity() <= 0) {
             returnItems.remove(ri);
         } else {
             updateReturnItemAmounts(ri, template);
         }
 
+        refreshFreeQtyColumnVisibility();
         updateOriginalPagination();
         originalItemsTable.refresh();
         returnItemsTable.refresh();
@@ -439,8 +465,13 @@ public class SalesReturnController implements Initializable {
                     si.setLooseQuantity(0);
                 }
             } else if (si.getLooseQuantity() > 0) {
-                moveLoose = 1;
-                si.setLooseQuantity(si.getLooseQuantity() - 1);
+                boolean isDecimalUom = si.getUnitRatio() != null
+                        && si.getUnitRatio().compareTo(BigDecimal.valueOf(100)) >= 0;
+                moveLoose = isDecimalUom ? si.getLooseQuantity() : 1;
+                si.setLooseQuantity(si.getLooseQuantity() - moveLoose);
+            } else if (si.getFreeQuantity() > 0) {
+                moveFree = 1;
+                si.setFreeQuantity(si.getFreeQuantity() - 1);
             }
             
             returnItems.add(buildReturnItem(template, moveBilled, moveFree, moveLoose));
@@ -452,10 +483,22 @@ public class SalesReturnController implements Initializable {
             originalItems.remove(si);
         }
 
+        refreshFreeQtyColumnVisibility();
         updateOriginalPagination();
         originalItemsTable.refresh();
         returnItemsTable.refresh();
         calculateTotal();
+    }
+
+    private void refreshFreeQtyColumnVisibility() {
+        boolean showOrigFree = originalItems.stream().anyMatch(i -> i != null && i.getFreeQuantity() > 0);
+        boolean showRetFree = returnItems.stream().anyMatch(i -> i != null && i.getFreeQuantity() > 0);
+        if (freeQtyCol != null) {
+            freeQtyCol.setVisible(FeatureFlags.isPharmacy() || showOrigFree || showRetFree);
+        }
+        if (retFreeQtyCol != null) {
+            retFreeQtyCol.setVisible(FeatureFlags.isPharmacy() || showOrigFree || showRetFree);
+        }
     }
 
     private SaleItem findOriginalSaleItemTemplate(int salesItemId) {
@@ -480,8 +523,6 @@ public class SalesReturnController implements Initializable {
             throw new IllegalArgumentException("Return quantity cannot be negative.");
         }
 
-        BigDecimal qty = BigDecimal.valueOf(quantity);
-        
         SaleReturnItem returnItem = new SaleReturnItem();
         returnItem.setSalesItemId(template.getId());
         returnItem.setItemId(template.getItemId());
@@ -497,16 +538,42 @@ public class SalesReturnController implements Initializable {
         returnItem.setLooseQuantity(looseQuantity);
         returnItem.setFreeQuantity(freeQuantity);
         returnItem.setUnitRatio(template.getUnitRatio());
-        BigDecimal originalQty = BigDecimal.valueOf(Math.max(template.getTotalPieces(), 1));
-        BigDecimal requestedPieces = BigDecimal.valueOf(returnItem.getTotalPieces());
-        
         returnItem.setMrp(zero(template.getMrp()));
         returnItem.setTaxPercent(zero(template.getTaxPercent()));
         returnItem.setGstSupplyCategory(template.getGstSupplyCategory());
+
+        int originalPaidPieces = com.saitech.pos.util.PharmacyQuantityUtil.computeStockUnits(
+                template.getQuantity(), 0, template.getLooseQuantity(),
+                template.getUnitRatio(), template.getNetContent(), null);
+        int requestedPaidPieces = com.saitech.pos.util.PharmacyQuantityUtil.computeStockUnits(
+                quantity, 0, looseQuantity,
+                template.getUnitRatio(), template.getNetContent(), null);
+
+        // Security & Accounting Guard: returning only free promotional units (0 paid units)
+        // restores physical stock without issuing a cash/credit-note refund for a Rs. 0 freebie.
+        if (requestedPaidPieces <= 0) {
+            returnItem.setPrice(BigDecimal.ZERO);
+            returnItem.setDiscountAmount(BigDecimal.ZERO);
+            returnItem.setTaxableValue(BigDecimal.ZERO);
+            returnItem.setCgstAmount(BigDecimal.ZERO);
+            returnItem.setSgstAmount(BigDecimal.ZERO);
+            returnItem.setIgstAmount(BigDecimal.ZERO);
+            returnItem.setTaxAmount(BigDecimal.ZERO);
+            returnItem.setCessAmount(BigDecimal.ZERO);
+            returnItem.setNetAmount(BigDecimal.ZERO);
+            return returnItem;
+        }
+
+        int originalFreePieces = Math.max(0, template.getTotalPieces() - originalPaidPieces);
+        int requestedFreePieces = Math.max(0, returnItem.getTotalPieces() - requestedPaidPieces);
+        int cappedReturnedFree = Math.min(requestedFreePieces, originalFreePieces);
+
+        BigDecimal originalQty = BigDecimal.valueOf(Math.max(template.getTotalPieces(), 1));
+        BigDecimal requestedPieces = BigDecimal.valueOf(requestedPaidPieces + cappedReturnedFree);
+
         // Proportional split logic with robust fallback
         if (zero(template.getNetAmount()).compareTo(BigDecimal.ZERO) > 0) {
             // PROPORTIONAL MODE: Exact scaling from original invoice totals (preserves historical precision)
-            // 1. Scale the primary components
             BigDecimal cgst = scaleLineComponent(template.getCgstAmount(), requestedPieces, originalQty);
             BigDecimal sgst = scaleLineComponent(template.getSgstAmount(), requestedPieces, originalQty);
             BigDecimal igst = scaleLineComponent(template.getIgstAmount(), requestedPieces, originalQty);
@@ -517,7 +584,7 @@ public class SalesReturnController implements Initializable {
             if (taxable.compareTo(BigDecimal.ZERO) < 0) {
                 taxable = BigDecimal.ZERO;
             }
-            
+
             BigDecimal price = scaleLineComponent(template.getItemPrice(), requestedPieces, originalQty);
             BigDecimal discount = scaleLineComponent(template.getDiscountAmount(), requestedPieces, originalQty);
 
@@ -538,12 +605,12 @@ public class SalesReturnController implements Initializable {
                     .setScale(2, java.math.RoundingMode.HALF_UP);
             BigDecimal discount = scaleLineComponent(template.getDiscountAmount(), requestedPieces, originalQty);
             BigDecimal taxable = baseAmount.subtract(discount);
-            
+
             com.saitech.pos.service.TaxCalculationService taxCalc = new com.saitech.pos.service.TaxCalculationService();
             com.saitech.pos.service.TaxCalculationService.TaxBreakdown breakdown = taxCalc.calculate(
-                    taxable, 
-                    returnItem.getTaxPercent(), 
-                    template.isInterstate() || (zero(template.getIgstAmount()).compareTo(BigDecimal.ZERO) > 0), 
+                    taxable,
+                    returnItem.getTaxPercent(),
+                    template.isInterstate() || (zero(template.getIgstAmount()).compareTo(BigDecimal.ZERO) > 0),
                     false,
                     zero(template.getCessPercent())
             );
@@ -558,7 +625,7 @@ public class SalesReturnController implements Initializable {
             returnItem.setCessAmount(breakdown.getCessAmount());
             returnItem.setNetAmount(breakdown.getNetAmount());
         }
-        
+
         return returnItem;
     }
 
@@ -622,10 +689,18 @@ public class SalesReturnController implements Initializable {
                         int alreadyReturned = saleDAO.getAlreadyReturnedQuantity(item.getId());
                         if (alreadyReturned < item.getTotalPieces()) {
                             SaleItem availableItem = cloneSaleItem(item);
-                            int ratio = item.getUnitRatio() != null && item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0
-                                    ? item.getUnitRatio().intValue() : 1;
-                            int remainingPacks = (int) Math.ceil((item.getTotalPieces() - alreadyReturned) / (double) ratio);
-                            availableItem.setQuantity(Math.max(remainingPacks, 0));
+                            if (alreadyReturned > 0) {
+                                int ratio = Math.max(1, com.saitech.pos.util.PharmacyQuantityUtil
+                                        .effectiveStockMultiplier(null, item.getUnitRatio(), item.getNetContent(), null)
+                                        .intValue());
+                                int originalPaidPieces = Math.max(0, item.getQuantity() * ratio + item.getLooseQuantity());
+                                int remainingPaidPieces = Math.max(0, originalPaidPieces - alreadyReturned);
+                                int remainingTotalPieces = Math.max(0, item.getTotalPieces() - alreadyReturned);
+                                int remainingFreePieces = Math.max(0, remainingTotalPieces - remainingPaidPieces);
+                                availableItem.setQuantity(remainingPaidPieces / ratio);
+                                availableItem.setLooseQuantity(remainingPaidPieces % ratio);
+                                availableItem.setFreeQuantity(remainingFreePieces / ratio);
+                            }
                             availableItems.add(availableItem);
                         }
                     }
@@ -656,6 +731,7 @@ public class SalesReturnController implements Initializable {
                     updateOriginalPagination();
                     returnItems.clear();
                     returnItemsTable.setItems(returnItems);
+                    refreshFreeQtyColumnVisibility();
                     calculateTotal();
                 } else {
                     clearInvoiceContext(false);

@@ -126,40 +126,41 @@ CREATE FUNCTION public.fn_validate_purchase_total() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
-    sum_items        NUMERIC(18,2);
-    invoice_id       INT;
-    t_id             INT;
-    invoice_net      NUMERIC(18,2);
-    r_off            NUMERIC(18,2);
+    v_sum_items      NUMERIC(18,2);
+    v_invoice_id     INT;
+    v_tenant_id      INT;
+    v_invoice_net    NUMERIC(18,2);
+    v_round_off      NUMERIC(18,2);
+    v_other_charges  NUMERIC(18,2);
 BEGIN
     IF (TG_OP = 'DELETE') THEN
-        invoice_id := OLD.purchase_id;
-        t_id       := OLD.tenant_id;
+        v_invoice_id := OLD.purchase_id;
+        v_tenant_id  := OLD.tenant_id;
     ELSE
-        invoice_id := NEW.purchase_id;
-        t_id       := NEW.tenant_id;
+        v_invoice_id := NEW.purchase_id;
+        v_tenant_id  := NEW.tenant_id;
     END IF;
 
-    SELECT net_amount, COALESCE(round_off, 0)
-      INTO invoice_net, r_off
+    SELECT net_amount, COALESCE(round_off, 0), COALESCE(other_charges, 0)
+      INTO v_invoice_net, v_round_off, v_other_charges
       FROM purchase_invoice
-     WHERE id = invoice_id AND tenant_id = t_id;
+     WHERE id = v_invoice_id AND tenant_id = v_tenant_id;
 
     -- Only validate if the header exists (allows orphan cleanup without error)
-    IF invoice_net IS NULL THEN
+    IF v_invoice_net IS NULL THEN
         RETURN NULL;
     END IF;
 
     SELECT COALESCE(SUM(net_amount), 0)
-      INTO sum_items
+      INTO v_sum_items
       FROM purchase_item
-     WHERE purchase_id = invoice_id AND tenant_id = t_id;
+     WHERE purchase_id = v_invoice_id AND tenant_id = v_tenant_id;
 
-    IF ABS((sum_items + r_off) - invoice_net) > 0.1 THEN
+    IF ABS((v_sum_items + v_other_charges + v_round_off) - v_invoice_net) > 0.1 THEN
         RAISE EXCEPTION
             'Financial Integrity Violation: Purchase invoice % total mismatch. '
-            'Items sum (%) + Rounding (%) vs Invoice net (%)',
-            invoice_id, sum_items, r_off, invoice_net;
+            'Items sum (%) + Other charges (%) + Rounding (%) vs Invoice net (%)',
+            v_invoice_id, v_sum_items, v_other_charges, v_round_off, v_invoice_net;
     END IF;
     RETURN NULL;
 END;
@@ -2566,6 +2567,7 @@ CREATE TABLE public.item (
     gender character varying(50),
     cess_percent numeric(9,4) DEFAULT 0,
     weighted_average_cost numeric(12,2) DEFAULT 0,
+    image_path character varying(500),
     CONSTRAINT item_current_stock_check CHECK ((current_stock >= 0)),
     CONSTRAINT item_current_stock_nonnegative CHECK ((current_stock >= 0)),
     CONSTRAINT item_ratio_check CHECK ((ratio > (0)::numeric)),
@@ -3179,6 +3181,9 @@ CREATE TABLE public.sales_invoice (
     round_off numeric(12,2) DEFAULT 0,
     payment_mode character varying(50) NOT NULL,
     payment_status character varying(50) DEFAULT 'Paid'::character varying,
+    billing_mode character varying(20) DEFAULT 'NORMAL'::character varying,
+    sales_channel character varying(20) DEFAULT 'RETAIL'::character varying,
+    credit_due_date date,
     status character varying(20) DEFAULT 'Active'::character varying,
     applied_credit_note_no character varying(100),
     applied_credit_amount numeric(12,2) DEFAULT 0,
@@ -3224,6 +3229,7 @@ CREATE TABLE public.sales_invoice (
     transporter_id character varying(50),
     distance integer,
     exchange_linked_invoice_id integer,
+    assistant_request_id uuid,
     CONSTRAINT chk_sales_invoice_status CHECK (((status)::text = ANY ((ARRAY['Active'::character varying, 'Cancelled'::character varying, 'Draft'::character varying, 'Returned'::character varying])::text[])))
 );
 

@@ -6,6 +6,7 @@ import com.saitech.pos.model.RoleEntry;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.AuthorizationService;
+import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.Permission;
 import com.saitech.pos.util.SessionManager;
 import javafx.application.Platform;
@@ -85,6 +86,25 @@ public class RoleManagementController implements Initializable {
         mapCheckboxes();
         setupListView();
         loadRoles(null);
+
+        // Hide pharmacy-only permissions for non-pharmacy verticals
+        if (!FeatureFlags.isPharmacy()) {
+            hidePermField(perm_CLINICAL_DATA);
+            hidePermField(perm_EXPIRY_MANAGEMENT);
+            // Also collapse the entire Clinical TitledPane (parent of parent of checkbox)
+            if (perm_CLINICAL_DATA != null && perm_CLINICAL_DATA.getParent() != null
+                    && perm_CLINICAL_DATA.getParent().getParent() instanceof TitledPane clinicalPane) {
+                clinicalPane.setVisible(false);
+                clinicalPane.setManaged(false);
+            }
+        }
+    }
+
+    /** Hides a permission checkbox from the UI (non-pharmacy verticals). */
+    private void hidePermField(CheckBox cb) {
+        if (cb == null) return;
+        cb.setVisible(false);
+        cb.setManaged(false);
     }
 
     private void mapCheckboxes() {

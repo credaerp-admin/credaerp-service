@@ -113,9 +113,13 @@ public class CustomerPaymentDAO {
                         payment.getAmount(), payment.getReceiptNo(), payment.getPaymentMode());
 
                 conn.commit();
-                // Invalidate the dashboard cache so the next dashboard load reflects
+                // Invalidate all dashboard and report caches so the next view reflects
                 // this customer receipt (cash/UPI collected against an outstanding credit).
-                DashboardCache.invalidate(TenantContext.getCurrentTenantId());
+                int tenantId = TenantContext.getCurrentTenantId();
+                DashboardCache.invalidate(tenantId);
+                com.saitech.pos.util.CacheManager.remove("dashboard_data");
+                com.saitech.pos.util.CacheManager.removeByPrefix("extended_report_");
+                com.saitech.pos.util.QueryResultCache.getInstance().invalidateTenant(tenantId);
                 auditDAO.log(conn, "customer_payment", payment.getId(), "INSERT", buildAuditDescription(payment));
                 return true;
             } catch (SQLException e) {
@@ -139,7 +143,7 @@ public class CustomerPaymentDAO {
 
     public List<SaleInvoice> getPendingInvoicesByCustomer(int customerId) {
         List<SaleInvoice> invoices = new ArrayList<>();
-        String sql = "SELECT id, invoice_no, invoice_date, customer_id, net_amount, paid_amount, balance_amount, payment_status, status " +
+        String sql = "SELECT id, invoice_no, invoice_date, customer_id, net_amount, paid_amount, balance_amount, credit_due_date, payment_status, status " +
                 "FROM sales_invoice " +
                 "WHERE customer_id = ? AND balance_amount > 0 AND (status IS NULL OR status <> 'Cancelled') AND tenant_id = ? " +
                 "ORDER BY invoice_date ASC, id ASC";
@@ -158,6 +162,7 @@ public class CustomerPaymentDAO {
                     invoice.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
                     invoice.setPaidAmount(JdbcUtil.safeGetBigDecimal(rs, "paid_amount"));
                     invoice.setBalanceAmount(JdbcUtil.safeGetBigDecimal(rs, "balance_amount"));
+                    invoice.setCreditDueDate(JdbcUtil.safeGetLocalDate(rs, "credit_due_date"));
                     invoice.setPaymentStatus(JdbcUtil.safeGetString(rs, "payment_status"));
                     invoice.setStatus(JdbcUtil.safeGetString(rs, "status"));
                     invoices.add(invoice);
@@ -300,112 +305,73 @@ public class CustomerPaymentDAO {
         int tenantId = TenantContext.getCurrentTenantId();
         String mode = (paymentMode != null && !paymentMode.isBlank()) ? paymentMode.trim() : "Cash";
 
-        // 1. Identify existing Credit payment lines for this invoice to deduct or replace
-        String selectCreditSql = "SELECT id, amount, line_no FROM sales_invoice_payment " +
-                "WHERE sales_invoice_id = ? AND tenant_id = ? AND UPPER(payment_mode) = 'CREDIT' " +
-                "ORDER BY line_no, id";
+        // Keep sales_invoice_payment strictly immutable as the Point-of-Sale tender record
+        // captured at billing time (preventing 2x cash double-counting across Ledger, Dashboard,
+        // and Day Closure). Update only the sales_invoice header payment_mode summary so the
+        // invoice reflects how it has been settled alongside customer_payment receipts.
+        java.util.LinkedHashSet<String> summaryModes = new java.util.LinkedHashSet<>();
 
-        BigDecimal remainingToAdjust = paymentAmount;
-        List<Integer> rowsToDelete = new ArrayList<>();
-        Map<Integer, BigDecimal> rowsToUpdate = new HashMap<>();
-
-        try (PreparedStatement ps = conn.prepareStatement(selectCreditSql)) {
-            ps.setInt(1, invoiceId);
-            ps.setInt(2, tenantId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next() && remainingToAdjust.compareTo(BigDecimal.ZERO) > 0) {
-                    int rowId = rs.getInt("id");
-                    BigDecimal lineAmount = JdbcUtil.safeGetBigDecimal(rs, "amount");
-                    if (lineAmount.compareTo(remainingToAdjust) <= 0) {
-                        rowsToDelete.add(rowId);
-                        remainingToAdjust = remainingToAdjust.subtract(lineAmount);
-                    } else {
-                        rowsToUpdate.put(rowId, lineAmount.subtract(remainingToAdjust));
-                        remainingToAdjust = BigDecimal.ZERO;
-                    }
-                }
-            }
-        }
-
-        // Apply Credit row deletions
-        if (!rowsToDelete.isEmpty()) {
-            String delSql = "DELETE FROM sales_invoice_payment WHERE id = ? AND tenant_id = ?";
-            try (PreparedStatement psDel = conn.prepareStatement(delSql)) {
-                for (int delId : rowsToDelete) {
-                    psDel.setInt(1, delId);
-                    psDel.setInt(2, tenantId);
-                    psDel.addBatch();
-                }
-                psDel.executeBatch();
-            }
-        }
-
-        // Apply Credit row reductions
-        if (!rowsToUpdate.isEmpty()) {
-            String updateSql = "UPDATE sales_invoice_payment SET amount = ? WHERE id = ? AND tenant_id = ?";
-            try (PreparedStatement psUpd = conn.prepareStatement(updateSql)) {
-                for (Map.Entry<Integer, BigDecimal> entry : rowsToUpdate.entrySet()) {
-                    psUpd.setBigDecimal(1, entry.getValue());
-                    psUpd.setInt(2, entry.getKey());
-                    psUpd.setInt(3, tenantId);
-                    psUpd.addBatch();
-                }
-                psUpd.executeBatch();
-            }
-        }
-
-        // 2. Insert the actual settlement payment line into sales_invoice_payment
-        int nextLineNo = 1;
-        String maxLineSql = "SELECT COALESCE(MAX(line_no), 0) + 1 FROM sales_invoice_payment WHERE sales_invoice_id = ? AND tenant_id = ?";
-        try (PreparedStatement psMax = conn.prepareStatement(maxLineSql)) {
-            psMax.setInt(1, invoiceId);
-            psMax.setInt(2, tenantId);
-            try (ResultSet rs = psMax.executeQuery()) {
-                if (rs.next()) {
-                    nextLineNo = rs.getInt(1);
-                }
-            }
-        }
-
-        String insertPaymentSql = "INSERT INTO sales_invoice_payment " +
-                "(sales_invoice_id, line_no, payment_mode, amount, transaction_id, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?)";
-        try (PreparedStatement psIns = conn.prepareStatement(insertPaymentSql)) {
-            psIns.setInt(1, invoiceId);
-            psIns.setInt(2, nextLineNo);
-            psIns.setString(3, mode);
-            psIns.setBigDecimal(4, paymentAmount);
-            psIns.setString(5, receiptNo);
-            psIns.setInt(6, tenantId);
-            psIns.executeUpdate();
-        }
-
-        // 3. Update sales_invoice.payment_mode based on current active payment lines
-        String selectActiveModesSql = "SELECT DISTINCT payment_mode FROM sales_invoice_payment " +
-                "WHERE sales_invoice_id = ? AND tenant_id = ? AND amount > 0 ORDER BY payment_mode";
-        List<String> activeModes = new ArrayList<>();
-        try (PreparedStatement psModes = conn.prepareStatement(selectActiveModesSql)) {
-            psModes.setInt(1, invoiceId);
-            psModes.setInt(2, tenantId);
-            try (ResultSet rs = psModes.executeQuery()) {
+        String posModesSql = "SELECT payment_mode FROM sales_invoice_payment " +
+                "WHERE sales_invoice_id = ? AND tenant_id = ? AND amount > 0 " +
+                "AND UPPER(COALESCE(payment_mode, '')) <> 'CREDIT' ORDER BY line_no, id";
+        try (PreparedStatement psPos = conn.prepareStatement(posModesSql)) {
+            psPos.setInt(1, invoiceId);
+            psPos.setInt(2, tenantId);
+            try (ResultSet rs = psPos.executeQuery()) {
                 while (rs.next()) {
                     String m = rs.getString("payment_mode");
                     if (m != null && !m.isBlank()) {
-                        activeModes.add(m.trim());
+                        summaryModes.add(m.trim());
                     }
                 }
             }
         }
 
-        String updatedPaymentMode;
-        if (activeModes.isEmpty()) {
-            updatedPaymentMode = mode;
-        } else if (activeModes.size() == 1) {
-            updatedPaymentMode = activeModes.get(0);
-        } else {
-            updatedPaymentMode = String.join(" + ", activeModes);
+        String cpModesSql = "SELECT payment_mode FROM customer_payment " +
+                "WHERE sales_invoice_id = ? AND tenant_id = ? AND amount > 0 ORDER BY payment_date, id";
+        try (PreparedStatement psCp = conn.prepareStatement(cpModesSql)) {
+            psCp.setInt(1, invoiceId);
+            psCp.setInt(2, tenantId);
+            try (ResultSet rs = psCp.executeQuery()) {
+                while (rs.next()) {
+                    String m = rs.getString("payment_mode");
+                    if (m != null && !m.isBlank()) {
+                        summaryModes.add(m.trim());
+                    }
+                }
+            }
         }
 
+        // Include current settlement mode (covers FIFO/unlinked allocations where cp.sales_invoice_id IS NULL)
+        summaryModes.add(mode);
+
+        // Preserve 'Credit' on the header only if a remaining unpaid balance still exists
+        String invCheckSql = "SELECT balance_amount, payment_mode FROM sales_invoice WHERE id = ? AND tenant_id = ?";
+        BigDecimal remainingBalance = BigDecimal.ZERO;
+        String currentHeaderMode = null;
+        try (PreparedStatement psInv = conn.prepareStatement(invCheckSql)) {
+            psInv.setInt(1, invoiceId);
+            psInv.setInt(2, tenantId);
+            try (ResultSet rs = psInv.executeQuery()) {
+                if (rs.next()) {
+                    remainingBalance = JdbcUtil.safeGetBigDecimal(rs, "balance_amount");
+                    currentHeaderMode = rs.getString("payment_mode");
+                }
+            }
+        }
+        if (currentHeaderMode != null && !currentHeaderMode.isBlank()) {
+            for (String token : currentHeaderMode.split("\\+")) {
+                String trimmed = token.trim();
+                if (!trimmed.isEmpty() && !"CREDIT".equalsIgnoreCase(trimmed)) {
+                    summaryModes.add(trimmed);
+                }
+            }
+        }
+        if (remainingBalance.compareTo(BigDecimal.ZERO) > 0) {
+            summaryModes.add("Credit");
+        }
+
+        String updatedPaymentMode = summaryModes.isEmpty() ? mode : String.join(" + ", summaryModes);
         String updateHeaderModeSql = "UPDATE sales_invoice SET payment_mode = ? WHERE id = ? AND tenant_id = ?";
         try (PreparedStatement psHeader = conn.prepareStatement(updateHeaderModeSql)) {
             psHeader.setString(1, updatedPaymentMode);

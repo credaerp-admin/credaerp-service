@@ -63,7 +63,8 @@
         <VBox spacing="10">
             <Label text="New Items (Exchange)" styleClass="section-header"/>
             <HBox spacing="10">
-                <TextField fx:id="newItemSearchField" promptText="Search item to issue..." HBox.hgrow="ALWAYS" />
+                <TextField fx:id="newItemSearchField" promptText="Search item or scan variant barcode to issue..." HBox.hgrow="ALWAYS" />
+                <Button text="Remove Selected" onAction="#handleRemoveNewItem" styleClass="action-button, danger" />
             </HBox>
             <TableView fx:id="newItemsTable" VBox.vgrow="ALWAYS" prefHeight="200">
                 <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>

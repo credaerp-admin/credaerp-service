@@ -55,7 +55,7 @@ public class ShortageController implements Initializable {
     @FXML private TextField itemSearchField;
     @FXML private TextField manualQtyField;
 
-    private java.util.Map<Shortage, Vendor> shortageVendorMap = new java.util.HashMap<>();
+    private final java.util.Map<Shortage, Vendor> shortageVendorMap = new java.util.IdentityHashMap<>();
     private final ObservableList<Vendor> initialVendorOptions = FXCollections.observableArrayList();
 
     private final ShortageDAO shortageDAO = new ShortageDAO();
@@ -534,13 +534,8 @@ public class ShortageController implements Initializable {
             return;
         }
 
-        java.util.Map<Vendor, java.util.List<Shortage>> groupedShortages = new java.util.HashMap<>();
-        for (Shortage s : shortages) {
-            Vendor assignedVendor = shortageVendorMap.get(s);
-            if (assignedVendor != null) {
-                groupedShortages.computeIfAbsent(assignedVendor, k -> new java.util.ArrayList<>()).add(s);
-            }
-        }
+        java.util.Map<Vendor, java.util.List<Shortage>> groupedShortages =
+                groupShortagesByVendor(shortages, shortageVendorMap);
 
         if (groupedShortages.isEmpty()) {
             showAlert("No vendors assigned. Please assign a vendor to at least one shortage item.", Alert.AlertType.WARNING);
@@ -557,6 +552,37 @@ public class ShortageController implements Initializable {
                 processShortages(groupedShortages);
             }
         });
+    }
+
+    static java.util.Map<Vendor, java.util.List<Shortage>> groupShortagesByVendor(
+            java.util.List<Shortage> shortages,
+            java.util.Map<Shortage, Vendor> vendorMap) {
+        java.util.Map<Integer, Vendor> vendorById = new java.util.LinkedHashMap<>();
+        java.util.Map<Integer, java.util.List<Shortage>> itemsByVendorId = new java.util.LinkedHashMap<>();
+
+        if (shortages != null) {
+            for (Shortage s : shortages) {
+                if (s == null) {
+                    continue;
+                }
+                Vendor assigned = vendorMap != null ? vendorMap.get(s) : null;
+                if (assigned == null && s.getVendorId() > 0) {
+                    assigned = new Vendor();
+                    assigned.setId(s.getVendorId());
+                    assigned.setName(s.getVendorName());
+                }
+                if (assigned != null && assigned.getId() > 0) {
+                    vendorById.putIfAbsent(assigned.getId(), assigned);
+                    itemsByVendorId.computeIfAbsent(assigned.getId(), k -> new java.util.ArrayList<>()).add(s);
+                }
+            }
+        }
+
+        java.util.Map<Vendor, java.util.List<Shortage>> grouped = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<Integer, java.util.List<Shortage>> entry : itemsByVendorId.entrySet()) {
+            grouped.put(vendorById.get(entry.getKey()), entry.getValue());
+        }
+        return grouped;
     }
 
     private void processShortages(java.util.Map<Vendor, java.util.List<Shortage>> groupedShortages) {

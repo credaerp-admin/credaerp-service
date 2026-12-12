@@ -24,5 +24,7 @@ public class Customer {
     private java.math.BigDecimal creditBalance;
     private int loyaltyPoints;
     private java.math.BigDecimal currentBalance;
+    private String customerType = "RETAIL"; // RETAIL or WHOLESALE
+    private int creditPeriodDays = 0; // Payment terms in days (e.g. 30, 45, 60 days)
     private String createdAt;
 }

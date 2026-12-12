@@ -302,7 +302,7 @@ public final class DrCheckpointService {
         String sql = """
                 SELECT
                     COUNT(*)                                  AS inv_count,
-                    COALESCE(SUM(current_stock * mrp), 0)    AS inv_value
+                    COALESCE(SUM((current_stock::numeric / COALESCE(NULLIF(pack_size, 0), NULLIF(ratio, 0), 1)) * COALESCE(mrp, 0)), 0)    AS inv_value
                 FROM item WHERE is_active = true AND tenant_id = ?
                 """;
         int    invCount = 0;

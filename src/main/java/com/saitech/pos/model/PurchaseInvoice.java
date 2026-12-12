@@ -37,6 +37,8 @@ public class PurchaseInvoice {
     private BigDecimal paidAmount = BigDecimal.ZERO;
     private BigDecimal balanceAmount = BigDecimal.ZERO;
     private String notes;
+    /** Procurement planning reference used to compare an actual receipt with a PO. */
+    private String purchaseOrderRef;
     private int createdBy;
     private String createdAt;
     private int itemCount;

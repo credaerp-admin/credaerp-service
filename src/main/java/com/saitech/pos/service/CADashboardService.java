@@ -175,10 +175,10 @@ public class CADashboardService {
                 " WHERE pinv.tenant_id = ? AND pinv.invoice_date::date >= ? AND pinv.invoice_date::date <= ?) AS purch, " +
                 "(SELECT COALESCE(SUM(pri.taxable_value), 0) FROM purchase_return_item pri JOIN purchase_return pr ON pri.return_id = pr.id AND pr.tenant_id = pri.tenant_id " +
                 " WHERE pr.tenant_id = ? AND pr.return_date::date >= ? AND pr.return_date::date <= ?) AS purch_ret, " +
-                "(SELECT COALESCE(SUM(COALESCE(NULLIF(si.purchase_rate_at_sale, 0), si.purchase_rate, 0) * (((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)), 0) " +
+                "(SELECT COALESCE(SUM(COALESCE(NULLIF(si.purchase_rate_at_sale, 0), NULLIF(si.purchase_rate, 0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), 0) * (((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)), 0) " +
                 " FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                 " WHERE sinv.tenant_id = ? AND sinv.invoice_date::date >= ? AND sinv.invoice_date::date <= ? AND (sinv.status IS NULL OR sinv.status != 'CANCELLED')) AS item_cost, " +
-                "(SELECT COALESCE(SUM(COALESCE(NULLIF(si.purchase_rate_at_sale, 0), si.purchase_rate, sri.rate, 0) * (((COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)), 0) " +
+                "(SELECT COALESCE(SUM(COALESCE(NULLIF(si.purchase_rate_at_sale, 0), NULLIF(si.purchase_rate, 0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), sri.rate, 0) * (((COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)), 0) " +
                 " FROM sales_return_item sri " +
                 " JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                 " LEFT JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +
@@ -340,42 +340,77 @@ public class CADashboardService {
     public List<AgingLine> getReceivablesAging() {
         int tenantId = TenantContext.getCurrentTenantId();
         LocalDate today = LocalDate.now();
-        // Bucket by oldest unpaid invoice date in customer_ledger
-        // current_balance > 0 means we have receivable from this customer
+        // Bucket open unpaid sales_invoice balances by invoice_date age, and allocate
+        // any unlinked opening/residual customer balance to its fallback ledger age.
         String sql =
+            "WITH open_inv AS (" +
+            "  SELECT customer_id, " +
+            "    COALESCE(SUM(CASE WHEN invoice_date::date >= ? THEN balance_amount ELSE 0 END), 0) AS inv_0_30, " +
+            "    COALESCE(SUM(CASE WHEN invoice_date::date >= ? AND invoice_date::date < ? THEN balance_amount ELSE 0 END), 0) AS inv_31_60, " +
+            "    COALESCE(SUM(CASE WHEN invoice_date::date >= ? AND invoice_date::date < ? THEN balance_amount ELSE 0 END), 0) AS inv_61_90, " +
+            "    COALESCE(SUM(CASE WHEN invoice_date::date < ? THEN balance_amount ELSE 0 END), 0) AS inv_90plus, " +
+            "    COALESCE(SUM(balance_amount), 0) AS inv_total " +
+            "  FROM sales_invoice " +
+            "  WHERE tenant_id = ? AND balance_amount > 0 " +
+            "    AND UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'VOID') " +
+            "  GROUP BY customer_id" +
+            "), unlinked_date AS (" +
+            "  SELECT customer_id, MIN(transaction_date) AS min_date " +
+            "  FROM customer_ledger " +
+            "  WHERE tenant_id = ? AND debit_amount > 0 " +
+            "  GROUP BY customer_id" +
+            ") " +
             "SELECT c.id, c.name, c.current_balance, " +
-            "  COALESCE(SUM(CASE WHEN cl.transaction_type IN ('INVOICE','DEBIT_NOTE') " +
-            "       AND cl.transaction_date >= ? THEN cl.debit_amount - cl.credit_amount ELSE 0 END), 0) AS d0_30, " +
-            "  COALESCE(SUM(CASE WHEN cl.transaction_type IN ('INVOICE','DEBIT_NOTE') " +
-            "       AND cl.transaction_date >= ? AND cl.transaction_date < ? THEN cl.debit_amount - cl.credit_amount ELSE 0 END), 0) AS d31_60, " +
-            "  COALESCE(SUM(CASE WHEN cl.transaction_type IN ('INVOICE','DEBIT_NOTE') " +
-            "       AND cl.transaction_date >= ? AND cl.transaction_date < ? THEN cl.debit_amount - cl.credit_amount ELSE 0 END), 0) AS d61_90, " +
-            "  COALESCE(SUM(CASE WHEN cl.transaction_type IN ('INVOICE','DEBIT_NOTE') " +
-            "       AND cl.transaction_date < ? THEN cl.debit_amount - cl.credit_amount ELSE 0 END), 0) AS d90plus " +
+            "  COALESCE(oi.inv_0_30, 0) AS inv_0_30, " +
+            "  COALESCE(oi.inv_31_60, 0) AS inv_31_60, " +
+            "  COALESCE(oi.inv_61_90, 0) AS inv_61_90, " +
+            "  COALESCE(oi.inv_90plus, 0) AS inv_90plus, " +
+            "  COALESCE(oi.inv_total, 0) AS inv_total, " +
+            "  COALESCE(ud.min_date, c.created_at::date) AS fallback_date " +
             "FROM customer c " +
-            "LEFT JOIN customer_ledger cl ON cl.customer_id = c.id AND cl.tenant_id = c.tenant_id " +
+            "LEFT JOIN open_inv oi ON oi.customer_id = c.id " +
+            "LEFT JOIN unlinked_date ud ON ud.customer_id = c.id " +
             "WHERE c.tenant_id = ? AND c.is_active = TRUE AND c.current_balance > 0 " +
-            "GROUP BY c.id, c.name, c.current_balance " +
             "ORDER BY c.current_balance DESC";
 
         List<AgingLine> lines = new ArrayList<>();
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            Date d30 = Date.valueOf(today.minusDays(30));
-            Date d60 = Date.valueOf(today.minusDays(60));
-            Date d90 = Date.valueOf(today.minusDays(90));
-            ps.setDate(1, d30);
-            ps.setDate(2, d60); ps.setDate(3, d30);
-            ps.setDate(4, d90); ps.setDate(5, d60);
-            ps.setDate(6, d90);
-            ps.setInt(7, tenantId);
+            LocalDate d30Date = today.minusDays(30);
+            LocalDate d60Date = today.minusDays(60);
+            LocalDate d90Date = today.minusDays(90);
+            Date d30 = Date.valueOf(d30Date);
+            Date d60 = Date.valueOf(d60Date);
+            Date d90 = Date.valueOf(d90Date);
+            int idx = 1;
+            ps.setDate(idx++, d30);
+            ps.setDate(idx++, d60); ps.setDate(idx++, d30);
+            ps.setDate(idx++, d90); ps.setDate(idx++, d60);
+            ps.setDate(idx++, d90);
+            ps.setInt(idx++, tenantId);
+            ps.setInt(idx++, tenantId);
+            ps.setInt(idx++, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     BigDecimal total = JdbcUtil.safeGetBigDecimal(rs, "current_balance");
-                    BigDecimal b0    = safe(rs.getBigDecimal("d0_30"));
-                    BigDecimal b31   = safe(rs.getBigDecimal("d31_60"));
-                    BigDecimal b61   = safe(rs.getBigDecimal("d61_90"));
-                    BigDecimal b90   = safe(rs.getBigDecimal("d90plus"));
+                    BigDecimal b0    = safe(rs.getBigDecimal("inv_0_30"));
+                    BigDecimal b31   = safe(rs.getBigDecimal("inv_31_60"));
+                    BigDecimal b61   = safe(rs.getBigDecimal("inv_61_90"));
+                    BigDecimal b90   = safe(rs.getBigDecimal("inv_90plus"));
+                    BigDecimal invTotal = safe(rs.getBigDecimal("inv_total"));
+                    BigDecimal residual = total.subtract(invTotal);
+                    if (residual.compareTo(BigDecimal.ZERO) > 0) {
+                        LocalDate fallbackDate = JdbcUtil.safeGetLocalDate(rs, "fallback_date");
+                        if (fallbackDate == null || !fallbackDate.isBefore(d30Date)) {
+                            b0 = b0.add(residual);
+                        } else if (!fallbackDate.isBefore(d60Date)) {
+                            b31 = b31.add(residual);
+                        } else if (!fallbackDate.isBefore(d90Date)) {
+                            b61 = b61.add(residual);
+                        } else {
+                            b90 = b90.add(residual);
+                        }
+                    }
                     String risk = b90.compareTo(BigDecimal.ZERO) > 0 ? "CRITICAL"
                                : b61.compareTo(BigDecimal.ZERO) > 0 ? "OVERDUE"
                                : b31.compareTo(BigDecimal.ZERO) > 0 ? "WATCH" : "OK";
@@ -396,39 +431,73 @@ public class CADashboardService {
         int tenantId = TenantContext.getCurrentTenantId();
         LocalDate today = LocalDate.now();
         String sql =
+            "WITH open_pi AS (" +
+            "  SELECT vendor_id, " +
+            "    COALESCE(SUM(CASE WHEN invoice_date >= ? THEN balance_amount ELSE 0 END), 0) AS inv_0_30, " +
+            "    COALESCE(SUM(CASE WHEN invoice_date >= ? AND invoice_date < ? THEN balance_amount ELSE 0 END), 0) AS inv_31_60, " +
+            "    COALESCE(SUM(CASE WHEN invoice_date >= ? AND invoice_date < ? THEN balance_amount ELSE 0 END), 0) AS inv_61_90, " +
+            "    COALESCE(SUM(CASE WHEN invoice_date < ? THEN balance_amount ELSE 0 END), 0) AS inv_90plus, " +
+            "    COALESCE(SUM(balance_amount), 0) AS inv_total " +
+            "  FROM purchase_invoice " +
+            "  WHERE tenant_id = ? AND balance_amount > 0 " +
+            "  GROUP BY vendor_id" +
+            "), unlinked_date AS (" +
+            "  SELECT vendor_id, MIN(transaction_date) AS min_date " +
+            "  FROM vendor_ledger " +
+            "  WHERE tenant_id = ? AND credit_amount > 0 " +
+            "  GROUP BY vendor_id" +
+            ") " +
             "SELECT v.id, v.name, v.outstanding_balance, " +
-            "  COALESCE(SUM(CASE WHEN vl.transaction_type IN ('PURCHASE_INVOICE','DEBIT_NOTE') " +
-            "       AND vl.transaction_date >= ? THEN vl.credit_amount - vl.debit_amount ELSE 0 END), 0) AS d0_30, " +
-            "  COALESCE(SUM(CASE WHEN vl.transaction_type IN ('PURCHASE_INVOICE','DEBIT_NOTE') " +
-            "       AND vl.transaction_date >= ? AND vl.transaction_date < ? THEN vl.credit_amount - vl.debit_amount ELSE 0 END), 0) AS d31_60, " +
-            "  COALESCE(SUM(CASE WHEN vl.transaction_type IN ('PURCHASE_INVOICE','DEBIT_NOTE') " +
-            "       AND vl.transaction_date >= ? AND vl.transaction_date < ? THEN vl.credit_amount - vl.debit_amount ELSE 0 END), 0) AS d61_90, " +
-            "  COALESCE(SUM(CASE WHEN vl.transaction_type IN ('PURCHASE_INVOICE','DEBIT_NOTE') " +
-            "       AND vl.transaction_date < ? THEN vl.credit_amount - vl.debit_amount ELSE 0 END), 0) AS d90plus " +
+            "  COALESCE(op.inv_0_30, 0) AS inv_0_30, " +
+            "  COALESCE(op.inv_31_60, 0) AS inv_31_60, " +
+            "  COALESCE(op.inv_61_90, 0) AS inv_61_90, " +
+            "  COALESCE(op.inv_90plus, 0) AS inv_90plus, " +
+            "  COALESCE(op.inv_total, 0) AS inv_total, " +
+            "  COALESCE(ud.min_date, v.created_at::date) AS fallback_date " +
             "FROM vendor v " +
-            "LEFT JOIN vendor_ledger vl ON vl.vendor_id = v.id AND vl.tenant_id = v.tenant_id " +
+            "LEFT JOIN open_pi op ON op.vendor_id = v.id " +
+            "LEFT JOIN unlinked_date ud ON ud.vendor_id = v.id " +
             "WHERE v.tenant_id = ? AND v.is_active = TRUE AND v.outstanding_balance > 0 " +
-            "GROUP BY v.id, v.name, v.outstanding_balance " +
             "ORDER BY v.outstanding_balance DESC";
 
         List<AgingLine> lines = new ArrayList<>();
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            Date d30 = Date.valueOf(today.minusDays(30));
-            Date d60 = Date.valueOf(today.minusDays(60));
-            Date d90 = Date.valueOf(today.minusDays(90));
-            ps.setDate(1, d30);
-            ps.setDate(2, d60); ps.setDate(3, d30);
-            ps.setDate(4, d90); ps.setDate(5, d60);
-            ps.setDate(6, d90);
-            ps.setInt(7, tenantId);
+            LocalDate d30Date = today.minusDays(30);
+            LocalDate d60Date = today.minusDays(60);
+            LocalDate d90Date = today.minusDays(90);
+            Date d30 = Date.valueOf(d30Date);
+            Date d60 = Date.valueOf(d60Date);
+            Date d90 = Date.valueOf(d90Date);
+            int idx = 1;
+            ps.setDate(idx++, d30);
+            ps.setDate(idx++, d60); ps.setDate(idx++, d30);
+            ps.setDate(idx++, d90); ps.setDate(idx++, d60);
+            ps.setDate(idx++, d90);
+            ps.setInt(idx++, tenantId);
+            ps.setInt(idx++, tenantId);
+            ps.setInt(idx++, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     BigDecimal total = JdbcUtil.safeGetBigDecimal(rs, "outstanding_balance");
-                    BigDecimal b0    = safe(rs.getBigDecimal("d0_30"));
-                    BigDecimal b31   = safe(rs.getBigDecimal("d31_60"));
-                    BigDecimal b61   = safe(rs.getBigDecimal("d61_90"));
-                    BigDecimal b90   = safe(rs.getBigDecimal("d90plus"));
+                    BigDecimal b0    = safe(rs.getBigDecimal("inv_0_30"));
+                    BigDecimal b31   = safe(rs.getBigDecimal("inv_31_60"));
+                    BigDecimal b61   = safe(rs.getBigDecimal("inv_61_90"));
+                    BigDecimal b90   = safe(rs.getBigDecimal("inv_90plus"));
+                    BigDecimal invTotal = safe(rs.getBigDecimal("inv_total"));
+                    BigDecimal residual = total.subtract(invTotal);
+                    if (residual.compareTo(BigDecimal.ZERO) > 0) {
+                        LocalDate fallbackDate = JdbcUtil.safeGetLocalDate(rs, "fallback_date");
+                        if (fallbackDate == null || !fallbackDate.isBefore(d30Date)) {
+                            b0 = b0.add(residual);
+                        } else if (!fallbackDate.isBefore(d60Date)) {
+                            b31 = b31.add(residual);
+                        } else if (!fallbackDate.isBefore(d90Date)) {
+                            b61 = b61.add(residual);
+                        } else {
+                            b90 = b90.add(residual);
+                        }
+                    }
                     String risk = b90.compareTo(BigDecimal.ZERO) > 0 ? "CRITICAL"
                                : b61.compareTo(BigDecimal.ZERO) > 0 ? "OVERDUE"
                                : b31.compareTo(BigDecimal.ZERO) > 0 ? "WATCH" : "OK";

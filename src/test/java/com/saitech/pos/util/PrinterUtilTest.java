@@ -2,6 +2,9 @@ package com.saitech.pos.util;
 
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleItem;
+import com.saitech.pos.model.BusinessVertical;
+import com.saitech.pos.util.print.SaleInvoicePrintLayout;
+import com.saitech.pos.util.print.TransactionPrintDocument;
 import javafx.scene.Node;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -38,6 +41,39 @@ public class PrinterUtilTest {
 
         Node node = PrinterUtil.createInvoiceContent(invoice);
         assertNotNull(node);
+    }
+
+    @Test
+    public void testRetailSmartAndNormalInvoiceLayoutsAreDistinct() {
+        SaleInvoice invoice = new SaleInvoice();
+        invoice.setInvoiceNo("RET-001");
+        invoice.setInvoiceDate(LocalDateTime.now());
+        invoice.setSalesChannel("WHOLESALE");
+        SaleItem item = new SaleItem();
+        item.setItemName("Cotton Shirt [L / Blue]");
+        item.setSku("TSH-L-BLU-SKU");
+        item.setBatchNo("TSH-L-BLU");
+        item.setQuantity(2);
+        item.setUnitRatio(BigDecimal.ONE);
+        item.setMrp(new BigDecimal("750.00"));
+        item.setNetAmount(new BigDecimal("1500.00"));
+        invoice.setItems(List.of(item));
+
+        FeatureFlags.init(BusinessVertical.CLOTHING);
+        invoice.setBillingMode("SMART");
+        TransactionPrintDocument smart = SaleInvoicePrintLayout.document(invoice, null);
+        assertEquals("Retail Smart Invoice", smart.title());
+        assertEquals("SKU", smart.columns().get(2).title());
+        assertEquals("Wholesale Rate", smart.columns().get(4).title());
+        assertEquals("TSH-L-BLU-SKU", smart.rows().get(0).get(2));
+
+        invoice.setBillingMode("NORMAL");
+        TransactionPrintDocument normal = SaleInvoicePrintLayout.document(invoice, null);
+        assertEquals("Retail Invoice", normal.title());
+        assertEquals("Wholesale Rate", normal.columns().get(5).title());
+        assertNotEquals(smart.columns().size(), normal.columns().size());
+
+        FeatureFlags.init(BusinessVertical.PHARMACY);
     }
 
     @Test
@@ -140,5 +176,23 @@ public class PrinterUtilTest {
         } finally {
             pdfFile.delete();
         }
+    }
+
+    @Test
+    public void testToCrispPrintImageDarkensTextAndPreservesWhiteBackground() {
+        java.awt.image.BufferedImage argb = new java.awt.image.BufferedImage(
+                4, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        argb.setRGB(0, 0, 0xFFFFFFFF); // Pure white background
+        argb.setRGB(1, 0, 0xFFF3F3F3); // Soft table header tint preserved
+        argb.setRGB(2, 0, 0xFF111111); // Former muted black snapped to pure #000000
+        argb.setRGB(3, 0, 0xFF787878); // Anti-aliased gray stem snapped to pure #000000
+
+        java.awt.image.BufferedImage crisp = PrinterUtil.toCrispPrintImage(argb);
+        assertNotNull(crisp);
+        assertEquals(java.awt.image.BufferedImage.TYPE_INT_RGB, crisp.getType());
+        assertEquals(0xFFFFFF, crisp.getRGB(0, 0) & 0xFFFFFF);
+        assertEquals(0xF3F3F3, crisp.getRGB(1, 0) & 0xFFFFFF);
+        assertEquals(0x000000, crisp.getRGB(2, 0) & 0xFFFFFF);
+        assertEquals(0x000000, crisp.getRGB(3, 0) & 0xFFFFFF);
     }
 }

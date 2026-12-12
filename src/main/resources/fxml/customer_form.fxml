@@ -4,104 +4,117 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<VBox spacing="20" styleClass="form-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.CustomerFormController">
+<VBox spacing="16" prefWidth="650" maxHeight="Infinity" styleClass="form-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.CustomerFormController">
     <padding>
-        <Insets top="25" right="25" bottom="25" left="25"/>
+        <Insets top="20" right="24" bottom="20" left="24"/>
     </padding>
 
-    <!-- Header Section -->
-    <VBox spacing="5">
+    <!-- Header Section (Pinned Top) -->
+    <VBox spacing="4">
         <Label fx:id="formTitle" text="Patient Registration" styleClass="header-label"/>
         <Label fx:id="formSubtitle" text="Register new patients for credit sales and mandatory narcotics tracking" styleClass="sub-header-label"/>
     </VBox>
 
-    <!-- Main Form Content -->
-    <VBox spacing="20" VBox.vgrow="ALWAYS">
-        <!-- Identity Section -->
-        <VBox spacing="15" styleClass="card">
-            <Label fx:id="identityCardTitle" text="Patient Identity &amp; Contact" styleClass="card-title-small"/>
-            <GridPane hgap="15" vgap="12">
-                <columnConstraints>
-                    <ColumnConstraints percentWidth="60" />
-                    <ColumnConstraints percentWidth="40" />
-                </columnConstraints>
-                
-                <VBox spacing="5" GridPane.columnIndex="0">
-                    <Label text="Full Name *" styleClass="details-label"/>
-                    <HBox spacing="8" alignment="CENTER_LEFT">
-                        <ComboBox fx:id="salutationComboBox" prefWidth="100" promptText="Title" styleClass="premium-combo"/>
-                        <TextField fx:id="nameField" promptText="Enter full name" styleClass="premium-text-field" HBox.hgrow="ALWAYS"/>
-                    </HBox>
-                </VBox>
-                
-                <VBox spacing="5" GridPane.columnIndex="1">
-                    <Label text="Legal Name" styleClass="details-label"/>
-                    <TextField fx:id="legalNameField" promptText="Auto-fills from patient name if blank" styleClass="premium-text-field"/>
+    <!-- Scrollable Form Content -->
+    <ScrollPane fitToWidth="true" hbarPolicy="NEVER" vbarPolicy="AS_NEEDED" VBox.vgrow="ALWAYS"
+                style="-fx-background-color: transparent; -fx-background: transparent; -fx-border-color: transparent;">
+        <content>
+            <VBox spacing="16" style="-fx-padding: 2 4 6 2;">
+                <!-- Identity Section -->
+                <VBox spacing="14" styleClass="card">
+                    <Label fx:id="identityCardTitle" text="Patient Identity &amp; Contact" styleClass="card-title-small"/>
+                    <GridPane hgap="15" vgap="12">
+                        <columnConstraints>
+                            <ColumnConstraints percentWidth="60" />
+                            <ColumnConstraints percentWidth="40" />
+                        </columnConstraints>
+                        
+                        <VBox spacing="5" GridPane.columnIndex="0">
+                            <Label text="Full Name *" styleClass="details-label"/>
+                            <HBox spacing="8" alignment="CENTER_LEFT">
+                                <ComboBox fx:id="salutationComboBox" prefWidth="100" promptText="Title" styleClass="premium-combo"/>
+                                <TextField fx:id="nameField" promptText="Enter full name" styleClass="premium-text-field" HBox.hgrow="ALWAYS"/>
+                            </HBox>
+                        </VBox>
+                        
+                        <VBox spacing="5" GridPane.columnIndex="1">
+                            <Label text="Legal Name" styleClass="details-label"/>
+                            <TextField fx:id="legalNameField" promptText="Auto-fills from patient name if blank" styleClass="premium-text-field"/>
+                        </VBox>
+
+                        <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
+                            <Label text="Mobile Number *" styleClass="details-label"/>
+                            <TextField fx:id="phoneField" promptText="10-digit number" styleClass="premium-text-field"/>
+                        </VBox>
+                        
+                        <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
+                            <Label text="Email Address (Optional)" styleClass="details-label"/>
+                            <TextField fx:id="emailField" promptText="patient@example.com" styleClass="premium-text-field"/>
+                        </VBox>
+                    </GridPane>
                 </VBox>
 
-                <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
-                    <Label text="Mobile Number *" styleClass="details-label"/>
-                    <TextField fx:id="phoneField" promptText="10-digit number" styleClass="premium-text-field"/>
-                </VBox>
-                
-                <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
-                    <Label text="Email Address (Optional)" styleClass="details-label"/>
-                    <TextField fx:id="emailField" promptText="patient@example.com" styleClass="premium-text-field"/>
-                </VBox>
-            </GridPane>
-        </VBox>
+                <!-- Medical/Location Section -->
+                <VBox spacing="14" styleClass="card">
+                    <Label fx:id="contextCardTitle" text="Medical Context &amp; Residence" styleClass="card-title-small"/>
+                    <GridPane hgap="15" vgap="12">
+                        <columnConstraints>
+                            <ColumnConstraints percentWidth="50" />
+                            <ColumnConstraints percentWidth="50" />
+                        </columnConstraints>
+                        
+                        <VBox fx:id="doctorBox" spacing="5" GridPane.columnIndex="0">
+                            <Label text="Consulting Doctor" styleClass="details-label"/>
+                            <TextField fx:id="doctorNameField" promptText="Prescribing doctor name" styleClass="premium-text-field"/>
+                        </VBox>
+                        
+                        <VBox fx:id="pincodeBox" spacing="5" GridPane.columnIndex="1">
+                            <Label text="Pincode" styleClass="details-label"/>
+                            <TextField fx:id="pincodeField" promptText="6-digit area code" styleClass="premium-text-field"/>
+                        </VBox>
+                        
+                        <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
+                            <Label text="GST Number" styleClass="details-label"/>
+                            <TextField fx:id="gstNoField" promptText="15-digit GSTIN" styleClass="premium-text-field"/>
+                        </VBox>
 
-        <!-- Medical/Location Section -->
-        <VBox spacing="15" styleClass="card">
-            <Label fx:id="contextCardTitle" text="Medical Context &amp; Residence" styleClass="card-title-small"/>
-            <GridPane hgap="15" vgap="12">
-                <columnConstraints>
-                    <ColumnConstraints percentWidth="50" />
-                    <ColumnConstraints percentWidth="50" />
-                </columnConstraints>
-                
-                <VBox fx:id="doctorBox" spacing="5" GridPane.columnIndex="0">
-                    <Label text="Consulting Doctor" styleClass="details-label"/>
-                    <TextField fx:id="doctorNameField" promptText="Prescribing doctor name" styleClass="premium-text-field"/>
-                </VBox>
-                
-                <VBox spacing="5" GridPane.columnIndex="1">
-                    <Label text="Pincode" styleClass="details-label"/>
-                    <TextField fx:id="pincodeField" promptText="6-digit area code" styleClass="premium-text-field"/>
-                </VBox>
-                
-                <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
-                    <Label text="GST Number" styleClass="details-label"/>
-                    <TextField fx:id="gstNoField" promptText="15-digit GSTIN" styleClass="premium-text-field"/>
-                </VBox>
+                        <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
+                            <Label text="GST State Code" styleClass="details-label"/>
+                            <TextField fx:id="stateCodeField" promptText="e.g. 19" styleClass="premium-text-field"/>
+                        </VBox>
 
-                <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
-                    <Label text="GST State Code" styleClass="details-label"/>
-                    <TextField fx:id="stateCodeField" promptText="e.g. 19" styleClass="premium-text-field"/>
-                </VBox>
+                        <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnIndex="0">
+                            <Label text="GST Registration Type" styleClass="details-label"/>
+                            <ComboBox fx:id="gstRegistrationTypeComboBox" styleClass="premium-combo" maxWidth="Infinity"/>
+                        </VBox>
 
-                <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnSpan="2">
-                    <Label text="GST Registration Type" styleClass="details-label"/>
-                    <ComboBox fx:id="gstRegistrationTypeComboBox" styleClass="premium-combo"/>
+                        <VBox fx:id="customerTypeBox" spacing="5" GridPane.rowIndex="2" GridPane.columnIndex="1">
+                            <Label text="Customer Pricing Tier" styleClass="details-label"/>
+                            <ComboBox fx:id="customerTypeComboBox" styleClass="premium-combo" maxWidth="Infinity"/>
+                        </VBox>
+                        
+                        <VBox fx:id="creditLimitBox" spacing="5" GridPane.rowIndex="3" GridPane.columnIndex="0" visible="false" managed="false">
+                            <Label text="Credit Limit" styleClass="details-label"/>
+                            <TextField fx:id="creditLimitField" promptText="0.00" styleClass="premium-text-field"/>
+                        </VBox>
+                        
+                        <VBox fx:id="creditPeriodBox" spacing="5" GridPane.rowIndex="3" GridPane.columnIndex="1" visible="false" managed="false">
+                            <Label text="Credit Period (Days)" styleClass="details-label"/>
+                            <TextField fx:id="creditPeriodDaysField" promptText="e.g. 30" styleClass="premium-text-field"/>
+                        </VBox>
+                        
+                        <VBox spacing="5" GridPane.rowIndex="4" GridPane.columnSpan="2">
+                            <Label text="Address / Locality" styleClass="details-label"/>
+                            <TextField fx:id="addressField" promptText="Full residential address" styleClass="premium-text-field"/>
+                        </VBox>
+                    </GridPane>
                 </VBox>
-                
-                <VBox fx:id="creditLimitBox" spacing="5" GridPane.rowIndex="3" GridPane.columnSpan="2" visible="false" managed="false">
-                    <Label text="Credit Limit" styleClass="details-label"/>
-                    <TextField fx:id="creditLimitField" promptText="0.00" styleClass="premium-text-field"/>
-                </VBox>
-                
-                <VBox spacing="5" GridPane.rowIndex="4" GridPane.columnSpan="2">
-                    <Label text="Address / Locality" styleClass="details-label"/>
-                    <TextField fx:id="addressField" promptText="Full residential address" styleClass="premium-text-field"/>
-                </VBox>
-            </GridPane>
-        </VBox>
-    </VBox>
+            </VBox>
+        </content>
+    </ScrollPane>
 
-    <Region VBox.vgrow="ALWAYS"/>
-
-    <!-- Footer Actions -->
-    <HBox spacing="12" alignment="CENTER_RIGHT" style="-fx-padding: 10 0 0 0;">
+    <!-- Footer Actions (Pinned Bottom — Always Visible) -->
+    <HBox spacing="12" alignment="CENTER_RIGHT" style="-fx-padding: 12 0 0 0; -fx-border-color: -color-border transparent transparent transparent; -fx-border-width: 1 0 0 0;">
         <Button fx:id="customerFormCancelBtn" text="Discard" onAction="#handleCancel" styleClass="secondary-button"/>
         <Button fx:id="customerFormSaveBtn" text="Complete Registration" onAction="#handleSave" styleClass="primary-button"/>
     </HBox>

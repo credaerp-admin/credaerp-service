@@ -44,37 +44,48 @@ public final class SaleCreditNotePrintLayout {
         
         // Keep credit-note line items aligned with the invoice so documents
         // remain easy to compare during a return or audit.
-        List<TransactionPrintDocument.Column> columns = List.of(
-                new TransactionPrintDocument.Column("Sr.", 28, false),
-                new TransactionPrintDocument.Column("Item Name", 180, false),
-                new TransactionPrintDocument.Column("Manuf.", 78, false),
-                new TransactionPrintDocument.Column("Packing", 82, false),
-                new TransactionPrintDocument.Column("Batch", 84, false),
-                new TransactionPrintDocument.Column("Exp", 52, false),
-                new TransactionPrintDocument.Column("MRP", 68, true),
-                new TransactionPrintDocument.Column("QTY.", 42, true),
-                new TransactionPrintDocument.Column("Disc.", 48, true),
-                new TransactionPrintDocument.Column("D.Price", 70, true),
-                new TransactionPrintDocument.Column("GST", 48, true),
-                new TransactionPrintDocument.Column("Amount", 78, true));
+        boolean isPharma = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        List<TransactionPrintDocument.Column> columns = new ArrayList<>();
+        columns.add(new TransactionPrintDocument.Column("Sr.", 28, false));
+        columns.add(new TransactionPrintDocument.Column("Item Name", isPharma ? 180 : 230, false));
+        columns.add(new TransactionPrintDocument.Column(isPharma ? "Manuf." : "Brand", 78, false));
+        columns.add(new TransactionPrintDocument.Column(isPharma ? "Packing" : "Variant", 82, false));
+        if (isPharma) {
+            columns.add(new TransactionPrintDocument.Column("Batch", 84, false));
+            columns.add(new TransactionPrintDocument.Column("Exp", 52, false));
+        }
+        columns.add(new TransactionPrintDocument.Column("MRP", 68, true));
+        columns.add(new TransactionPrintDocument.Column("QTY.", 42, true));
+        columns.add(new TransactionPrintDocument.Column("Disc.", 48, true));
+        columns.add(new TransactionPrintDocument.Column("D.Price", 70, true));
+        columns.add(new TransactionPrintDocument.Column("GST", 48, true));
+        columns.add(new TransactionPrintDocument.Column("Amount", 78, true));
 
         List<List<String>> rows = new ArrayList<>();
         if (creditNote.getItems() != null) {
             int serial = 1;
             for (SaleReturnItem item : creditNote.getItems()) {
-                rows.add(List.of(
-                        String.valueOf(serial++),
-                        PrintDesignSupport.safe(item.getItemName(), "Item"),
-                        PrintDesignSupport.safe(item.getManufacturerName(), "-"),
-                        packing(item),
-                        PrintDesignSupport.safe(item.getBatchNo(), "-"),
-                        item.getExpiryDate() != null ? item.getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "-",
-                        PrintDesignSupport.formatCurrency(item.getMrp()),
-                        quantityDisplay(item),
-                        discountDisplay(item),
-                        PrintDesignSupport.formatCurrency(displayPrice(item)),
-                        percent(item.getTaxPercent()),
-                        PrintDesignSupport.formatCurrency(item.getNetAmount())));
+                String baseName = PrintDesignSupport.safe(item.getItemName(), "Item");
+                String varName = item.getVariantName();
+                String displayName = (varName != null && !varName.isBlank() && !baseName.contains(varName))
+                        ? baseName + " [" + varName + "]"
+                        : baseName;
+                List<String> row = new ArrayList<>();
+                row.add(String.valueOf(serial++));
+                row.add(displayName);
+                row.add(PrintDesignSupport.safe(item.getManufacturerName(), "-"));
+                row.add(isPharma ? packing(item) : PrintDesignSupport.safe(varName, "-"));
+                if (isPharma) {
+                    row.add(PrintDesignSupport.safe(item.getBatchNo(), "-"));
+                    row.add(item.getExpiryDate() != null ? item.getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "-");
+                }
+                row.add(PrintDesignSupport.formatCurrency(item.getMrp()));
+                row.add(quantityDisplay(item));
+                row.add(discountDisplay(item));
+                row.add(PrintDesignSupport.formatCurrency(displayPrice(item)));
+                row.add(percent(item.getTaxPercent()));
+                row.add(PrintDesignSupport.formatCurrency(item.getNetAmount()));
+                rows.add(row);
             }
         }
 

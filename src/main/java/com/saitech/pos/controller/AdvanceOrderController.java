@@ -4,16 +4,20 @@ import com.saitech.pos.dao.AdvanceOrderDAO;
 import com.saitech.pos.dao.CustomerDAO;
 import com.saitech.pos.dao.HeldSaleDAO;
 import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.dao.ItemVariantDAO;
 import com.saitech.pos.model.AdvanceOrder;
 import com.saitech.pos.model.AdvanceOrderItem;
+import com.saitech.pos.model.Customer;
 import com.saitech.pos.model.HeldSale;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.model.ItemBatch;
+import com.saitech.pos.model.ItemVariant;
 import com.saitech.pos.model.SaleItem;
 import com.saitech.pos.model.SalePayment;
 import com.saitech.pos.util.AdvanceOrderWorkflowUtil;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.PosWorkflowContext;
 import com.saitech.pos.util.PrinterUtil;
@@ -87,6 +91,7 @@ public class AdvanceOrderController implements Initializable {
 
     // ── FXML Injections ────────────────────────────────────────────────────
     @FXML private VBox rootPane;
+    @FXML private Label subHeaderLabel;
     @FXML private Label pendingCountBadge;
     @FXML private Label readyCountBadge;
     @FXML private ToggleGroup tabToggleGroup;
@@ -112,6 +117,7 @@ public class AdvanceOrderController implements Initializable {
     // ── DAOs ───────────────────────────────────────────────────────────────
     private final AdvanceOrderDAO advanceOrderDAO = new AdvanceOrderDAO();
     private final ItemDAO         itemDAO         = new ItemDAO();
+    private final ItemVariantDAO  variantDAO      = new ItemVariantDAO();
     private final CustomerDAO     customerDAO     = new CustomerDAO();
     private final HeldSaleDAO     heldSaleDAO     = new HeldSaleDAO();
 
@@ -135,6 +141,14 @@ public class AdvanceOrderController implements Initializable {
                 com.saitech.pos.util.Permission.SALES, rootPane)
                 || !com.saitech.pos.util.LicenseManager.hasFeature(
                 com.saitech.pos.model.LicenseFeature.ADVANCE_ORDERS)) return;
+        if (!FeatureFlags.isPharmacy()) {
+            if (subHeaderLabel != null) {
+                subHeaderLabel.setText("Manage customer future item bookings & pre-orders — track fulfillment, procurement, and collection");
+            }
+            if (colMedicines != null) {
+                colMedicines.setText("Items / Variants");
+            }
+        }
         setupTable();
         setupSearch();
         setupTabs();
@@ -197,7 +211,11 @@ public class AdvanceOrderController implements Initializable {
             List<AdvanceOrderItem> items = c.getValue().getItems();
             if (items == null || items.isEmpty()) return new SimpleStringProperty("Loading...");
             return new SimpleStringProperty(items.stream()
-                .map(i -> i.getItemName() + " (" + i.getQuantity() + ")")
+                .map(i -> {
+                    String variantPart = (i.getVariantName() != null && !i.getVariantName().isBlank())
+                            ? " [" + i.getVariantName() + "]" : "";
+                    return i.getItemName() + variantPart + " (" + i.getQuantity() + ")";
+                })
                 .collect(java.util.stream.Collectors.joining("\n")));
         });
         colMedicines.setCellFactory(col -> new TableCell<>() {
@@ -414,9 +432,10 @@ public class AdvanceOrderController implements Initializable {
     }
 
     private void handleMarkReady(AdvanceOrder order) {
+        String itemTermPlural = FeatureFlags.isPharmacy() ? "medicines" : "items";
         boolean confirmed = AlertUtil.showConfirm("Mark Ready for Pickup",
                 "Mark order " + order.getOrderNo() + " as 'Ready for Pickup'?",
-                "This indicates all medicines are available and the customer can be notified.");
+                "This indicates all " + itemTermPlural + " are available and the customer can be notified.");
         if (!confirmed) return;
 
         AppExecutor.runTask(new javafx.concurrent.Task<Boolean>() {
@@ -608,9 +627,10 @@ public class AdvanceOrderController implements Initializable {
      * The pharmacist can then complete the sale normally.
      */
     private void handleConvertToSale(AdvanceOrder order) {
+        String itemTermPlural = FeatureFlags.isPharmacy() ? "medicines" : "items";
         boolean confirmed = AlertUtil.showConfirm("Convert to Sale",
                 "Convert advance order " + order.getOrderNo() + " to a POS sale?",
-                "The POS terminal will open with all medicines pre-filled. " +
+                "The POS terminal will open with all " + itemTermPlural + " pre-filled. " +
                 "Complete the sale normally and the order will be marked as converted.");
         if (!confirmed) return;
 
@@ -703,16 +723,26 @@ public class AdvanceOrderController implements Initializable {
 
     private List<SaleItem> buildSaleItemsFromAdvanceOrder(AdvanceOrder order) {
         List<SaleItem> saleItems = new ArrayList<>();
+        boolean wholesaleCustomer = isWholesaleCustomer(order);
         for (AdvanceOrderItem orderItem : order.getItems()) {
             if (!orderItem.isActive()) {
                 continue;
             }
-            saleItems.addAll(expandOrderItemToSaleItems(order.getId(), orderItem));
+            saleItems.addAll(expandOrderItemToSaleItems(order.getId(), orderItem, wholesaleCustomer));
         }
         return saleItems;
     }
 
-    private List<SaleItem> expandOrderItemToSaleItems(int advanceOrderId, AdvanceOrderItem orderItem) {
+    private boolean isWholesaleCustomer(AdvanceOrder order) {
+        if (FeatureFlags.isPharmacy() || order == null || order.getCustomerId() <= 0) {
+            return false;
+        }
+        Customer customer = customerDAO.getCustomerById(order.getCustomerId());
+        return customer != null && "WHOLESALE".equalsIgnoreCase(customer.getCustomerType());
+    }
+
+    private List<SaleItem> expandOrderItemToSaleItems(int advanceOrderId, AdvanceOrderItem orderItem,
+                                                      boolean wholesaleCustomer) {
         if (orderItem.getItemId() <= 0) {
             throw new IllegalStateException("Advance order item " + orderItem.getItemName() + " is not linked to item master.");
         }
@@ -720,6 +750,32 @@ public class AdvanceOrderController implements Initializable {
         Item item = itemDAO.getItemById(orderItem.getItemId());
         if (item == null) {
             throw new IllegalStateException("Item " + orderItem.getItemName() + " is no longer available in item master.");
+        }
+
+        if (!FeatureFlags.isPharmacy()) {
+            ItemVariant variant = (orderItem.getVariantId() != null && orderItem.getVariantId() > 0)
+                    ? variantDAO.getVariantById(orderItem.getVariantId())
+                    : null;
+            if (variant != null) {
+                int avail = variant.getCurrentStock() != null ? variant.getCurrentStock() : 0;
+                if (avail < orderItem.getQuantity()) {
+                    throw new IllegalStateException("Insufficient stock for " + item.getName()
+                            + " [" + variant.getDisplayLabel() + "]: available " + avail
+                            + ", ordered " + orderItem.getQuantity() + ".");
+                }
+                return List.of(createSaleItemForRetail(item, variant, orderItem.getQuantity(), wholesaleCustomer));
+            }
+            List<ItemBatch> batches = itemDAO.getBatchesForSale(orderItem.getItemId(), advanceOrderId).stream()
+                    .filter(batch -> POSController.isBatchSellable(batch, LocalDate.now()))
+                    .toList();
+            if (batches.isEmpty()) {
+                int avail = item.getCurrentStock();
+                if (avail < orderItem.getQuantity()) {
+                    throw new IllegalStateException("Insufficient stock for " + item.getName()
+                            + ": available " + avail + ", ordered " + orderItem.getQuantity() + ".");
+                }
+                return List.of(createSaleItemForRetail(item, null, orderItem.getQuantity(), wholesaleCustomer));
+            }
         }
 
         List<ItemBatch> sellableBatches = itemDAO.getBatchesForSale(orderItem.getItemId(), advanceOrderId).stream()
@@ -752,7 +808,7 @@ public class AdvanceOrderController implements Initializable {
                 if (allocatedQty <= 0) {
                     continue;
                 }
-                saleItems.add(createSaleItemFromBatch(item, batch, allocatedQty));
+                saleItems.add(createSaleItemFromBatch(item, batch, allocatedQty, wholesaleCustomer));
                 remainingBatchQuantities.put(receipt.getBatchId(), batchAvailable - allocatedQty);
                 remainingQty -= allocatedQty;
             }
@@ -767,7 +823,7 @@ public class AdvanceOrderController implements Initializable {
             if (allocatedQty <= 0) {
                 continue;
             }
-            saleItems.add(createSaleItemFromBatch(item, batch, allocatedQty));
+            saleItems.add(createSaleItemFromBatch(item, batch, allocatedQty, wholesaleCustomer));
             remainingBatchQuantities.put(batch.getId(), batchAvailable - allocatedQty);
             remainingQty -= allocatedQty;
         }
@@ -780,7 +836,8 @@ public class AdvanceOrderController implements Initializable {
         return saleItems;
     }
 
-    private SaleItem createSaleItemFromBatch(Item item, ItemBatch batch, int quantity) {
+    private SaleItem createSaleItemFromBatch(Item item, ItemBatch batch, int quantity,
+                                             boolean wholesaleCustomer) {
         SaleItem saleItem = new SaleItem();
         saleItem.setItemId(item.getId());
         saleItem.setBatchId(batch.getId());
@@ -804,9 +861,15 @@ public class AdvanceOrderController implements Initializable {
         saleItem.setLooseQuantity(loose);
         saleItem.setUnitRatio(ratio);
         saleItem.setNetContent(item.getPackingDisplay());
-        saleItem.setMrp(batch.getMrp() != null
-                ? batch.getMrp()
-                : (item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO));
+        if (FeatureFlags.isPharmacy()) {
+            saleItem.setMrp(batch.getMrp() != null
+                    ? batch.getMrp()
+                    : (item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO));
+        } else {
+            saleItem.setBarcode(item.getBarcode());
+            saleItem.setTagMrp(POSController.resolveTagMrp(item, null, batch));
+            saleItem.setMrp(POSController.resolveEffectiveBillingRate(item, null, batch, wholesaleCustomer));
+        }
         saleItem.setPurchaseRate(batch.getPurchaseRate() != null
                 ? batch.getPurchaseRate()
                 : (item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO));
@@ -823,6 +886,47 @@ public class AdvanceOrderController implements Initializable {
         saleItem.setTaxAmount(BigDecimal.ZERO);
         saleItem.setPrescriptionRequired(item.isPrescriptionRequired());
         saleItem.setDrugScheduleName(item.getDrugScheduleName());
+        recalculateSaleItemPricing(saleItem);
+        return saleItem;
+    }
+
+    private SaleItem createSaleItemForRetail(Item item, ItemVariant variant, int quantity,
+                                             boolean wholesaleCustomer) {
+        SaleItem saleItem = new SaleItem();
+        saleItem.setItemId(item.getId());
+        saleItem.setBarcode(variant != null && variant.getBarcode() != null ? variant.getBarcode() : item.getBarcode());
+        if (variant != null) {
+            saleItem.setVariantId(variant.getId());
+            saleItem.setVariantName(variant.getDisplayLabel());
+            saleItem.setItemName(item.getName() + " [" + variant.getDisplayLabel() + "]");
+            saleItem.setBatchNo(variant.getSku() != null ? variant.getSku() : "");
+            saleItem.setPurchaseRate(variant.getPurchaseRate() != null ? variant.getPurchaseRate() : BigDecimal.ZERO);
+            saleItem.setAvailableQuantity(variant.getCurrentStock() != null ? variant.getCurrentStock() : 0);
+        } else {
+            saleItem.setItemName(item.getName());
+            saleItem.setBatchNo("");
+            saleItem.setPurchaseRate(item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO);
+            saleItem.setAvailableQuantity(item.getCurrentStock());
+        }
+        saleItem.setTagMrp(POSController.resolveTagMrp(item, variant, null));
+        saleItem.setMrp(POSController.resolveEffectiveBillingRate(item, variant, null, wholesaleCustomer));
+        saleItem.setRackName(item.getRackName());
+        saleItem.setManufacturerName(item.getManufacturerName());
+        saleItem.setHsnCode(item.getHsnCode());
+        saleItem.setQuantity(Math.max(1, quantity));
+        saleItem.setLooseQuantity(0);
+        saleItem.setUnitRatio(BigDecimal.ONE);
+        saleItem.setNetContent(item.getPackingDisplay());
+        saleItem.setDiscountPercent(BigDecimal.ZERO);
+        saleItem.setTaxPercent(item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO);
+        saleItem.setGstSupplyCategory(item.getTaxType() != null
+                ? item.getTaxType()
+                : GstComplianceUtil.SUPPLY_CATEGORY_TAXABLE);
+        saleItem.setItemPrice(BigDecimal.ZERO);
+        saleItem.setCgstAmount(BigDecimal.ZERO);
+        saleItem.setSgstAmount(BigDecimal.ZERO);
+        saleItem.setTaxableValue(BigDecimal.ZERO);
+        saleItem.setTaxAmount(BigDecimal.ZERO);
         recalculateSaleItemPricing(saleItem);
         return saleItem;
     }

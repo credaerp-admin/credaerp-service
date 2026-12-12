@@ -63,6 +63,8 @@ public class CustomerSelectController implements Initializable {
     private Label paginationLabel;
     @FXML
     private Button customerSelectEditBtn, customerSelectNewBtn;
+    @FXML
+    private Button walkInBtn;
 
     private int currentPage = 0;
     private static final int ITEMS_PER_PAGE = 50; // Smaller page for selection dialog
@@ -74,6 +76,15 @@ public class CustomerSelectController implements Initializable {
     private ObservableList<Customer> customerList = FXCollections.observableArrayList();
     private Customer selectedCustomer;
     private Integer pendingSelectionCustomerId;
+    private boolean allowWalkIn = true;
+
+    public void setAllowWalkIn(boolean allowWalkIn) {
+        this.allowWalkIn = allowWalkIn;
+        if (walkInBtn != null) {
+            walkInBtn.setVisible(allowWalkIn);
+            walkInBtn.setManaged(allowWalkIn);
+        }
+    }
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -136,9 +147,9 @@ public class CustomerSelectController implements Initializable {
                 } else {
                     setText(String.format("Rs. %,.2f", item));
                     if (item.compareTo(java.math.BigDecimal.ZERO) > 0) {
-                        setStyle("-fx-text-fill: green; -fx-font-weight: bold;");
+                        setStyle("-fx-text-fill: #dc2626; -fx-font-weight: bold;");
                     } else if (item.compareTo(java.math.BigDecimal.ZERO) < 0) {
-                        setStyle("-fx-text-fill: red; -fx-font-weight: bold;");
+                        setStyle("-fx-text-fill: #16a34a; -fx-font-weight: bold;");
                     } else {
                         setStyle("");
                     }
@@ -251,9 +262,21 @@ public class CustomerSelectController implements Initializable {
         }
     }
 
+    static Customer createWalkInCustomer() {
+        Customer walkIn = new Customer();
+        walkIn.setId(0);
+        walkIn.setName("Walk-in Customer");
+        walkIn.setPhone("N/A");
+        walkIn.setCustomerType("RETAIL");
+        return walkIn;
+    }
+
     @FXML
     private void handleWalkIn() {
-        selectedCustomer = null; // Explicitly no selection
+        if (!allowWalkIn) {
+            return;
+        }
+        selectedCustomer = createWalkInCustomer();
         closeStage();
     }
 
@@ -274,11 +297,12 @@ public class CustomerSelectController implements Initializable {
             Stage dialogStage = new Stage();
             String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
             dialogStage.setTitle(customer == null ? "Register New " + term : "Edit " + term + " Details");
-            dialogStage.initModality(Modality.WINDOW_MODAL);
-            dialogStage.initOwner(customerTable.getScene().getWindow());
+            dialogStage.setResizable(true);
             Scene scene = new Scene(page);
             scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
             dialogStage.setScene(scene);
+            com.saitech.pos.util.UiUtil.configureResponsiveModal(
+                    dialogStage, customerTable.getScene().getWindow(), 670, 680);
 
             CustomerFormController controller = loader.getController();
             controller.setCustomer(customer);

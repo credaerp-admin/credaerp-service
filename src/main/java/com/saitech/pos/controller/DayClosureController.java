@@ -48,6 +48,7 @@ public class DayClosureController implements Initializable {
     @FXML private DatePicker closureDatePicker;
     
     @FXML private Label systemCashLabel;
+    @FXML private Label creditCollectionsLabel;
     @FXML private Label cashWithdrawnLabel;
     @FXML private Label expectedDrawerCashLabel;
     @FXML private Label systemUpiLabel;
@@ -237,6 +238,9 @@ public class DayClosureController implements Initializable {
         
         openingBalanceField.setText(currentClosure.getOpeningBalance().toString());
         systemCashLabel.setText(String.format("Rs. %,.2f", currentClosure.getSystemCash()));
+        if (creditCollectionsLabel != null) {
+            creditCollectionsLabel.setText(String.format("Rs. %,.2f", currentClosure.getCreditCollectedTotal()));
+        }
         if (cashWithdrawnLabel != null) {
             BigDecimal withdrawn = currentClosure.getCashWithdrawn();
             cashWithdrawnLabel.setText(withdrawn.compareTo(BigDecimal.ZERO) > 0 ? String.format("- Rs. %,.2f", withdrawn) : "Rs. 0.00");
@@ -345,19 +349,17 @@ public class DayClosureController implements Initializable {
                 .add(currentClosure.getSystemUpi())
                 .add(currentClosure.getSystemCard())
                 .add(currentClosure.getSystemBankTransfer())
-                .add(currentClosure.getSystemCredit())
                 .add(currentClosure.getSystemOther());
         currentClosure.setSystemTotalExpected(expected);
         systemTotalLabel.setText(String.format("Rs. %,.2f", expected));
 
         if (totalShiftSalesLabel != null) {
-            BigDecimal totalSales = currentClosure.getSystemCash()
+            BigDecimal totalCollected = currentClosure.getSystemCash()
                     .add(currentClosure.getSystemUpi())
                     .add(currentClosure.getSystemCard())
                     .add(currentClosure.getSystemBankTransfer())
-                    .add(currentClosure.getSystemCredit())
                     .add(currentClosure.getSystemOther());
-            totalShiftSalesLabel.setText(String.format("Rs. %,.2f", totalSales));
+            totalShiftSalesLabel.setText(String.format("Rs. %,.2f", totalCollected));
         }
 
         if (expectedDrawerCashLabel != null) {

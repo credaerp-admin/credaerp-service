@@ -83,8 +83,16 @@
                     <Button fx:id="posNavBtn" text="POS Terminal" onAction="#showPOS" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
                         <graphic><Label text="💳" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                     </Button>
+                    <Button fx:id="retailAssistantNavBtn" text="Assistant Bills" onAction="#showRetailAssistantBills" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="🧾" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
                     <Button fx:id="advanceOrderNavBtn" text="Advance Orders" onAction="#showAdvanceOrders" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
                         <graphic><Label text="📋" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="deliveryChallanNavBtn" text="Delivery Challans" onAction="#showDeliveryChallan"
+                            styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT"
+                            visible="false" managed="false">
+                        <graphic><Label text="🚛" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                     </Button>
                     <Button fx:id="customersNavBtn" text="Customers" onAction="#showCustomers" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
                         <graphic><Label text="👥" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
@@ -176,6 +184,9 @@
                     </Button>
                     <Button fx:id="mobileAppNavBtn" text="Install Mobile App" onAction="#showMobileAppDownload" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
                         <graphic><Label text="📲" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    </Button>
+                    <Button fx:id="assistantAppNavBtn" text="Install CredaERP Assistant" onAction="#showAssistantAppDownload" styleClass="nav-button" prefWidth="206" alignment="CENTER_LEFT">
+                        <graphic><Label text="🧾" style="-fx-font-size: 14px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                     </Button>
                 </VBox>
             </VBox>

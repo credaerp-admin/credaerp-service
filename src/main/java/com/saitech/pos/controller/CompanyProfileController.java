@@ -23,6 +23,7 @@ import javafx.scene.control.Spinner;
 import javafx.scene.control.SpinnerValueFactory;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.VBox;
 import javafx.scene.control.TitledPane;
 import javafx.scene.control.ToggleGroup;
 import javafx.stage.Stage;
@@ -68,13 +69,25 @@ public class CompanyProfileController implements Initializable {
     @FXML
     private CheckBox eInvoiceEnabledCheck;
     @FXML
+    private javafx.scene.control.Label drugLicenseLabel;
+    @FXML
     private TextField drugLicenseNoField;
+    @FXML
+    private javafx.scene.control.Label fssaiLabel;
     @FXML
     private TextField fssaiNoField;
     @FXML
     private TextField cinNoField;
     @FXML
     private TextField panNoField;
+    @FXML
+    private javafx.scene.control.Label udyamNoLabel;
+    @FXML
+    private TextField udyamNoField;
+    @FXML
+    private javafx.scene.control.Label tradeLicenseLabel;
+    @FXML
+    private TextField tradeLicenseNoField;
     @FXML
     private TextArea footerMessageField;
     @FXML
@@ -83,6 +96,18 @@ public class CompanyProfileController implements Initializable {
     private CheckBox dayClosureEnforcedCheck;
     @FXML
     private CheckBox showGstOnBillCheck;
+
+    // Apparel Dynamic GST Slab
+    @FXML
+    private VBox apparelSlabBox;
+    @FXML
+    private CheckBox apparelGstSlabEnabledCheck;
+    @FXML
+    private TextField apparelSlabThresholdField;
+    @FXML
+    private TextField apparelLowerTaxPercentField;
+    @FXML
+    private TextField apparelHigherTaxPercentField;
     @FXML
     private CheckBox showLicenseOnBillCheck;
     @FXML
@@ -166,6 +191,28 @@ public class CompanyProfileController implements Initializable {
         }
         if (ownerReportHourSpinner != null) ownerReportHourSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(0,23,6));
         if (ownerReportMinuteSpinner != null) ownerReportMinuteSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(0,59,15));
+
+        // Gate Apparel Dynamic GST Slab box strictly to Clothing & Fashion (not Jewellery/Electronics)
+        if (apparelSlabBox != null) {
+            boolean showApparel = FeatureFlags.getVertical() == com.saitech.pos.model.BusinessVertical.CLOTHING;
+            apparelSlabBox.setVisible(showApparel);
+            apparelSlabBox.setManaged(showApparel);
+        }
+        boolean isPharma = FeatureFlags.isPharmacy();
+        for (javafx.scene.Node n : new javafx.scene.Node[]{
+                drugLicenseLabel, drugLicenseNoField, fssaiLabel, fssaiNoField, showLicenseOnBillCheck}) {
+            if (n != null) {
+                n.setVisible(isPharma);
+                n.setManaged(isPharma);
+            }
+        }
+        for (javafx.scene.Node n : new javafx.scene.Node[]{
+                udyamNoLabel, udyamNoField, tradeLicenseLabel, tradeLicenseNoField}) {
+            if (n != null) {
+                n.setVisible(!isPharma);
+                n.setManaged(!isPharma);
+            }
+        }
         if (ownerReportProviderCombo != null) {
             ownerReportProviderCombo.getItems().add("Gmail");
             ownerReportProviderCombo.setValue("Gmail");
@@ -252,6 +299,8 @@ public class CompanyProfileController implements Initializable {
         setTextSafely(fssaiNoField, settings.getFssaiNo());
         setTextSafely(cinNoField, settings.getCinNo());
         setTextSafely(panNoField, settings.getPanNo());
+        setTextSafely(udyamNoField, settings.getUdyamNo());
+        setTextSafely(tradeLicenseNoField, settings.getTradeLicenseNo());
         setTextSafely(footerMessageField, settings.getFooterMessage());
         if (showGstOnBillCheck != null) {
             showGstOnBillCheck.setSelected(settings.isPrintGst());
@@ -307,6 +356,16 @@ public class CompanyProfileController implements Initializable {
             int saltIndex = settings.getPhonepeSaltIndex() > 0 ? settings.getPhonepeSaltIndex() : 1;
             phonepeSaltIndexSpinner.getValueFactory().setValue(saltIndex);
         }
+
+        if (apparelGstSlabEnabledCheck != null) {
+            apparelGstSlabEnabledCheck.setSelected(settings.isApparelGstSlabEnabled());
+        }
+        setTextSafely(apparelSlabThresholdField, settings.getApparelSlabThreshold() != null
+                ? settings.getApparelSlabThreshold().toPlainString() : "2500.00");
+        setTextSafely(apparelLowerTaxPercentField, settings.getApparelLowerTaxPercent() != null
+                ? settings.getApparelLowerTaxPercent().toPlainString() : "5.00");
+        setTextSafely(apparelHigherTaxPercentField, settings.getApparelHigherTaxPercent() != null
+                ? settings.getApparelHigherTaxPercent().toPlainString() : "18.00");
     }
 
     private void populateOwnerReportSettings(OwnerReportConfiguration c) {
@@ -399,6 +458,8 @@ public class CompanyProfileController implements Initializable {
         if (fssaiNoField != null) fssaiNoField.setDisable(busy);
         if (cinNoField != null) cinNoField.setDisable(busy);
         if (panNoField != null) panNoField.setDisable(busy);
+        if (udyamNoField != null) udyamNoField.setDisable(busy);
+        if (tradeLicenseNoField != null) tradeLicenseNoField.setDisable(busy);
         if (footerMessageField != null) footerMessageField.setDisable(busy);
         if (showGstOnBillCheck != null) showGstOnBillCheck.setDisable(busy);
         if (showLicenseOnBillCheck != null) showLicenseOnBillCheck.setDisable(busy);
@@ -429,6 +490,12 @@ public class CompanyProfileController implements Initializable {
         if (ownerReportProviderCombo != null) ownerReportProviderCombo.setDisable(busy);
         if (ownerReportTestButton != null) ownerReportTestButton.setDisable(busy);
         if (creditOverdueDaysField != null) creditOverdueDaysField.setDisable(busy);
+        // Apparel GST slab fields (must also be disabled during admin lockout)
+        if (apparelGstSlabEnabledCheck != null) apparelGstSlabEnabledCheck.setDisable(busy);
+        if (apparelSlabThresholdField != null) apparelSlabThresholdField.setDisable(busy);
+        if (apparelLowerTaxPercentField != null) apparelLowerTaxPercentField.setDisable(busy);
+        if (apparelHigherTaxPercentField != null) apparelHigherTaxPercentField.setDisable(busy);
+        if (gstFilingSchemeCombo != null) gstFilingSchemeCombo.setDisable(busy);
         if (saveBtn != null) saveBtn.setDisable(busy);
         if (closeBtn != null) closeBtn.setDisable(busy);
     }
@@ -457,7 +524,8 @@ public class CompanyProfileController implements Initializable {
     private void handleSave() {
         // Validate required fields
         if (getTextSafely(pharmacyNameField).isEmpty()) {
-            showAlert("Validation Error", "Pharmacy name is required.");
+            showAlert("Validation Error",
+                    FeatureFlags.isPharmacy() ? "Pharmacy name is required." : "Business name is required.");
             return;
         }
         if (creditOverdueDaysField != null) {
@@ -574,6 +642,8 @@ public class CompanyProfileController implements Initializable {
         snapshot.setFssaiNo(getTextSafely(fssaiNoField));
         snapshot.setCinNo(getTextSafely(cinNoField));
         snapshot.setPanNo(getTextSafely(panNoField));
+        snapshot.setUdyamNo(getTextSafely(udyamNoField));
+        snapshot.setTradeLicenseNo(getTextSafely(tradeLicenseNoField));
         snapshot.setFooterMessage(getTextSafely(footerMessageField));
 
         snapshot.setGstin(snapshot.getGstNo());
@@ -611,6 +681,32 @@ public class CompanyProfileController implements Initializable {
         applyPedSettingsToSnapshot(snapshot);
         snapshot.setGeminiApiKey(getTextSafely(geminiApiKeyField));
         snapshot.setGeminiModel(getTextSafely(geminiModelField));
+
+        snapshot.setApparelGstSlabEnabled(apparelGstSlabEnabledCheck != null && apparelGstSlabEnabledCheck.isSelected());
+        if (apparelSlabThresholdField != null) {
+            String val = getTextSafely(apparelSlabThresholdField).replaceAll("[^0-9.]", "");
+            try {
+                snapshot.setApparelSlabThreshold(val.isEmpty() ? new java.math.BigDecimal("2500.00") : new java.math.BigDecimal(val));
+            } catch (Exception e) {
+                snapshot.setApparelSlabThreshold(new java.math.BigDecimal("2500.00"));
+            }
+        }
+        if (apparelLowerTaxPercentField != null) {
+            String val = getTextSafely(apparelLowerTaxPercentField).replaceAll("[^0-9.]", "");
+            try {
+                snapshot.setApparelLowerTaxPercent(val.isEmpty() ? new java.math.BigDecimal("5.00") : new java.math.BigDecimal(val));
+            } catch (Exception e) {
+                snapshot.setApparelLowerTaxPercent(new java.math.BigDecimal("5.00"));
+            }
+        }
+        if (apparelHigherTaxPercentField != null) {
+            String val = getTextSafely(apparelHigherTaxPercentField).replaceAll("[^0-9.]", "");
+            try {
+                snapshot.setApparelHigherTaxPercent(val.isEmpty() ? new java.math.BigDecimal("18.00") : new java.math.BigDecimal(val));
+            } catch (Exception e) {
+                snapshot.setApparelHigherTaxPercent(new java.math.BigDecimal("18.00"));
+            }
+        }
         return snapshot;
     }
 

@@ -47,15 +47,17 @@ public class FirstBrandingController {
         // used by FeatureFlags. Keep the selector available for shared/developer
         // builds, but make a product installer a single-purpose experience.
         String packagedProduct = System.getProperty("creda.product");
+        String packagedVertical = System.getProperty("creda.vertical");
         boolean packagedProductBuild = isSupportedPackagedProduct(packagedProduct);
+        boolean verticalLockedBySystemProperty = packagedVertical != null && !packagedVertical.isBlank();
         ProductProfile initialProduct = packagedProductBuild
                 ? ProductProfile.fromString(packagedProduct)
                 : ProductProfile.CREDARX; // Preserve the historic first-run Pharmacy default.
         productProfileComboBox.setValue(initialProduct);
-        verticalComboBox.setValue(initialProduct.getDefaultVertical());
+        configureVerticalSelector(initialProduct, packagedVertical);
         productProfileComboBox.valueProperty().addListener((obs, oldProduct, newProduct) -> {
             if (newProduct != null) {
-                verticalComboBox.setValue(newProduct.getDefaultVertical());
+                configureVerticalSelector(newProduct, System.getProperty("creda.vertical"));
             }
         });
 
@@ -63,11 +65,10 @@ public class FirstBrandingController {
             productProfileComboBox.setVisible(false);
             productProfileComboBox.setManaged(false);
         }
-        // Business vertical is a product decision. Keep the field in the
-        // controller for persistence/backward compatibility, but do not expose
-        // a redundant third dropdown in the setup wizard.
-        verticalComboBox.setVisible(false);
-        verticalComboBox.setManaged(false);
+        if (verticalLockedBySystemProperty) {
+            verticalComboBox.setVisible(false);
+            verticalComboBox.setManaged(false);
+        }
         
         // If users already exist, hide the admin setup box
         if (userDAO.hasAnyUsers()) {
@@ -130,6 +131,45 @@ public class FirstBrandingController {
         return product == ProductProfile.CREDARX || product == ProductProfile.CREDARetail;
     }
 
+    private void configureVerticalSelector(ProductProfile product, String packagedVertical) {
+        if (packagedVertical != null && !packagedVertical.isBlank()) {
+            BusinessVertical forced = BusinessVertical.fromString(packagedVertical);
+            verticalComboBox.setItems(FXCollections.observableArrayList(BusinessVertical.values()));
+            verticalComboBox.setValue(forced);
+            verticalComboBox.setVisible(false);
+            verticalComboBox.setManaged(false);
+            return;
+        }
+        if (product == ProductProfile.CREDARetail) {
+            verticalComboBox.setItems(FXCollections.observableArrayList(
+                    BusinessVertical.CLOTHING,
+                    BusinessVertical.JEWELLERY,
+                    BusinessVertical.FOOTWEAR,
+                    BusinessVertical.GENERAL));
+            verticalComboBox.setValue(BusinessVertical.CLOTHING);
+            verticalComboBox.setVisible(true);
+            verticalComboBox.setManaged(true);
+        } else {
+            verticalComboBox.setItems(FXCollections.observableArrayList(BusinessVertical.values()));
+            verticalComboBox.setValue(product != null ? product.getDefaultVertical() : BusinessVertical.PHARMACY);
+            verticalComboBox.setVisible(false);
+            verticalComboBox.setManaged(false);
+        }
+    }
+
+    static BusinessVertical resolveSelectedVertical(ProductProfile selectedProduct,
+                                                    BusinessVertical comboValue,
+                                                    boolean verticalSelectorVisible,
+                                                    String packagedVerticalProperty) {
+        if (packagedVerticalProperty != null && !packagedVerticalProperty.isBlank()) {
+            return BusinessVertical.fromString(packagedVerticalProperty);
+        }
+        if (verticalSelectorVisible && comboValue != null) {
+            return comboValue;
+        }
+        return selectedProduct != null ? selectedProduct.getDefaultVertical() : comboValue;
+    }
+
     @FXML
     private void handleSaveBranding() {
         String pharmacyName = pharmacyNameField.getText().trim();
@@ -139,9 +179,11 @@ public class FirstBrandingController {
         }
 
         ProductProfile selectedProduct = productProfileComboBox.getValue();
-        BusinessVertical selectedVertical = selectedProduct != null
-                ? selectedProduct.getDefaultVertical()
-                : verticalComboBox.getValue();
+        BusinessVertical selectedVertical = resolveSelectedVertical(
+                selectedProduct,
+                verticalComboBox.getValue(),
+                verticalComboBox.isVisible(),
+                System.getProperty("creda.vertical"));
         if (selectedVertical == null) {
             statusLabel.setText("Please select a product profile.");
             return;
@@ -197,6 +239,7 @@ public class FirstBrandingController {
         }
         settings.setPharmacyName(pharmacyName);
         settings.setBusinessVertical(selectedVertical.name());
+        settings.setApparelGstSlabEnabled(selectedVertical == BusinessVertical.CLOTHING);
         
         if (settingsDAO.saveSettings(settings)) {
             // Save or update the Business Profile. Reusing an existing row
@@ -218,6 +261,7 @@ public class FirstBrandingController {
             // Invalidate cache and update context
             CompanySettingsDAO.invalidateCache();
             TenantContext.setCurrentProfile(profile);
+            com.saitech.pos.util.FeatureFlags.init(profile);
             
             // Close window
             Stage stage = (Stage) pharmacyNameField.getScene().getWindow();

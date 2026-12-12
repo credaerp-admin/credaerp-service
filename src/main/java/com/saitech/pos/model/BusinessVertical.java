@@ -10,7 +10,7 @@ public enum BusinessVertical {
             new BusinessCapabilities(false, true, true, false, false, false, false, false, false)),
     CLOTHING("Clothing & Fashion", "👗", "Style Meets Simplicity",
             false, false, false, false, false,
-            new BusinessCapabilities(true, false, false, false, false, false, false, false, true)),
+            new BusinessCapabilities(true, false, false, true, true, true, false, false, true)),
     GROCERY("Grocery & FMCG", "🛒", "Fresh. Fast. Organized.",
             false, true, false, true, false,
             new BusinessCapabilities(false, true, true, false, false, false, false, false, true)),
@@ -31,7 +31,7 @@ public enum BusinessVertical {
             new BusinessCapabilities(false, false, false, false, false, false, false, false, true)),
     JEWELLERY("Jewellery & Accessories", "💍", "Shining Retail Efficiency",
             false, false, false, false, false,
-            new BusinessCapabilities(true, false, false, true, false, false, false, false, true)),
+            new BusinessCapabilities(true, false, false, true, true, true, false, false, true)),
     GENERAL("General Retail", "🏪", "Your Complete POS Solution",
             false, false, false, false, false,
             new BusinessCapabilities(false, false, false, false, false, false, false, false, true));

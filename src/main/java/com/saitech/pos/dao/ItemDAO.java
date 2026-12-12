@@ -67,7 +67,7 @@ public class ItemDAO {
 
     public Item findByBarcode(String barcode) {
         String sql = ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
-                "WHERE i.barcode = ? AND i.is_active = true AND i.tenant_id = ?";
+                "WHERE lower(btrim(i.barcode)) = lower(btrim(?)) AND i.is_active = true AND i.tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -86,11 +86,14 @@ public class ItemDAO {
 
     public com.saitech.pos.model.VariantResolution findVariantByBarcode(String barcode) {
         String sql = ITEM_SELECT_FIELDS + ", iv.id as variant_id, iv.variant_name, iv.sku as variant_sku, " +
-                "iv.barcode as variant_barcode, iv.selling_rate as variant_price, iv.current_stock as variant_stock " +
+                "iv.barcode as variant_barcode, iv.selling_rate as variant_price, iv.current_stock as variant_stock, " +
+                "iv.color as variant_color, iv.size as variant_size, iv.mrp as variant_mrp, " +
+                "iv.purchase_rate as variant_purchase_rate, iv.wholesale_rate as variant_wholesale_rate " +
                 "FROM item_variant iv " +
                 "JOIN item i ON iv.item_id = i.id " +
                 ITEM_DETAIL_JOINS +
-                "WHERE (iv.barcode = ? OR iv.sku = ?) AND i.is_active = true AND iv.is_active = true AND iv.tenant_id = ?";
+                "WHERE (lower(btrim(iv.barcode)) = lower(btrim(?)) OR lower(btrim(iv.sku)) = lower(btrim(?))) "
+                + "AND i.is_active = true AND iv.is_active = true AND iv.tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -107,9 +110,21 @@ public class ItemDAO {
                     variant.setVariantName(rs.getString("variant_name"));
                     variant.setSku(rs.getString("variant_sku"));
                     variant.setBarcode(rs.getString("variant_barcode"));
+                    variant.setColor(rs.getString("variant_color"));
+                    variant.setSize(rs.getString("variant_size"));
+                    variant.setSellingRate(rs.getBigDecimal("variant_price"));
                     variant.setSellingPrice(rs.getBigDecimal("variant_price"));
+                    variant.setMrp(rs.getBigDecimal("variant_mrp") != null ? rs.getBigDecimal("variant_mrp") : item.getMrp());
+                    variant.setPurchaseRate(rs.getBigDecimal("variant_purchase_rate") != null ? rs.getBigDecimal("variant_purchase_rate") : item.getPurchaseRate());
+                    variant.setWholesaleRate(rs.getBigDecimal("variant_wholesale_rate"));
                     variant.setCurrentStock(rs.getInt("variant_stock"));
                     variant.setTenantId(tenantId);
+                    variant.setActive(true);
+                    if (rs.next()) {
+                        logger.error("Ambiguous active variant barcode/SKU '{}' for tenant {}; refusing first-row resolution",
+                                barcode, tenantId);
+                        return null;
+                    }
                     
                     return new com.saitech.pos.model.VariantResolution(item, variant);
                 }
@@ -497,11 +512,16 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
         }
 
         if (success) {
-            CacheManager.removeByPrefix("item_search_" + TenantContext.getCurrentTenantId() + "_");
-            CacheManager.remove("item_all_" + TenantContext.getCurrentTenantId());
+            invalidateItemCaches();
             EventBus.publish(new ItemUpdatedEvent(item));
         }
         return success;
+    }
+
+    public static void invalidateItemCaches() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        CacheManager.removeByPrefix("item_search_" + tenantId + "_");
+        CacheManager.remove("item_all_" + tenantId);
     }
 
     /**
@@ -509,9 +529,21 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
      * exists under the same manufacturer and tenant, excluding {@code excludeId}
      * (pass 0 when creating a new item).
      *
-     * <p>Uniqueness key for the item master: UPPER(name) + manufacturer_id + tenant_id.
+     * <p>For legacy/non-pharmacy callers this preserves the original
+     * name/manufacturer/tenant rule. Pharmacy callers should use the overload
+     * that also supplies pack size and net content.
      */
     public boolean existsByNameAndManufacturer(String name, int manufacturerId, int excludeId) {
+        return existsByNameAndManufacturer(name, manufacturerId, null, null, excludeId);
+    }
+
+    /**
+     * Checks the medicine identity including pack/net-content size. The same
+     * medicine from the same manufacturer may legitimately exist as 100 ml
+     * and 250 ml, but the same name/manufacturer/pack must remain unique.
+     */
+    public boolean existsByNameAndManufacturer(String name, int manufacturerId,
+                                               BigDecimal packSize, String netContent, int excludeId) {
         if (name == null || name.trim().isEmpty()) {
             return false;
         }
@@ -523,6 +555,10 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
         } else {
             // No manufacturer provided — match items that also have no manufacturer
             sql.append("AND manufacturer_id IS NULL ");
+        }
+        if (packSize != null || netContent != null) {
+            sql.append("AND COALESCE(NULLIF(pack_size, 0), NULLIF(ratio, 0), 1) = COALESCE(?, 1) ");
+            sql.append("AND UPPER(BTRIM(COALESCE(net_content, ''))) = UPPER(BTRIM(COALESCE(?, ''))) ");
         }
         if (excludeId > 0) {
             sql.append("AND id <> ? ");
@@ -536,6 +572,11 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
             ps.setString(idx++, name.trim());
             if (manufacturerId > 0) {
                 ps.setInt(idx++, manufacturerId);
+            }
+            if (packSize != null || netContent != null) {
+                ps.setBigDecimal(idx++, packSize != null && packSize.compareTo(BigDecimal.ZERO) > 0
+                        ? packSize : BigDecimal.ONE);
+                ps.setString(idx++, netContent != null ? netContent.trim() : "");
             }
             if (excludeId > 0) {
                 ps.setInt(idx, excludeId);
@@ -559,8 +600,8 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
 
         String sql = "INSERT INTO item (name, barcode, generic_name, hsn_code, brand_id, category_id, " +
                 "manufacturer_id, unit_id, tax_id, reorder_level, current_stock, mrp, purchase_rate, selling_rate, " +
-                "is_prescription_required, drug_schedule_id, ratio, is_loose_sale, net_content, markup_percentage, note, rack_id, style_code, material, gender, cess_percent, tenant_id, pack_size) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "is_prescription_required, drug_schedule_id, ratio, is_loose_sale, net_content, markup_percentage, note, rack_id, style_code, material, gender, cess_percent, tenant_id, pack_size, wholesale_rate, season, gsm, composition, image_path) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
 
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -592,6 +633,11 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
             ps.setBigDecimal(26, item.getCessPercent() != null ? item.getCessPercent() : java.math.BigDecimal.ZERO);
             ps.setInt(27, TenantContext.getCurrentTenantId());
             ps.setBigDecimal(28, item.getEffectivePackSize());
+            ps.setBigDecimal(29, item.getWholesaleRate());
+            ps.setString(30, item.getSeason());
+            ps.setString(31, item.getGsm());
+            ps.setString(32, item.getComposition());
+            ps.setString(33, item.getImagePath());
 
 
             int affected = ps.executeUpdate();
@@ -620,7 +666,7 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
         String sql = "UPDATE item SET name=?, barcode=?, generic_name=?, hsn_code=?, brand_id=?, category_id=?, " +
                 "manufacturer_id=?, unit_id=?, tax_id=?, reorder_level=?, current_stock=?, mrp=?, " +
                 "purchase_rate=?, selling_rate=?, is_prescription_required=?, drug_schedule_id=?, " +
-                "ratio=?, is_loose_sale=?, net_content=?, markup_percentage=?, note=?, rack_id=?, style_code=?, material=?, gender=?, cess_percent=?, pack_size=? " +
+                "ratio=?, is_loose_sale=?, net_content=?, markup_percentage=?, note=?, rack_id=?, style_code=?, material=?, gender=?, cess_percent=?, pack_size=?, wholesale_rate=?, season=?, gsm=?, composition=?, image_path=? " +
                 "WHERE id=? AND tenant_id=?";
 
 
@@ -652,8 +698,13 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
             ps.setString(25, item.getGender());
             ps.setBigDecimal(26, item.getCessPercent() != null ? item.getCessPercent() : java.math.BigDecimal.ZERO);
             ps.setBigDecimal(27, item.getEffectivePackSize());
-            ps.setInt(28, item.getId());
-            ps.setInt(29, TenantContext.getCurrentTenantId());
+            ps.setBigDecimal(28, item.getWholesaleRate());
+            ps.setString(29, item.getSeason());
+            ps.setString(30, item.getGsm());
+            ps.setString(31, item.getComposition());
+            ps.setString(32, item.getImagePath());
+            ps.setInt(33, item.getId());
+            ps.setInt(34, TenantContext.getCurrentTenantId());
 
             // Audit for price changes before update
             BigDecimal oldMrp = null;
@@ -780,10 +831,11 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
         // This allows each batch to carry its own pack configuration independently of
         // the current item master value (e.g. old 10-pack batches and new 15-pack batches
         // can coexist for the same medicine).
-        String sql = "SELECT ib.*, i.name as item_name, i.net_content, " +
+        String sql = "SELECT ib.*, i.name as item_name, i.net_content, u.unit_code as unit_code, " +
                 "COALESCE(NULLIF(ib.pack_size, 0), NULLIF(i.pack_size, 0), i.ratio) as effective_pack_size, " +
                 "i.ratio, v.name as vendor_name FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id " +
+                "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id " +
                 "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = ib.tenant_id " +
                 "WHERE ib.item_id = ? AND ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ? " +
                 "ORDER BY ib.expiry_date, COALESCE(v.name, ''), ib.id";
@@ -808,6 +860,7 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
                     batch.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
                     batch.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                     batch.setNetContent(JdbcUtil.safeGetString(rs, "net_content"));
+                    batch.setUnitCode(JdbcUtil.safeGetString(rs, "unit_code"));
                     // effective_pack_size = ib.pack_size ?? i.pack_size ?? i.ratio
                     BigDecimal psVal = JdbcUtil.safeGetBigDecimal(rs, "effective_pack_size");
                     batch.setPackSize(psVal);
@@ -978,6 +1031,10 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
         copy.setMrp(source.getMrp());
         copy.setNetContent(source.getNetContent());
         copy.setCreatedAt(source.getCreatedAt());
+        // Reservation adjustment must not lose the batch-specific pack size.
+        // POS uses this value to convert the batch's base-unit stock back to
+        // sellable packs after the quantity has been reduced.
+        copy.setPackSize(source.getPackSize());
         return copy;
     }
 
@@ -1069,6 +1126,15 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
         item.setArchivedAt(JdbcUtil.safeGetLocalDateTime(rs, "archived_at"));
         item.setArchivedBy(JdbcUtil.safeGetInt(rs, "archived_by"));
         item.setArchiveReason(JdbcUtil.safeGetString(rs, "archive_reason"));
+        try {
+            item.setWholesaleRate(rs.getBigDecimal("wholesale_rate"));
+        } catch (SQLException ignored) {}
+        try {
+            item.setSeason(rs.getString("season"));
+            item.setGsm(rs.getString("gsm"));
+            item.setComposition(rs.getString("composition"));
+            item.setImagePath(rs.getString("image_path"));
+        } catch (SQLException ignored) {}
 
         return item;
     }
@@ -1081,8 +1147,9 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
         List<ItemBatch> batches = new ArrayList<>();
         LocalDate expiryThreshold = LocalDate.now().plusDays(days);
 
-        StringBuilder sql = new StringBuilder("SELECT ib.*, i.name as item_name, i.net_content, i.pack_size, i.ratio, v.name as vendor_name FROM item_batch ib " +
+        StringBuilder sql = new StringBuilder("SELECT ib.*, i.name as item_name, i.net_content, u.unit_code as unit_code, i.pack_size, i.ratio, v.name as vendor_name FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id " +
+                "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id " +
                 "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = ib.tenant_id " +
                 "WHERE ib.expiry_date <= ? AND ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ? " +
                 "ORDER BY ib.expiry_date ASC NULLS LAST, COALESCE(v.name, ''), ib.id ASC");
@@ -1113,6 +1180,7 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
                     batch.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
                     batch.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                     batch.setNetContent(JdbcUtil.safeGetString(rs, "net_content"));
+                    batch.setUnitCode(JdbcUtil.safeGetString(rs, "unit_code"));
                     BigDecimal psVal = JdbcUtil.safeGetBigDecimal(rs, "pack_size");
                     if (psVal == null || psVal.compareTo(BigDecimal.ONE) <= 0) {
                         psVal = JdbcUtil.safeGetBigDecimal(rs, "ratio");
@@ -1203,10 +1271,12 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
         
         // Use UNION to get both batches and variant-level stock for retail.
         StringBuilder sql = new StringBuilder();
-        sql.append("SELECT batch_id, variant_id, item_id, item_name, variant_name, batch_no, expiry_date, quantity, tenant_id FROM (");
+        sql.append("SELECT batch_id, variant_id, item_id, item_name, variant_name, batch_no, expiry_date, quantity, pack_size, ratio, net_content, unit_code, tenant_id FROM (");
         sql.append("  SELECT ib.id AS batch_id, CAST(NULL AS INTEGER) AS variant_id, ib.item_id, i.name AS item_name, ");
-        sql.append("         CAST(NULL AS VARCHAR) AS variant_name, ib.batch_no, ib.expiry_date, ib.quantity, ib.tenant_id ");
+        sql.append("         CAST(NULL AS VARCHAR) AS variant_name, ib.batch_no, ib.expiry_date, ib.quantity, ");
+        sql.append("         i.pack_size, i.ratio, i.net_content, u.unit_code, ib.tenant_id ");
         sql.append("  FROM item_batch ib JOIN item i ON ib.item_id = i.id AND i.tenant_id = ib.tenant_id ");
+        sql.append("  LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id ");
         sql.append("  WHERE ib.quantity > 0 AND ib.tenant_id = ? ");
         if (!trimmedQuery.isEmpty()) {
             sql.append("  AND (i.name ILIKE ? OR ib.batch_no ILIKE ?) ");
@@ -1214,9 +1284,10 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
         sql.append("  UNION ALL ");
         sql.append("  SELECT CAST(NULL AS INTEGER) AS batch_id, iv.id AS variant_id, iv.item_id, i.name AS item_name, ");
         sql.append("         iv.variant_name, CAST(NULL AS VARCHAR) AS batch_no, CAST(NULL AS DATE) AS expiry_date, ");
-        sql.append("         iv.current_stock AS quantity, iv.tenant_id ");
+        sql.append("         iv.current_stock AS quantity, i.pack_size, i.ratio, i.net_content, u.unit_code, iv.tenant_id ");
         sql.append("  FROM item_variant iv JOIN item i ON iv.item_id = i.id AND i.tenant_id = iv.tenant_id ");
-        sql.append("  WHERE iv.current_stock > 0 AND iv.tenant_id = ? ");
+        sql.append("  LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id ");
+        sql.append("  WHERE iv.current_stock >= 0 AND iv.is_active = true AND iv.tenant_id = ? ");
         if (!trimmedQuery.isEmpty()) {
             sql.append("  AND (i.name ILIKE ? OR iv.variant_name ILIKE ? OR iv.sku ILIKE ?) ");
         }
@@ -1256,6 +1327,15 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
                     item.setVariantName(JdbcUtil.safeGetString(rs, "variant_name"));
                     item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
                     item.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));
+                    String unitCode = JdbcUtil.safeGetString(rs, "unit_code");
+                    BigDecimal stockMult = com.saitech.pos.util.PharmacyQuantityUtil.effectiveStockMultiplier(
+                            JdbcUtil.safeGetBigDecimal(rs, "pack_size"),
+                            JdbcUtil.safeGetBigDecimal(rs, "ratio"),
+                            JdbcUtil.safeGetString(rs, "net_content"),
+                            unitCode,
+                            item.getItemName());
+                    item.setUnitRatio(stockMult);
+                    item.setUnitCode(unitCode);
                     item.setSystemStock(JdbcUtil.safeGetInt(rs, "quantity"));
                     item.setPhysicalStock(JdbcUtil.safeGetInt(rs, "quantity"));
                     item.setDifference(0);
@@ -1674,15 +1754,7 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
         if (categoryName != null && !categoryName.isBlank() && !"All Categories".equalsIgnoreCase(categoryName)) {
             sql.append(" AND EXISTS (SELECT 1 FROM category c WHERE c.id = i.category_id AND c.tenant_id = i.tenant_id AND LOWER(c.name) = ?) ");
         }
-        if (stockStatus != null && !stockStatus.isBlank() && !"All Status".equalsIgnoreCase(stockStatus)) {
-            switch (stockStatus) {
-                case "In Stock" -> sql.append(" AND i.current_stock > i.reorder_level ");
-                case "Low Stock" -> sql.append(" AND i.current_stock > 0 AND i.current_stock <= i.reorder_level ");
-                case "Out of Stock" -> sql.append(" AND i.current_stock <= 0 ");
-                default -> {
-                }
-            }
-        }
+        appendStockStatusClause(sql, stockStatus);
     }
 
     private int bindInventorySearchClauses(PreparedStatement ps, List<InventorySearchClause> clauses, String categoryName, String stockStatus) throws SQLException {
@@ -1712,15 +1784,7 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
         if (categoryName != null && !categoryName.isBlank() && !"All Categories".equalsIgnoreCase(categoryName)) {
             sql.append(" AND EXISTS (SELECT 1 FROM category c WHERE c.id = i.category_id AND c.tenant_id = i.tenant_id AND LOWER(c.name) = ?) ");
         }
-        if (stockStatus != null && !stockStatus.isBlank() && !"All Status".equalsIgnoreCase(stockStatus)) {
-            switch (stockStatus) {
-                case "In Stock" -> sql.append(" AND i.current_stock > i.reorder_level ");
-                case "Low Stock" -> sql.append(" AND i.current_stock > 0 AND i.current_stock <= i.reorder_level ");
-                case "Out of Stock" -> sql.append(" AND i.current_stock <= 0 ");
-                default -> {
-                }
-            }
-        }
+        appendStockStatusClause(sql, stockStatus);
     }
 
     private int bindInventoryPageCriteria(PreparedStatement ps, String searchText, String categoryName, String stockStatus) throws SQLException {
@@ -1777,13 +1841,22 @@ public List<Item> findResolutionCandidates(String searchText, int limit) {
         if (categoryName != null && !categoryName.isBlank() && !"All Categories".equalsIgnoreCase(categoryName)) {
             sql.append(" AND LOWER(COALESCE(c.name, '')) = ? ");
         }
-        if (stockStatus != null && !stockStatus.isBlank() && !"All Status".equalsIgnoreCase(stockStatus)) {
-            switch (stockStatus) {
-                case "In Stock" -> sql.append(" AND i.current_stock > i.reorder_level ");
-                case "Low Stock" -> sql.append(" AND i.current_stock > 0 AND i.current_stock <= i.reorder_level ");
-                case "Out of Stock" -> sql.append(" AND i.current_stock <= 0 ");
-                default -> {
-                }
+        appendStockStatusClause(sql, stockStatus);
+    }
+
+    private static void appendStockStatusClause(StringBuilder sql, String stockStatus) {
+        if (stockStatus == null || stockStatus.isBlank() || "All Status".equalsIgnoreCase(stockStatus)) {
+            return;
+        }
+        switch (stockStatus) {
+            case "Needs Pricing" -> sql.append(
+                    " AND (COALESCE(i.selling_rate, 0) <= 0 AND COALESCE(i.mrp, 0) <= 0 AND COALESCE(i.wholesale_rate, 0) <= 0 " +
+                    "AND NOT EXISTS (SELECT 1 FROM item_variant ivp WHERE ivp.item_id = i.id AND ivp.tenant_id = i.tenant_id " +
+                    "AND COALESCE(ivp.is_active, true) = true AND (COALESCE(ivp.selling_rate, 0) > 0 OR COALESCE(ivp.mrp, 0) > 0 OR COALESCE(ivp.wholesale_rate, 0) > 0))) ");
+            case "In Stock" -> sql.append(" AND i.current_stock > i.reorder_level ");
+            case "Low Stock" -> sql.append(" AND i.current_stock > 0 AND i.current_stock <= i.reorder_level ");
+            case "Out of Stock" -> sql.append(" AND i.current_stock <= 0 ");
+            default -> {
             }
         }
     }

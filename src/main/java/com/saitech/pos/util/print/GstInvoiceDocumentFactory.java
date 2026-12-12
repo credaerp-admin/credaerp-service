@@ -102,6 +102,7 @@ final class GstInvoiceDocumentFactory {
                     GstInvoiceSupport.safe(item.getNetContent(), "-"),
                     quantityDisplay(item),
                     unitDisplay(item),
+                    firstNonBlank(item.getSku(), item.getBarcode()),
                     GstInvoiceSupport.safe(item.getBatchNo(), "-"),
                     GstInvoiceSupport.formatExpiry(item.getExpiryDate()),
                     itemTotal,
@@ -125,8 +126,11 @@ final class GstInvoiceDocumentFactory {
             status = (safeInvoice.getBalanceAmount() != null && safeInvoice.getBalanceAmount().compareTo(BigDecimal.ZERO) > 0)
                     ? "Pending" : "Paid";
         }
-        // Title is always "GST Invoice" — consistent with original POS invoice format.
-        // Payment status is shown in the info fields, not in the document title.
+        boolean isPharmacy = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        String billingMode = safeInvoice.getBillingMode();
+        String salesChannel = safeInvoice.getSalesChannel();
+        // SMART controls the compact retail columns, not the customer-facing
+        // document name.
         String docTitle = "GST Invoice";
 
         return new GstInvoiceDocument(
@@ -155,7 +159,9 @@ final class GstInvoiceDocumentFactory {
                         safeInvoice.isReverseCharge() ? "Yes" : "No",
                         status,
                         GstInvoiceSupport.amount(safeInvoice.getPaidAmount()),
-                        GstInvoiceSupport.amount(safeInvoice.getBalanceAmount())),
+                        GstInvoiceSupport.amount(safeInvoice.getBalanceAmount()),
+                        safeInvoice.getCreditDueDate() != null
+                                ? safeInvoice.getCreditDueDate().toString() : null),
                 lines,
                 new GstInvoiceDocument.SummarySection(
                         lines.size(),
@@ -180,7 +186,9 @@ final class GstInvoiceDocumentFactory {
                         safeInvoice.getIrn(),
                         safeInvoice.getAckNo(),
                         safeInvoice.getAckDate() != null ? GstInvoiceSupport.formatDateTime(safeInvoice.getAckDate()) : null,
-                        safeInvoice.getSignedQrCode()));
+                        safeInvoice.getSignedQrCode()),
+                billingMode,
+                salesChannel);
     }
 
     private static BigDecimal chargeableQuantity(SaleItem item) {
@@ -255,6 +263,15 @@ final class GstInvoiceDocumentFactory {
         BigDecimal unitRatio = item.getUnitRatio();
         if (unitRatio == null || unitRatio.compareTo(BigDecimal.ZERO) <= 0) unitRatio = BigDecimal.ONE;
 
+        if (unitRatio.compareTo(BigDecimal.valueOf(100)) >= 0) {
+            BigDecimal effPacks = com.saitech.pos.util.PharmacyQuantityUtil.computeEffectivePackCount(
+                    item.getQuantity(), item.getLooseQuantity(), unitRatio).stripTrailingZeros();
+            if (item.getFreeQuantity() > 0) {
+                return effPacks.toPlainString() + " (+" + item.getFreeQuantity() + " Free)";
+            }
+            return effPacks.toPlainString();
+        }
+
         int packCount;
         if (unitRatio.compareTo(BigDecimal.ONE) > 0) {
             packCount = unitRatio.intValue();
@@ -305,15 +322,15 @@ final class GstInvoiceDocumentFactory {
     }
 
     private static String discountDisplay(SaleItem item, BigDecimal itemTotal, BigDecimal discountValue) {
-        BigDecimal percent = GstInvoiceSupport.amount(item.getDiscountPercent());
+        BigDecimal manualPct = GstInvoiceSupport.amount(item.getDiscountPercent());
+        BigDecimal schemePct = GstInvoiceSupport.amount(item.getSchemeDiscountPercent());
+        BigDecimal percent = manualPct.max(schemePct);
         if (percent.compareTo(BigDecimal.ZERO) > 0) {
             return percent.stripTrailingZeros().toPlainString() + "%";
         }
-        if (discountValue.compareTo(BigDecimal.ZERO) > 0 && itemTotal.compareTo(BigDecimal.ZERO) > 0) {
-            return discountValue.multiply(new BigDecimal("100"))
-                    .divide(itemTotal, 2, RoundingMode.HALF_UP)
-                    .stripTrailingZeros()
-                    .toPlainString() + "%";
+        BigDecimal flat = GstInvoiceSupport.amount(item.getFlatDiscount());
+        if (flat.compareTo(BigDecimal.ZERO) > 0) {
+            return "Rs. " + flat.setScale(2, RoundingMode.HALF_UP).toPlainString();
         }
         return "0%";
     }

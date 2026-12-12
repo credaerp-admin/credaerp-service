@@ -6,6 +6,7 @@ import com.saitech.pos.model.ColumnType;
 import com.saitech.pos.service.Gstr2bImportService;
 import com.saitech.pos.service.ImsImportService;
 import com.saitech.pos.util.*;
+import com.saitech.pos.util.Capabilities;
 import com.saitech.pos.util.FeatureFlags;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -371,20 +372,22 @@ public class ReportsController implements Initializable {
         sb.append("Discount       : Rs. ").append(invoice.getDiscountAmount()).append("\n");
         sb.append("Net Amount     : Rs. ").append(invoice.getNetAmount()).append("\n\n");
 
+        boolean isPharma = com.saitech.pos.util.FeatureFlags.isPharmacy();
         sb.append("=== ITEMS (").append(invoice.getItems() != null ? invoice.getItems().size() : 0).append(") ===\n");
         sb.append(String.format("%-30s | %-12s | %-8s | %-8s | %-10s\n", 
-                "Item Name", "Batch", "Qty", "Rate", "Net Amt"));
+                "Item Name", isPharma ? "Batch" : "SKU / Var", "Qty", "Rate", "Net Amt"));
         sb.append("-".repeat(80)).append("\n");
         
         if (invoice.getItems() != null) {
             for (com.saitech.pos.model.SaleItem item : invoice.getItems()) {
                 String displayName = item.getItemName();
-                if (item.getVariantName() != null && !item.getVariantName().isEmpty()) {
-                    displayName += " [" + item.getVariantName() + "]";
+                if (item.getVariantName() != null && !item.getVariantName().isEmpty()
+                        && (displayName == null || !displayName.contains(item.getVariantName()))) {
+                    displayName = (displayName != null ? displayName : "Unknown") + " [" + item.getVariantName() + "]";
                 }
                 sb.append(String.format("%-30s | %-12s | %-8s | %-8s | %-10s\n",
                         displayName != null ? (displayName.length() > 28 ? displayName.substring(0, 28) + ".." : displayName) : "Unknown",
-                        item.getBatchNo(),
+                        item.getBatchNo() != null ? item.getBatchNo() : "-",
                         item.getQuantity(),
                         item.getItemPrice(), // Rate
                         item.getNetAmount()
@@ -433,23 +436,47 @@ public class ReportsController implements Initializable {
         sb.append("Discount       : Rs. ").append(selected.getDiscountAmount()).append("\n");
         sb.append("Net Amount     : Rs. ").append(selected.getNetAmount()).append("\n\n");
 
+        boolean isPharma = com.saitech.pos.util.FeatureFlags.isPharmacy();
         sb.append("=== ITEMS (").append(items != null ? items.size() : 0).append(") ===\n");
-        sb.append(String.format("%-25s | %-10s | %-12s | %-10s | %-5s | %-8s | %-8s | %-9s\n", 
-                "Item Name", "HSN", "Batch", "Expiry", "Qty", "Rate", "Tax%", "Net Amt"));
-        sb.append("-".repeat(110)).append("\n");
+        if (isPharma) {
+            sb.append(String.format("%-25s | %-10s | %-12s | %-10s | %-5s | %-8s | %-8s | %-9s\n",
+                    "Item Name", "HSN", "Batch", "Expiry", "Qty", "Rate", "Tax%", "Net Amt"));
+            sb.append("-".repeat(110)).append("\n");
+        } else {
+            sb.append(String.format("%-28s | %-10s | %-14s | %-5s | %-8s | %-8s | %-9s\n",
+                    "Item Name", "HSN", "SKU / Var", "Qty", "Rate", "Tax%", "Net Amt"));
+            sb.append("-".repeat(98)).append("\n");
+        }
         
         if (items != null) {
             for (PurchaseItem item : items) {
-                sb.append(String.format("%-25s | %-10s | %-12s | %-10s | %-5s | %-8s | %-8s | %-9s\n",
-                        item.getItemName() != null ? (item.getItemName().length() > 23 ? item.getItemName().substring(0, 23) + ".." : item.getItemName()) : "Unknown",
-                        item.getHsnCode() != null ? item.getHsnCode() : "-",
-                        item.getBatchNo() != null ? item.getBatchNo() : "-",
-                        item.getExpiryDate() != null ? formatExpiry(item.getExpiryDate()) : "N/A",
-                        String.valueOf(item.getQuantity()),
-                        item.getPurchaseRate() != null ? item.getPurchaseRate() : "0.00",
-                        item.getTaxPercent() != null ? item.getTaxPercent() + "%" : "0%",
-                        item.getNetAmount() != null ? item.getNetAmount() : "0.00"
-                ));
+                String name = item.getItemName() != null ? item.getItemName() : "Unknown";
+                if (isPharma) {
+                    sb.append(String.format("%-25s | %-10s | %-12s | %-10s | %-5s | %-8s | %-8s | %-9s\n",
+                            name.length() > 23 ? name.substring(0, 23) + ".." : name,
+                            item.getHsnCode() != null ? item.getHsnCode() : "-",
+                            item.getBatchNo() != null ? item.getBatchNo() : "-",
+                            item.getExpiryDate() != null ? formatExpiry(item.getExpiryDate()) : "N/A",
+                            String.valueOf(item.getQuantity()),
+                            item.getPurchaseRate() != null ? item.getPurchaseRate() : "0.00",
+                            item.getTaxPercent() != null ? item.getTaxPercent() + "%" : "0%",
+                            item.getNetAmount() != null ? item.getNetAmount() : "0.00"
+                    ));
+                } else {
+                    String skuOrVar = item.getBatchNo() != null && !item.getBatchNo().isBlank()
+                            ? item.getBatchNo()
+                            : "-";
+                    if (skuOrVar.length() > 14) skuOrVar = skuOrVar.substring(0, 12) + "..";
+                    sb.append(String.format("%-28s | %-10s | %-14s | %-5s | %-8s | %-8s | %-9s\n",
+                            name.length() > 26 ? name.substring(0, 26) + ".." : name,
+                            item.getHsnCode() != null ? item.getHsnCode() : "-",
+                            skuOrVar,
+                            String.valueOf(item.getQuantity()),
+                            item.getPurchaseRate() != null ? item.getPurchaseRate() : "0.00",
+                            item.getTaxPercent() != null ? item.getTaxPercent() + "%" : "0%",
+                            item.getNetAmount() != null ? item.getNetAmount() : "0.00"
+                    ));
+                }
             }
         }
         
@@ -635,6 +662,14 @@ public class ReportsController implements Initializable {
         allReports.add(new ReportDefinition("SALES_REGISTER", "Sales Register", "Invoice-level sales ledger for operations review.", "Sale", "Operations workspace", "Standard invoice listing.", false, false, null));
         allReports.add(new ReportDefinition("SALES_REGISTER_SLAB", "Sales Register (Slab-wise)", "Sales grouped by tax rates for GST reconciliation.", "GST Audit Reports", "Compliance workspace", "Verify tax consistency by rate.", false, false, null));
         allReports.add(new ReportDefinition("ITEM_PERFORMANCE", "Item Performance", "Item-wise sales and tax performance view to identify winners, laggards, and pricing patterns.", "Sale", "Operations workspace", "Use for assortment decisions and category level optimization.", false, false, null));
+        if (Capabilities.supportsPartyPricing()) {
+            allReports.add(new ReportDefinition("WHOLESALE_RETAIL_SUMMARY", "Sales by Channel", "Daily Wholesale vs Retail sales split — revenue, discounts, and customer count per channel.", "Sale", "Operations workspace", "Use to monitor B2B wholesale contributions and retail walk-in trends.", false, false, null));
+            allReports.add(new ReportDefinition("SEASONAL_CATEGORY", "Season Report", "Month-wise category and sub-category sales with margin analysis for garment season planning.", "Inventory", "Operations workspace", "Run before each buying season to identify top-performing categories and plan restocking.", false, false, null));
+            allReports.add(new ReportDefinition("CATEGORY_STOCK", "Category Stock", "Current stock-on-hand split by category and sub-category with MRP and cost valuation.", "Inventory", "Operations workspace", "Use to quickly assess category-wise stock health before purchase orders.", false, true, null));
+        }
+        if (Capabilities.supportsDeliveryChallan()) {
+            allReports.add(new ReportDefinition("DELIVERY_CHALLAN_REGISTER", "Delivery Challan Register", "B2B dispatch and approval challan register with status, quantities, values, and linked tax invoices.", "Sale", "Operations workspace", "Track pending approval dispatches and challans awaiting tax invoicing.", false, false, null));
+        }
         if (FeatureFlags.isPharmacy()) {
             allReports.add(new ReportDefinition("DOCTOR_INSIGHTS", "Doctor Insights", "Prescription trend view showing doctor-linked sales contribution and prescribing volume.", "Sale", "Operations workspace", "Useful for relationship tracking and clinical demand trends.", false, false, null));
         }
@@ -646,10 +681,16 @@ public class ReportsController implements Initializable {
         allReports.add(new ReportDefinition("RETURNS_REGISTER", "Returns Register", "Unified view of sales and purchase returns for disputes, stock correction, and audit traceability.", "Procurement", "Operations workspace", "Use during month-end reconciliation to reconcile reverse flows.", false, false, null));
 
         // Standard Inventory Reports
-        allReports.add(new ReportDefinition("STOCK_VALUATION", "Stock Valuation", "Batch-wise cost and MRP valuation (aligned with group stock reports); items without batch rows use master rates.", "Inventory", "Operations workspace", "Helps owners and managers understand locked inventory value.", false, true, null));
+        allReports.add(new ReportDefinition("STOCK_VALUATION", "Stock Valuation",
+                com.saitech.pos.util.FeatureFlags.isPharmacy()
+                        ? "Batch-wise cost and MRP valuation (aligned with group stock reports); items without batch rows use master rates."
+                        : "Variant- and SKU-wise cost and MRP valuation; items without variants use master rates.",
+                "Inventory", "Operations workspace", "Helps owners and managers understand locked inventory value.", false, true, null));
         allReports.add(new ReportDefinition("MOVEMENT_ANALYSIS", "Movement Analysis", "Fast, slow, and non-moving analysis to improve cash flow and reduce dead inventory.", "Inventory", "Operations workspace", "Review weekly to tighten buying decisions and shelf rotation.", false, false, null));
         allReports.add(new ReportDefinition("REORDER_ALERTS", "Reorder Alerts", "Low-stock monitoring report to prevent stock-outs on high-demand items.", "Inventory", "Operations workspace", "Review every morning before raising purchase orders.", false, true, null));
-        allReports.add(new ReportDefinition("EXPIRY_MONITORING", "Expiry Monitoring", "Batch-level expiry risk report to prevent dead stock, regulatory exposure, and quality issues.", "Inventory", "Compliance workspace", "Prioritize expired and near-expiry batches during daily stock rounds.", false, true, null));
+        if (FeatureFlags.isPharmacy()) {
+            allReports.add(new ReportDefinition("EXPIRY_MONITORING", "Expiry Monitoring", "Batch-level expiry risk report to prevent dead stock, regulatory exposure, and quality issues.", "Inventory", "Compliance workspace", "Prioritize expired and near-expiry batches during daily stock rounds.", false, true, null));
+        }
 
         // GST Compliance Reports — unique audit/CA views only
         // (Filing-workflow reports like GSTR-1, GSTR-3B Tie-out, Reconciliation, Readiness,
@@ -702,6 +743,28 @@ public class ReportsController implements Initializable {
             new ExtendedReportMeta("salesSummary", "Sales Summary", "Day-wise sales rollup for revenue review, cashier reconciliation, and management reporting.", "Review daily topline before drilling into invoice-level sales.", "Operations workspace", "Business analytics", "Aggregated from posted sales invoices excluding cancelled bills.", false, new ReportColumn[]{
                 new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Invoices", "invoice_count", 0.078, ColumnType.INTEGER), new ReportColumn("Gross", "gross_amount", 0.104, ColumnType.AMOUNT), new ReportColumn("Discount", "discount_amount", 0.096, ColumnType.AMOUNT), new ReportColumn("Taxable", "total_taxable", 0.096, ColumnType.AMOUNT), new ReportColumn("Tax", "total_tax", 0.087, ColumnType.AMOUNT), new ReportColumn("Net Sales", "total_net", 0.104, ColumnType.AMOUNT)
             }),
+            new ExtendedReportMeta("promotionSummary", "Promotions & Scheme Impact", "Campaign-wise performance showing bills covered, free units gifted, free goods COGS cost, total offer savings, and net revenue.", "Measure ROI and cost of active BOGO, Buy X Get Y Free, % Off, and Flat Discount schemes.", "Operations workspace", "Sales analytics", "Aggregated from sales line items attributed to promotional schemes (excluding cancelled invoices).", false, new ReportColumn[]{
+                new ReportColumn("Offer Name", "offer_name", 0.22, ColumnType.TEXT),
+                new ReportColumn("Type", "offer_type", 0.13, ColumnType.TEXT),
+                new ReportColumn("Bills", "bill_count", 0.07, ColumnType.INTEGER),
+                new ReportColumn("Paid Qty", "paid_qty", 0.09, ColumnType.QTY),
+                new ReportColumn("Free Qty", "free_qty", 0.09, ColumnType.QTY),
+                new ReportColumn("Free Cost (COGS)", "free_stock_cost", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Offer Savings", "promo_savings", 0.14, ColumnType.AMOUNT),
+                new ReportColumn("Net Revenue", "net_revenue", 0.14, ColumnType.AMOUNT)
+            }),
+            new ExtendedReportMeta("salesDiscountAudit", "Outward Discounts & Freebies", "Invoice-line audit of promotional scheme discounts, manual discounts, and free bonus quantities issued to customers.", "Reconcile promotional schemes vs cashier manual discounts.", "Operations workspace", "Sales control", "Derived from non-cancelled sales line items where discount or free quantity > 0.", false, new ReportColumn[]{
+                new ReportColumn("Date", "report_date", 0.09, ColumnType.DATE),
+                new ReportColumn("Invoice No", "invoice_no", 0.10, ColumnType.TEXT),
+                new ReportColumn(term, "customer_name", 0.13, ColumnType.TEXT),
+                new ReportColumn("Item", "item_name", 0.16, ColumnType.TEXT),
+                new ReportColumn("Applied Offer", "offer_name", 0.14, ColumnType.TEXT),
+                new ReportColumn("Paid Qty", "paid_qty", 0.07, ColumnType.QTY),
+                new ReportColumn("Free Qty", "free_qty", 0.07, ColumnType.QTY),
+                new ReportColumn("Offer%", "scheme_pct", 0.06, ColumnType.QTY),
+                new ReportColumn("Disc Amt", "discount_amount", 0.09, ColumnType.AMOUNT),
+                new ReportColumn("Net Amt", "net_amount", 0.09, ColumnType.AMOUNT)
+            }),
             new ExtendedReportMeta("purchaseSummary", "Purchase Summary", "Detailed inward supply register showing vendor references, tax breakdown, and total values.", "Use this for vendor reconciliation and auditing inward supplies.", "Operations workspace", "Procurement control", "Detailed list from posted purchase invoices.", false, new ReportColumn[]{
                 new ReportColumn("Date", "report_date", 0.087, ColumnType.DATE), new ReportColumn("Vendor", "vendor_name", 0.157, ColumnType.TEXT), new ReportColumn("Vendor Inv", "vendor_invoice_no", 0.104, ColumnType.TEXT), new ReportColumn("Sys No", "invoice_no", 0.087, ColumnType.TEXT), new ReportColumn("Gross", "gross_amount", 0.087, ColumnType.AMOUNT), new ReportColumn("Discount", "discount_amount", 0.078, ColumnType.AMOUNT), new ReportColumn("Taxable", "total_taxable", 0.087, ColumnType.AMOUNT), new ReportColumn("Tax", "total_tax", 0.078, ColumnType.AMOUNT), new ReportColumn("Net Amt", "total_net", 0.096, ColumnType.AMOUNT)
             }),
@@ -718,6 +781,15 @@ public class ReportsController implements Initializable {
             }),
             new ExtendedReportMeta("customerLedger", "Customer Ledger", "Receivable ledger showing billed value, receipts, return credits, and running balance by customer.", "Use this for credit follow-up and customer statement printing.", "Operations workspace", "Receivables control", "Combines invoices, customer receipts, and sales-return credits into a running balance view.", false, new ReportColumn[]{
                 new ReportColumn("Date/Time", "txn_date", 0.13, ColumnType.DATETIME), new ReportColumn("Customer", "customer_name", 0.174, ColumnType.TEXT), new ReportColumn("Entry Type", "entry_type", 0.122, ColumnType.TEXT), new ReportColumn("Reference", "reference_no", 0.113, ColumnType.TEXT), new ReportColumn("Debit", "debit", 0.087, ColumnType.AMOUNT), new ReportColumn("Credit", "credit", 0.087, ColumnType.AMOUNT), new ReportColumn("Balance", "running_balance", 0.096, ColumnType.AMOUNT)
+            }),
+            new ExtendedReportMeta("customerReceipts", "Customer Receipts", "Credit recoveries and customer payments collected against pending credit invoices or opening balances.", "Use this on days when previous credit bills are settled (shows Cash/UPI/Bank collected independently of that day's sales).", "Operations workspace", "Receivables control", "Built from customer_payment receipts ordered by payment date.", false, new ReportColumn[]{
+                new ReportColumn("Date", "payment_date", 0.096, ColumnType.DATE),
+                new ReportColumn("Receipt No", "receipt_no", 0.113, ColumnType.TEXT),
+                new ReportColumn(term, "customer_name", 0.191, ColumnType.TEXT),
+                new ReportColumn("Against Invoice", "invoice_no", 0.148, ColumnType.TEXT),
+                new ReportColumn("Mode", "payment_mode", 0.096, ColumnType.TEXT),
+                new ReportColumn("Amount", "amount", 0.104, ColumnType.AMOUNT),
+                new ReportColumn("Notes", "notes", 0.252, ColumnType.TEXT)
             }),
             new ExtendedReportMeta("vendorLedger", "Vendor Ledger", "Payables ledger showing purchase invoices, vendor payments, return credits, and running balance by vendor.", "Use this before settlement cycles and vendor statement review.", "Operations workspace", "Payables control", "Combines purchase invoices, vendor payments, and purchase-return credits into a running balance view.", false, new ReportColumn[]{
                 new ReportColumn("Date/Time", "txn_date", 0.13, ColumnType.DATETIME), new ReportColumn("Vendor", "vendor_name", 0.174, ColumnType.TEXT), new ReportColumn("Entry Type", "entry_type", 0.13, ColumnType.TEXT), new ReportColumn("Vendor Inv", "reference_no", 0.113, ColumnType.TEXT), new ReportColumn("Debit", "debit", 0.087, ColumnType.AMOUNT), new ReportColumn("Credit", "credit", 0.087, ColumnType.AMOUNT), new ReportColumn("Balance", "running_balance", 0.096, ColumnType.AMOUNT)
@@ -1115,6 +1187,10 @@ public class ReportsController implements Initializable {
             case "RETURNS_REGISTER" -> setupReturnColumns();
             case "CREDIT_NOTES" -> setupCreditNoteColumns();
             case "REORDER_ALERTS" -> setupReorderColumns();
+            case "WHOLESALE_RETAIL_SUMMARY" -> setupWholesaleRetailColumns();
+            case "SEASONAL_CATEGORY" -> setupSeasonalCategoryColumns();
+            case "CATEGORY_STOCK" -> setupCategoryStockColumns();
+            case "DELIVERY_CHALLAN_REGISTER" -> setupDeliveryChallanRegisterColumns();
         }
     }
 
@@ -1208,6 +1284,10 @@ public class ReportsController implements Initializable {
             case "TAX_SUMMARY" -> updateReportDataFromResult(reportGenerationService.generateTaxSummaryReport(startDate, endDate));
             case "CREDIT_NOTES" -> updateReportDataFromResult(reportGenerationService.generateCreditNoteReport(startDate, endDate));
             case "REORDER_ALERTS" -> updateReportDataFromResult(reportGenerationService.generateReorderReport());
+            case "WHOLESALE_RETAIL_SUMMARY" -> updateAnalyticsData(new com.saitech.pos.dao.RetailAnalyticsDAO().getWholesaleRetailSummary(startDate, endDate));
+            case "SEASONAL_CATEGORY" -> updateAnalyticsData(new com.saitech.pos.dao.RetailAnalyticsDAO().getSeasonalCategoryReport(startDate, endDate));
+            case "CATEGORY_STOCK" -> updateAnalyticsData(new com.saitech.pos.dao.RetailAnalyticsDAO().getCategoryStockSnapshot());
+            case "DELIVERY_CHALLAN_REGISTER" -> updateAnalyticsData(new com.saitech.pos.dao.RetailAnalyticsDAO().getDeliveryChallanRegister(startDate, endDate));
         }
     }
 
@@ -1266,9 +1346,21 @@ public class ReportsController implements Initializable {
         } else if (id.equals("PURCHASE_REGISTER")) {
             reportTotals = purchaseDAO.getPurchaseInvoiceTotals("", sDT, eDT);
         }
-        
+
         final int count = totalRecordsCount;
-        Platform.runLater(() -> setReportSummaryText(String.format("%s | Records: %d", report.title(), count)));
+        final String summaryLine;
+        if ("DAY_BOOK".equals(id)) {
+            List<Map<String, Object>> receipts = extendedReportDAO.getCustomerReceiptsReport(sDate, eDate);
+            BigDecimal recovered = receipts.stream()
+                    .map(r -> r.get("amount") instanceof BigDecimal bd ? bd : BigDecimal.ZERO)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal netSales = reportTotals.getOrDefault("total_net", BigDecimal.ZERO);
+            summaryLine = String.format("%s | Sales: %d (Rs. %,.2f) | Credit Recovered: %d (Rs. %,.2f)",
+                    report.title(), count, netSales, receipts.size(), recovered);
+        } else {
+            summaryLine = String.format("%s | Records: %d", report.title(), count);
+        }
+        Platform.runLater(() -> setReportSummaryText(summaryLine));
     }
 
     private boolean isPaginatedReport(ReportDefinition report) {
@@ -1327,10 +1419,20 @@ public class ReportsController implements Initializable {
         addColumn("Note", 9, 0.365);
     }
     private void setupSalesColumns() {
-        addColumn("Inv No", 0, 0.096); addColumn("Date", 1, 0.078, ColumnType.DATE); addColumn("Customer", 2, 0.113); addColumn("Phone", 3, 0.087); addColumn("Doctor", 4, 0.096); addColumn("Gross", 5, 0.078, ColumnType.AMOUNT); addColumn("Disc", 6, 0.07, ColumnType.AMOUNT); addColumn("Net", 7, 0.087, ColumnType.AMOUNT);
+        String col4Title = FeatureFlags.isDoctorEnabled() ? "Doctor" : "Ref / Notes";
+        addColumn("Inv No", 0, 0.096); addColumn("Date", 1, 0.078, ColumnType.DATE); addColumn("Customer", 2, 0.113); addColumn("Phone", 3, 0.087); addColumn(col4Title, 4, 0.096); addColumn("Gross", 5, 0.078, ColumnType.AMOUNT); addColumn("Disc", 6, 0.07, ColumnType.AMOUNT); addColumn("Net", 7, 0.087, ColumnType.AMOUNT);
     }
     private void setupInventoryColumns() {
-        addColumn("Med Name", 0, 0.174); addColumn("Net Content", 1, 0.087); addColumn("Batch", 2, 0.087); addColumn("Qty", 3, 0.052, ColumnType.QTY); addColumn("Expiry", 4, 0.078, ColumnType.EXPIRY_DATE); addColumn("Value", 5, 0.087, ColumnType.AMOUNT); addColumn("Status", 6, 0.087);
+        boolean isPharma = FeatureFlags.isPharmacy();
+        addColumn(isPharma ? "Med Name" : "Item Name", 0, 0.174);
+        addColumn(isPharma ? "Net Content" : "Pack / Unit", 1, 0.087);
+        addColumn(isPharma ? "Batch" : "SKU / Lot", 2, 0.087);
+        addColumn("Qty", 3, 0.052, ColumnType.QTY);
+        if (com.saitech.pos.util.Capabilities.requiresExpiryTracking()) {
+            addColumn("Expiry", 4, 0.078, ColumnType.EXPIRY_DATE);
+        }
+        addColumn("Value", 5, 0.087, ColumnType.AMOUNT);
+        addColumn("Status", 6, 0.087);
     }
     private void setupHsnColumns() {
         addColumn("Classification", 0, 0.08);
@@ -1368,7 +1470,7 @@ public class ReportsController implements Initializable {
         addColumn("Ref", 0, 0.07); addColumn("Type", 1, 0.07); addColumn("Date", 2, 0.122, ColumnType.DATETIME); addColumn("Rev", 3, 0.087, ColumnType.AMOUNT); addColumn("Cost", 4, 0.087, ColumnType.AMOUNT); addColumn("Profit", 5, 0.087, ColumnType.AMOUNT);
     }
     private void setupMovementColumns() {
-        addColumn("Med Name", 0, 0.174); addColumn("Stock", 1, 0.07, ColumnType.QTY); addColumn("Sold", 2, 0.07, ColumnType.QTY); addColumn("AvgDaily", 3, 0.078, ColumnType.QTY); addColumn("Status", 4, 0.087);
+        addColumn(FeatureFlags.isPharmacy() ? "Med Name" : "Item Name", 0, 0.174); addColumn("Stock", 1, 0.07, ColumnType.QTY); addColumn("Sold", 2, 0.07, ColumnType.QTY); addColumn("AvgDaily", 3, 0.078, ColumnType.QTY); addColumn("Status", 4, 0.087);
     }
     private void setupDoctorColumns() {
         addColumn("Doctor", 0, 0.174); addColumn("RxCount", 1, 0.07, ColumnType.INTEGER); addColumn("Revenue", 2, 0.096, ColumnType.AMOUNT); addColumn("AvgRxVal", 3, 0.096, ColumnType.AMOUNT);
@@ -1540,14 +1642,73 @@ public class ReportsController implements Initializable {
     private void setupReorderColumns() {
         addColumn("Item", 0, 0.20);
         addColumn("Category", 1, 0.14);
-        addColumn("Manufacturer", 2, 0.16);
+        addColumn(FeatureFlags.isPharmacy() ? "Manufacturer" : "Brand", 2, 0.16);
         addColumn("Stock", 3, 0.09, ColumnType.QTY);
         addColumn("Min Level", 4, 0.09, ColumnType.QTY);
         addColumn("Suggested Order", 5, 0.12, ColumnType.QTY);
         addColumn("Priority", 6, 0.10);
     }
 
-    private void setupExtendedReportColumns(ExtendedReportMeta meta) {
+    // ── Phase 7: Retail Analytics column setups ──────────────────────────────
+
+    private void setupWholesaleRetailColumns() {
+        addColumn("Sale Date",         0, 0.12);
+        addColumn("Channel",           1, 0.10);
+        addColumn("Invoices",          2, 0.08, ColumnType.QTY);
+        addColumn("Gross Revenue ₹",   3, 0.14, ColumnType.AMOUNT);
+        addColumn("Discount ₹",        4, 0.12, ColumnType.AMOUNT);
+        addColumn("Net Revenue ₹",     5, 0.14, ColumnType.AMOUNT);
+        addColumn("Items Sold",        6, 0.10, ColumnType.QTY);
+        addColumn("Customers",         7, 0.10, ColumnType.QTY);
+    }
+
+    private void setupSeasonalCategoryColumns() {
+        addColumn("Month",             0, 0.10);
+        addColumn("Category",          1, 0.16);
+        addColumn("Sub-Category",      2, 0.14);
+        addColumn("Invoices",          3, 0.07, ColumnType.QTY);
+        addColumn("Units",             4, 0.07, ColumnType.QTY);
+        addColumn("Net Revenue ₹",     5, 0.14, ColumnType.AMOUNT);
+        addColumn("Gross Profit ₹",    6, 0.14, ColumnType.AMOUNT);
+        addColumn("Margin %",          7, 0.08);
+    }
+
+    private void setupCategoryStockColumns() {
+        addColumn("Category",          0, 0.18);
+        addColumn("Sub-Category",      1, 0.16);
+        addColumn("SKUs",              2, 0.07, ColumnType.QTY);
+        addColumn("Total Stock",       3, 0.10, ColumnType.QTY);
+        addColumn("Value at MRP ₹",   4, 0.16, ColumnType.AMOUNT);
+        addColumn("Value at Cost ₹",  5, 0.16, ColumnType.AMOUNT);
+    }
+
+    private void setupDeliveryChallanRegisterColumns() {
+        addColumn("Challan No",        0, 0.13);
+        addColumn("Date",              1, 0.10);
+        addColumn("Type",              2, 0.10);
+        addColumn("Customer",          3, 0.19);
+        addColumn("Status",            4, 0.12);
+        addColumn("Total Qty",         5, 0.10, ColumnType.QTY);
+        addColumn("Total Value ₹",     6, 0.13, ColumnType.AMOUNT);
+        addColumn("Linked Invoice",    7, 0.13);
+    }
+
+    /**
+     * Updates the reports table from a plain {@code List<List<String>>} returned
+     * by {@link com.saitech.pos.dao.RetailAnalyticsDAO}.
+     * Runs on Platform thread (called from {@code generateStandardReport} which
+     * itself runs inside {@code AppExecutor.runTask}).
+     */
+    private void updateAnalyticsData(java.util.List<java.util.List<String>> rawRows) {
+        javafx.collections.ObservableList<javafx.collections.ObservableList<String>> data =
+                javafx.collections.FXCollections.observableArrayList();
+        for (java.util.List<String> r : rawRows) {
+            data.add(javafx.collections.FXCollections.observableArrayList(r));
+        }
+        updateReportData(data);
+    }
+
+        private void setupExtendedReportColumns(ExtendedReportMeta meta) {
         for (int i = 0; i < meta.columns().length; i++) {
             ReportColumn c = meta.columns()[i];
             addColumn(c.title(), i, c.width(), c.type());

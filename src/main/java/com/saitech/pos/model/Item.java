@@ -64,9 +64,17 @@ public class Item {
     private String styleCode;
     private String material;
     private String gender;
+    private BigDecimal wholesaleRate;
+    private String season;
+    private String gsm;
+    private String composition;
+    private String imagePath;
 
     // Added field to capture the item's unit code
     private String unitCode;
+    private String variantSummary;
+    private String mrpRangeDisplay;
+    private String salePriceRangeDisplay;
 
     public String getPackingDisplay() {
         String pd = formatPackingDisplay(netContent, unitCode);
@@ -95,7 +103,9 @@ public class Item {
         if (nc.contains(uc) || 
             (uc.equals("TAB") && nc.contains("TABLET")) || 
             (uc.equals("CAP") && nc.contains("CAPSULE")) ||
-            (uc.equals("BOTTLE") && nc.contains("BTL"))) {
+            (uc.equals("BOTTLE") && nc.contains("BTL")) ||
+            (uc.equals("PCS") && (nc.contains("PC") || nc.contains("PIECE"))) ||
+            (uc.equals("PC") && nc.contains("PCS"))) {
             return netContent;
         }
         return netContent + " " + unitCode;
@@ -119,9 +129,23 @@ public class Item {
         String content = netContent == null ? "" : netContent.trim().toUpperCase(java.util.Locale.ENGLISH);
         String evidence = unit + " " + content;
 
+        if (com.saitech.pos.util.PharmacyQuantityUtil.isDecimalUom(unit)) {
+            return true;
+        }
+        if (com.saitech.pos.util.PharmacyQuantityUtil.isWholeContainerStock(unitCode, netContent)) {
+            return false;
+        }
         boolean discreteUnit = unit.matches("TAB(?:LET)?S?|CAP(?:SULE)?S?|PILLS?|PCS?|NOS|STRIP|SACHET|SUPP(?:OSITORY)?");
         if (discreteUnit) {
             return true;
+        }
+
+        if (unit.matches("CM|YD|YARD|ROLL|THAAN|PAIR|SET|SUIT")) {
+            return false;
+        }
+
+        if (unit.matches("BOX|PACK|DOZ(?:EN)?")) {
+            return !evidence.matches(".*\\b(ML|L|LITRE|LITER|MG|MCG|G|GM|KG|MTR|METER|METRE|CM|YD|YARD|PAIR|SET|SUIT)\\b.*");
         }
 
         // A known non-discrete unit (for example ML, BOTTLE, VIAL or GM) is

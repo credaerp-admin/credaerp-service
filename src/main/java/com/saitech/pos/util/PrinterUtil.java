@@ -2,6 +2,7 @@ package com.saitech.pos.util;
 
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.model.AdvanceOrder;
+import com.saitech.pos.model.DeliveryChallan;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.Customer;
 import com.saitech.pos.model.CustomerPayment;
@@ -13,12 +14,15 @@ import com.saitech.pos.model.Shortage;
 import com.saitech.pos.model.Vendor;
 import java.math.BigDecimal;
 
+import com.saitech.pos.model.Quotation;
 import com.saitech.pos.util.print.AdvanceOrderPrintLayout;
 import com.saitech.pos.util.print.CustomerPaymentPrintLayout;
 import com.saitech.pos.util.print.PdfExportRuntime;
 import com.saitech.pos.util.print.PurchaseInvoicePrintLayout;
 import com.saitech.pos.util.print.PurchaseReturnPrintLayout;
 import com.saitech.pos.util.print.PurchaseOrderPrintLayout;
+import com.saitech.pos.util.print.DeliveryChallanPrintLayout;
+import com.saitech.pos.util.print.QuotationPrintLayout;
 import com.saitech.pos.util.print.ReportPrintDocument;
 import com.saitech.pos.util.print.ReportPrintLayout;
 import com.saitech.pos.util.print.SaleCreditNotePrintLayout;
@@ -33,8 +37,10 @@ import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.SnapshotParameters;
 import javafx.scene.image.WritableImage;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.transform.Transform;
 import javafx.stage.Stage;
@@ -47,11 +53,16 @@ import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 
 import org.apache.pdfbox.printing.PDFPageable;
 import org.apache.pdfbox.printing.Orientation;
+import org.apache.pdfbox.rendering.PDFRenderer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.print.PrintServiceLookup;
 import javax.print.PrintService;
+import javax.print.attribute.HashPrintRequestAttributeSet;
+import javax.print.attribute.PrintRequestAttributeSet;
+import javax.print.attribute.standard.PrintQuality;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.awt.print.PrinterException;
 import java.awt.print.PrinterJob;
@@ -80,7 +91,7 @@ public class PrinterUtil {
 
     private static final Logger log = LoggerFactory.getLogger(PrinterUtil.class);
     private static final CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
-    private static final double PREVIEW_PDF_SCALE = 3.0;
+    private static final double PREVIEW_PDF_SCALE = 4.0;
     private static final double EXPORT_PAGE_PADDING = 12.0;
     private static final String APP_CSS_PATH = "/css/style.css";
     private static final float PDF_PAGE_WIDTH = PDRectangle.A4.getWidth();
@@ -107,6 +118,11 @@ public class PrinterUtil {
 
     static boolean isTestMode() {
         return "true".equals(System.getProperty("pos.test.mode"));
+    }
+
+    /** Indicates whether invoice output is configured for an 80mm thermal roll. */
+    public static boolean usesThermalPaper() {
+        return isThermal(getSettings());
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -137,7 +153,48 @@ public class PrinterUtil {
                 ? com.saitech.pos.util.print.InvoicePrintTransformer.createUndiscountedProjection(invoice) 
                 : invoice;
         CompanySettings cs = getSettings();
+        if (isThermal(cs)) {
+            // Preview the exact thermal PDF that Print/PDF/WhatsApp use. This
+            // prevents Smart Billing from showing an A4 preview while the
+            // actual 80mm receipt is rendered differently.
+            return createThermalInvoicePreview(
+                    SaleInvoicePrintLayout.document(effectiveInvoice, cs), cs, effectiveInvoice);
+        }
         return SaleInvoicePrintLayout.build(effectiveInvoice, cs);
+    }
+
+    private static Node createThermalInvoicePreview(TransactionPrintDocument document,
+                                                    CompanySettings settings,
+                                                    SaleInvoice fallbackInvoice) {
+        File temporaryPdf = null;
+        try {
+            temporaryPdf = File.createTempFile("credaerp_thermal_preview_", ".pdf");
+            ThermalPdfExporter.export(document, settings, temporaryPdf);
+            try (PDDocument pdf = PDDocument.load(temporaryPdf)) {
+                if (pdf.getNumberOfPages() == 0) {
+                    return new StackPane();
+                }
+                BufferedImage image = new PDFRenderer(pdf).renderImageWithDPI(0, 120f);
+                WritableImage fxImage = SwingFXUtils.toFXImage(image, null);
+                ImageView imageView = new ImageView(fxImage);
+                imageView.setPreserveRatio(true);
+                imageView.setSmooth(false);
+                StackPane page = new StackPane(imageView);
+                page.setStyle("-fx-background-color: white; -fx-padding: 8;");
+                page.setPrefWidth(fxImage.getWidth() + 16);
+                page.setPrefHeight(fxImage.getHeight() + 16);
+                return page;
+            }
+        } catch (Exception e) {
+            log.error("Failed to build thermal invoice preview", e);
+            // Keep the normal preview as a safe fallback if rasterisation is
+            // unavailable on a particular desktop runtime.
+            return SaleInvoicePrintLayout.build(fallbackInvoice, settings);
+        } finally {
+            if (temporaryPdf != null && temporaryPdf.exists() && !temporaryPdf.delete()) {
+                temporaryPdf.deleteOnExit();
+            }
+        }
     }
 
     /** Returns reusable HTML for browser/email/PDF integrations. */
@@ -323,6 +380,29 @@ public class PrinterUtil {
                 () -> AdvanceOrderPrintLayout.buildPages(order, cs), null);
     }
 
+    // ── Phase 6: Delivery Challan ─────────────────────────────────────────
+
+    /**
+     * Prints a Delivery Challan to the configured printer.
+     * This is a non-fiscal document — no GST is charged on print.
+     */
+    public static void printDeliveryChallan(DeliveryChallan challan) {
+        if (challan == null) return;
+        CompanySettings cs = getSettings();
+        String jobName = challan.getChallanNo() != null ? challan.getChallanNo() : "Delivery_Challan";
+        printTransactionDoc(
+                DeliveryChallanPrintLayout.document(challan, cs),
+                cs,
+                jobName,
+                () -> DeliveryChallanPrintLayout.buildPages(challan, cs),
+                null);
+    }
+
+    public static Node createDeliveryChallanContent(DeliveryChallan challan) {
+        CompanySettings cs = getSettings();
+        return DeliveryChallanPrintLayout.build(challan, cs);
+    }
+
     public static Node createAdvanceOrderContent(AdvanceOrder order) {
         CompanySettings cs = getSettings();
         return AdvanceOrderPrintLayout.build(order, cs);
@@ -351,6 +431,40 @@ public class PrinterUtil {
             log.error("Failed to generate temp PDF for advance order WhatsApp", e);
             return null;
         }
+    }
+
+    public static void printQuotation(Quotation quote, Consumer<Boolean> onComplete) {
+        if (quote == null) { complete(onComplete, false); return; }
+        CompanySettings cs = getSettings();
+        TransactionPrintDocument doc = QuotationPrintLayout.document(quote, cs);
+        String jobName = quote.getQuotationNo() != null ? quote.getQuotationNo() : "Quotation";
+        printTransactionDoc(doc, cs, jobName,
+                () -> QuotationPrintLayout.buildPages(quote, cs), onComplete);
+    }
+
+    public static File generateQuotationPdfTempFile(Quotation quote) {
+        CompanySettings cs = getSettings();
+        try {
+            File tmpFile = File.createTempFile("QUOTE_" + (quote.getQuotationNo() != null ? quote.getQuotationNo().replaceAll("[^a-zA-Z0-9_-]", "") : "Doc") + "_", ".pdf");
+            generateTransactionPdf(
+                    QuotationPrintLayout.document(quote, cs),
+                    cs,
+                    tmpFile,
+                    () -> QuotationPrintLayout.buildPages(quote, cs));
+            return tmpFile;
+        } catch (Exception e) {
+            log.error("Failed to generate temp PDF for quotation", e);
+            return null;
+        }
+    }
+
+    public static void exportQuotationToPdf(Quotation quote, Consumer<Boolean> onComplete) {
+        CompanySettings cs = getSettings();
+        exportTransactionToPdf(
+                QuotationPrintLayout.document(quote, cs),
+                () -> QuotationPrintLayout.buildPages(quote, cs),
+                onComplete,
+                quote.getQuotationNo());
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -636,12 +750,18 @@ public class PrinterUtil {
                     jobName, orientation, document.getPage(0).getMediaBox().getWidth(),
                     document.getPage(0).getMediaBox().getHeight());
 
+            PrintRequestAttributeSet printAttrs = new HashPrintRequestAttributeSet();
+            PrintService activeService = job.getPrintService();
+            if (activeService != null && activeService.isAttributeValueSupported(PrintQuality.HIGH, null, printAttrs)) {
+                printAttrs.add(PrintQuality.HIGH);
+            }
+
             if (cs.isSilentPrint()) {
-                job.print();
+                job.print(printAttrs);
                 log.info("Sent '{}' to default printer silently.", jobName);
             } else {
-                if (job.printDialog()) {
-                    job.print();
+                if (job.printDialog(printAttrs)) {
+                    job.print(printAttrs);
                     log.info("Sent '{}' to selected printer.", jobName);
                 } else {
                     log.info("Print job '{}' cancelled by user.", jobName);
@@ -862,11 +982,55 @@ public class PrinterUtil {
                 params.setFill(Color.WHITE);
                 params.setTransform(Transform.scale(PREVIEW_PDF_SCALE, PREVIEW_PDF_SCALE));
                 root.snapshot(params, image);
-                return SwingFXUtils.fromFXImage(image, null);
+                return toCrispPrintImage(SwingFXUtils.fromFXImage(image, null));
             } finally {
                 renderStage.close();
             }
         });
+    }
+
+    /**
+     * Converts a JavaFX RGBA snapshot into an opaque RGB print bitmap and darkens
+     * neutral gray anti-aliased glyph/border strokes toward pure #000000 black so
+     * physical printers do not halftone-dither text into faint gray dots.
+     */
+    static BufferedImage toCrispPrintImage(BufferedImage src) {
+        if (src == null) {
+            return null;
+        }
+        int width = src.getWidth();
+        int height = src.getHeight();
+        BufferedImage rgb = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = rgb.createGraphics();
+        g.setColor(java.awt.Color.WHITE);
+        g.fillRect(0, 0, width, height);
+        g.drawImage(src, 0, 0, null);
+        g.dispose();
+
+        int[] pixels = rgb.getRGB(0, 0, width, height, null, 0, width);
+        for (int i = 0; i < pixels.length; i++) {
+            int p = pixels[i];
+            int r = (p >> 16) & 0xFF;
+            int gCh = (p >> 8) & 0xFF;
+            int b = p & 0xFF;
+
+            int maxC = Math.max(r, Math.max(gCh, b));
+            int minC = Math.min(r, Math.min(gCh, b));
+            if (maxC >= 232 && minC >= 228) {
+                continue;
+            }
+            if ((maxC - minC) <= 32) {
+                int lum = (r + gCh + b) / 3;
+                if (lum <= 170) {
+                    pixels[i] = 0x000000;
+                } else {
+                    int darkened = Math.min(255, (lum - 170) * 2);
+                    pixels[i] = (darkened << 16) | (darkened << 8) | darkened;
+                }
+            }
+        }
+        rgb.setRGB(0, 0, width, height, pixels, 0, width);
+        return rgb;
     }
 
     private static double resolvePageWidth(Node page) {
@@ -1166,8 +1330,17 @@ public class PrinterUtil {
         try (PDDocument doc = new PDDocument()) {
             float widthPoints = 141.73f; // 50mm
             float heightPoints = 70.86f; // 25mm
+            boolean compactJewelleryTag = false;
             if ("38mm x 25mm".equalsIgnoreCase(labelSize)) {
                 widthPoints = 107.71f;
+            } else if ("Jewellery Rat-Tail (38mm x 15mm)".equalsIgnoreCase(labelSize)) {
+                widthPoints = 107.71f;
+                heightPoints = 42.52f;
+                compactJewelleryTag = true;
+            } else if ("Jewellery Tag (25mm x 15mm)".equalsIgnoreCase(labelSize)) {
+                widthPoints = 70.87f;
+                heightPoints = 42.52f;
+                compactJewelleryTag = true;
             }
 
             String gs1Payload = Gs1BarcodeUtil.buildDataMatrixPayload(barcodeText, batchNo, expiryStr).orElse(null);
@@ -1185,11 +1358,11 @@ public class PrinterUtil {
                 doc.addPage(page);
 
                 try (PDPageContentStream content = new PDPageContentStream(doc, page)) {
-                    // Start 3pt from top (tight medical label margin)
+                    // Start 3pt from top (tight medical/jewellery label margin)
                     float cursorY = heightPoints - 3f;
 
-                    // 1. Business Name (top, 5pt bold, centered)
-                    if (!shopName.isBlank()) {
+                    // 1. Business Name (top, 5pt bold, centered) — omitted on 15mm compact jewellery tags
+                    if (!compactJewelleryTag && !shopName.isBlank()) {
                         String sn = shopName.length() > 26 ? shopName.substring(0, 24) + ".." : shopName;
                         content.beginText();
                         content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 5f);
@@ -1200,17 +1373,21 @@ public class PrinterUtil {
                         cursorY -= 5.5f;
                     }
 
-                    // 2. Product Name (bold, 6.5pt, centered)
+                    // 2. Product Name (bold, centered; compact 5pt & truncated on 15mm jewellery tags)
                     String displayName = name != null ? name : "";
                     if (!displayName.isBlank()) {
-                        if (displayName.length() > 22) displayName = displayName.substring(0, 20) + "..";
+                        int maxLen = compactJewelleryTag ? (widthPoints < 80f ? 12 : 18) : 22;
+                        float fontSize = compactJewelleryTag ? 5f : 6.5f;
+                        if (displayName.length() > maxLen) {
+                            displayName = displayName.substring(0, Math.max(1, maxLen - 2)) + "..";
+                        }
                         content.beginText();
-                        content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 6.5f);
-                        float nameWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(displayName) / 1000f * 6.5f;
+                        content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, fontSize);
+                        float nameWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(displayName) / 1000f * fontSize;
                         content.newLineAtOffset((widthPoints - nameWidth) / 2f, cursorY);
                         content.showText(displayName);
                         content.endText();
-                        cursorY -= 6.5f;
+                        cursorY -= (fontSize + 0.5f);
                     }
 
                     // 3. Details (Batch/Expiry or Size/Color), 5.5pt
@@ -1245,13 +1422,10 @@ public class PrinterUtil {
                         content.drawImage(pdBarcodeImage, (widthPoints - imgWidth) / 2f, imgY, imgWidth, imgHeight);
                     }
 
-                    // 5. Barcode digits + MRP (bottom row, 5pt, one line)
+                    // 5. Barcode digits + Price (bottom row, 5pt, one line)
                     content.beginText();
                     content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 5f);
-                    String bottomText = barcodeText != null ? barcodeText : "";
-                    if (priceStr != null && !priceStr.isBlank()) {
-                        bottomText += "   MRP: Rs." + priceStr;
-                    }
+                    String bottomText = formatBarcodeBottomText(barcodeText, priceStr);
                     float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(bottomText) / 1000f * 5f;
                     content.newLineAtOffset((widthPoints - bottomWidth) / 2f, 3.5f);
                     content.showText(bottomText);
@@ -1260,6 +1434,17 @@ public class PrinterUtil {
             }
             doc.save(outFile);
         }
+    }
+
+    private static String formatBarcodeBottomText(String barcodeText, String priceStr) {
+        String base = barcodeText != null ? barcodeText : "";
+        if (priceStr == null || priceStr.isBlank()) {
+            return base;
+        }
+        if (priceStr.contains("MRP:") || priceStr.contains("Sale:") || priceStr.contains("Price:")) {
+            return base + "   " + priceStr;
+        }
+        return base + "   MRP: Rs." + priceStr;
     }
 
     private static BufferedImage generateBarcodeImage(String data, int width, int height) {
@@ -1414,13 +1599,10 @@ public class PrinterUtil {
                                     content.drawImage(pdBarcodeImage, (widthPoints - imgWidth) / 2f, imgY, imgWidth, imgHeight);
                                 }
 
-                                // 5. Barcode digits + MRP (bottom, one line)
+                                // 5. Barcode digits + Price (bottom, one line)
                                 content.beginText();
                                 content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 5f);
-                                String bottomText = pi.getBarcode() != null ? pi.getBarcode() : "";
-                                if (pi.getPriceStr() != null && !pi.getPriceStr().isBlank()) {
-                                    bottomText += "   MRP: Rs." + pi.getPriceStr();
-                                }
+                                String bottomText = formatBarcodeBottomText(pi.getBarcode(), pi.getPriceStr());
                                 float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(bottomText) / 1000f * 5f;
                                 content.newLineAtOffset((widthPoints - bottomWidth) / 2f, 3.5f);
                                 content.showText(bottomText);
@@ -1613,10 +1795,7 @@ public class PrinterUtil {
                     // 4. Draw Barcode text & Price (Centered, bottom of cell)
                     content.beginText();
                     content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 5.5f);
-                    String bottomText = barcodeText;
-                    if (pi.getPriceStr() != null && !pi.getPriceStr().isBlank()) {
-                        bottomText += "   MRP: Rs." + pi.getPriceStr();
-                    }
+                    String bottomText = formatBarcodeBottomText(barcodeText, pi.getPriceStr());
                     float maxCharsB = labelUsableWidth / 3.3f;
                     if (bottomText.length() > maxCharsB) {
                         bottomText = bottomText.substring(0, Math.max(5, (int) maxCharsB - 3)) + "...";

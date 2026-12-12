@@ -100,6 +100,16 @@ public class CompanySettings {
     // Day Closure & Shift Management Enforcement (false = optional by default)
     private boolean dayClosureEnforced = false;
 
+    // Apparel / Clothing Dynamic GST Slab Settings
+    private boolean apparelGstSlabEnabled = true;
+    private java.math.BigDecimal apparelSlabThreshold = new java.math.BigDecimal("2500.00");
+    private java.math.BigDecimal apparelLowerTaxPercent = new java.math.BigDecimal("5.00");
+    private java.math.BigDecimal apparelHigherTaxPercent = new java.math.BigDecimal("12.00");
+
+    // Retail / Wholesale Clothing Registration Fields
+    private String udyamNo;
+    private String tradeLicenseNo;
+
     /**
      * Get formatted full address for invoice printing
      */
@@ -283,6 +293,12 @@ public class CompanySettings {
         copy.setGeminiApiKey(geminiApiKey);
         copy.setGeminiModel(geminiModel);
         copy.setWhatsappEnabled(whatsappEnabled);
+        copy.setApparelGstSlabEnabled(apparelGstSlabEnabled);
+        copy.setApparelSlabThreshold(apparelSlabThreshold);
+        copy.setApparelLowerTaxPercent(apparelLowerTaxPercent);
+        copy.setApparelHigherTaxPercent(apparelHigherTaxPercent);
+        copy.setUdyamNo(udyamNo);
+        copy.setTradeLicenseNo(tradeLicenseNo);
         return copy;
     }
 

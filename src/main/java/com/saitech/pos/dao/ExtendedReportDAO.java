@@ -389,7 +389,7 @@ public class ExtendedReportDAO {
                 "  SELECT DATE(return_date) AS report_date," +
                 "    0 AS invoice_count," +
                 "    0::numeric AS gross_amount," +
-                "    0::numeric AS discount_amount," +
+                "    -SUM(COALESCE(sri.discount_amount, 0)) AS discount_amount," +
                 "    -SUM(COALESCE(sri.taxable_value, 0)) AS total_taxable," +
                 "    -SUM(COALESCE(sri.tax_amount, 0)) AS total_tax," +
                 "    -SUM(COALESCE(sri.net_amount, 0)) AS total_net" +
@@ -815,11 +815,17 @@ public class ExtendedReportDAO {
         return rows;
     }
 
+    private static final String WHOLE_CONTAINER_SQL =
+            "(((COALESCE(i.net_content, '') ~* '(?i)(?:\\d|\\m)(ml|l|litre|liter|mg|mcg|g|gm|kg|mg/ml|ml/dose|%)\\M' " +
+            "   OR (COALESCE(i.net_content, '') || ' ' || COALESCE(i.name, '')) ~* '(?i)\\m(syrup|syp|solution|soln|suspension|susp|drops?|bottle|btl|vial|amp(?:oule)?|inj(?:ection)?|tube|cream|ointment|gel|lotion|spray|puff|respule|nebule|soap|shampoo|wash|oil|powder|jar)\\M') " +
+            "  AND (COALESCE(i.net_content, '') || ' ' || COALESCE(i.name, '')) !~* '(?i)\\m(tab|cap|pill|pc|tablet|capsule|strip)\\M|[0-9]+(?:\\.[0-9]+)?\\s*''s') " +
+            " OR COALESCE(i.net_content, '') ~* '(?i)(?:\\d|\\m)(mtr|meter|metre|cm|yd|yard|roll|thaan|pair|set|suit)\\M')";
+
     public static final String EFFECTIVE_PACK_SIZE_SQL =
             "(CASE " +
-            "  WHEN (COALESCE(i.net_content, '') ~* '(?i)\\m(ml|l|litre|liter|mg|mcg|g|gm|kg|mg/ml|ml/dose|%)\\M' " +
-            "        OR COALESCE(i.net_content, '') ~* '(?i)\\m(syrup|solution|suspension|drops?|bottle|btl|vial|amp(?:oule)?|inj(?:ection)?|tube|cream|ointment|gel|lotion|spray|puff|respule|nebule)\\M') " +
-            "       AND COALESCE(i.net_content, '') !~* '(?i)\\m(tab|cap|pill|pc|tablet|capsule|strip)\\M|[0-9]+(?:\\.[0-9]+)?\\s*''s' THEN 1.0 " +
+            "  WHEN i.pack_size IS NOT NULL AND i.pack_size >= 100 THEN i.pack_size " +
+            "  WHEN i.ratio IS NOT NULL AND i.ratio >= 100 THEN i.ratio " +
+            "  WHEN " + WHOLE_CONTAINER_SQL + " THEN 1.0 " +
             "  WHEN i.pack_size IS NOT NULL AND i.pack_size > 1 THEN i.pack_size " +
             "  WHEN i.ratio IS NOT NULL AND i.ratio > 1 THEN i.ratio " +
             "  WHEN i.net_content ~* '(?i)[0-9]+\\s*[xX*]\\s*([0-9]+(?:\\.[0-9]+)?)' " +
@@ -838,7 +844,7 @@ public class ExtendedReportDAO {
                 "COUNT(DISTINCT i.id) AS item_count, " +
                 "SUM(COALESCE(ib.quantity, 0)) AS stock_qty, " +
                 "SUM((COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
-                "SUM((COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.mrp, 0)) AS mrp_value " +
+                "SUM((COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(NULLIF(ib.mrp, 0), NULLIF(i.mrp, 0), NULLIF(i.selling_rate, 0), 0)) AS mrp_value " +
                 "FROM item i " +
                 "JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
                 "LEFT JOIN item_group g ON i.item_group_id = g.id AND g.tenant_id = i.tenant_id " +
@@ -883,54 +889,14 @@ public class ExtendedReportDAO {
      *   COST   = STOCK × RATE = total purchase cost
      *   MRP    = STOCK × MRP  = total MRP value
      */
-    public List<Map<String, Object>> getItemWiseStockValuationReport() {
-        List<Map<String, Object>> rows = new ArrayList<>();
-        String valuationMethod = companySettingsDAO.getSettings().getValuationMethod();
-        boolean isWeightedAvg = "WEIGHTED_AVERAGE".equalsIgnoreCase(valuationMethod);
-
+    static String buildStockValuationSql() {
         final String PS_EXPR = EFFECTIVE_PACK_SIZE_SQL;
-
-        String sql;
-        if (isWeightedAvg) {
-            sql = "WITH item_totals AS (" +
-                  "  SELECT i.id AS item_id, i.name AS item_name, " + PS_EXPR + " AS pack_size_eff, " +
-                  "         SUM(ib.quantity)::bigint AS stock_qty_raw, " +
-                  "         SUM(ib.quantity::numeric / " + PS_EXPR + ") AS stock_packs, " +
-                  "         SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
-                  "         SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.mrp, 0)) AS mrp_value, " +
-                  "         CASE WHEN SUM(ib.quantity::numeric / " + PS_EXPR + ") > 0 " +
-                  "              THEN SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.purchase_rate, 0)) / SUM(ib.quantity::numeric / " + PS_EXPR + ")" +
-                  "              ELSE 0 END AS avg_purchase_rate " +
-                  "  FROM item i " +
-                  "  JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
-                  "  WHERE i.tenant_id = ? AND COALESCE(ib.quantity, 0) > 0 " +
-                  "  GROUP BY i.id, i.name, i.pack_size, i.ratio, i.net_content " +
-                  "), master_only AS (" +
-                  "  SELECT i.id AS item_id, i.name AS item_name, " + PS_EXPR + " AS pack_size_eff, " +
-                  "         i.current_stock::bigint AS stock_qty_raw, " +
-                  "         COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + " AS stock_packs, " +
-                  "         (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.purchase_rate, 0) AS cost_value, " +
-                  "         (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.mrp, 0) AS mrp_value, " +
-                  "         COALESCE(i.purchase_rate, 0) AS avg_purchase_rate " +
-                  "  FROM item i " +
-                  "  WHERE i.tenant_id = ? AND COALESCE(i.current_stock, 0) > 0 " +
-                  "    AND NOT EXISTS (" +
-                  "      SELECT 1 FROM item_batch ib2 WHERE ib2.item_id = i.id AND ib2.tenant_id = i.tenant_id AND COALESCE(ib2.quantity, 0) > 0" +
-                  "    )" +
-                  ") " +
-                  "SELECT item_id, item_name, stock_qty_raw, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM item_totals " +
-                  "UNION ALL " +
-                  "SELECT item_id, item_name, stock_qty_raw, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM master_only " +
-                  "ORDER BY item_name";
-        } else {
-            // FIFO / Batch-wise (Standard)
-            sql =
-                "WITH batch_lines AS (" +
+        return "WITH batch_lines AS (" +
                 "  SELECT i.id AS item_id, i.name AS item_name, " + PS_EXPR + " AS pack_size_eff, " +
                 "         SUM(ib.quantity)::bigint AS stock_qty_raw, " +
                 "         SUM(ib.quantity::numeric / " + PS_EXPR + ") AS stock_packs, " +
                 "         SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
-                "         SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.mrp, 0)) AS mrp_value, " +
+                "         SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(NULLIF(ib.mrp, 0), NULLIF(i.mrp, 0), NULLIF(i.selling_rate, 0), 0)) AS mrp_value, " +
                 "         CASE WHEN SUM(ib.quantity::numeric / " + PS_EXPR + ") > 0 " +
                 "              THEN SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.purchase_rate, 0)) / SUM(ib.quantity::numeric / " + PS_EXPR + ")" +
                 "              ELSE 0 END AS avg_purchase_rate " +
@@ -938,28 +904,56 @@ public class ExtendedReportDAO {
                 "  JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
                 "  WHERE i.tenant_id = ? AND COALESCE(ib.quantity, 0) > 0 " +
                 "  GROUP BY i.id, i.name, i.pack_size, i.ratio, i.net_content " +
+                "), variant_lines AS (" +
+                "  SELECT i.id AS item_id, i.name AS item_name, " + PS_EXPR + " AS pack_size_eff, " +
+                "         SUM(iv.current_stock)::bigint AS stock_qty_raw, " +
+                "         SUM(iv.current_stock::numeric / " + PS_EXPR + ") AS stock_packs, " +
+                "         SUM((iv.current_stock::numeric / " + PS_EXPR + ") * COALESCE(NULLIF(iv.purchase_rate, 0), i.purchase_rate, 0)) AS cost_value, " +
+                "         SUM((iv.current_stock::numeric / " + PS_EXPR + ") * COALESCE(NULLIF(iv.mrp, 0), NULLIF(iv.selling_rate, 0), NULLIF(i.mrp, 0), NULLIF(i.selling_rate, 0), 0)) AS mrp_value, " +
+                "         CASE WHEN SUM(iv.current_stock::numeric / " + PS_EXPR + ") > 0 " +
+                "              THEN SUM((iv.current_stock::numeric / " + PS_EXPR + ") * COALESCE(NULLIF(iv.purchase_rate, 0), i.purchase_rate, 0)) / SUM(iv.current_stock::numeric / " + PS_EXPR + ")" +
+                "              ELSE 0 END AS avg_purchase_rate " +
+                "  FROM item i " +
+                "  JOIN item_variant iv ON i.id = iv.item_id AND i.tenant_id = iv.tenant_id " +
+                "  WHERE i.tenant_id = ? AND COALESCE(iv.is_active, true) = true AND COALESCE(iv.current_stock, 0) > 0 " +
+                "    AND NOT EXISTS (" +
+                "      SELECT 1 FROM item_batch ib2 WHERE ib2.item_id = i.id AND ib2.tenant_id = i.tenant_id AND COALESCE(ib2.quantity, 0) > 0" +
+                "    ) " +
+                "  GROUP BY i.id, i.name, i.pack_size, i.ratio, i.net_content " +
                 "), master_only AS (" +
                 "  SELECT i.id AS item_id, i.name AS item_name, " + PS_EXPR + " AS pack_size_eff, " +
                 "         i.current_stock::bigint AS stock_qty_raw, " +
                 "         COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + " AS stock_packs, " +
                 "         (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.purchase_rate, 0) AS cost_value, " +
-                "         (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.mrp, 0) AS mrp_value, " +
+                "         (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(NULLIF(i.mrp, 0), NULLIF(i.selling_rate, 0), 0) AS mrp_value, " +
                 "         COALESCE(i.purchase_rate, 0) AS avg_purchase_rate " +
                 "  FROM item i " +
                 "  WHERE i.tenant_id = ? AND COALESCE(i.current_stock, 0) > 0 " +
                 "    AND NOT EXISTS (" +
                 "      SELECT 1 FROM item_batch ib2 WHERE ib2.item_id = i.id AND ib2.tenant_id = i.tenant_id AND COALESCE(ib2.quantity, 0) > 0" +
+                "    ) " +
+                "    AND NOT EXISTS (" +
+                "      SELECT 1 FROM item_variant iv2 WHERE iv2.item_id = i.id AND iv2.tenant_id = i.tenant_id AND COALESCE(iv2.is_active, true) = true AND COALESCE(iv2.current_stock, 0) > 0" +
                 "    )" +
                 ") " +
                 "SELECT item_id, item_name, stock_qty_raw, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM batch_lines WHERE stock_qty_raw > 0 " +
                 "UNION ALL " +
+                "SELECT item_id, item_name, stock_qty_raw, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM variant_lines WHERE stock_qty_raw > 0 " +
+                "UNION ALL " +
                 "SELECT item_id, item_name, stock_qty_raw, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM master_only WHERE stock_qty_raw > 0 " +
                 "ORDER BY item_name";
-        }
+    }
+
+    public List<Map<String, Object>> getItemWiseStockValuationReport() {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String valuationMethod = companySettingsDAO.getSettings().getValuationMethod();
+        String sql = buildStockValuationSql();
 
         benchmarkQuery("Stock Valuation (" + valuationMethod + ")", sql, ps -> {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
-            ps.setInt(2, TenantContext.getCurrentTenantId());
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(1, tenantId);
+            ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
         });
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -967,6 +961,7 @@ public class ExtendedReportDAO {
             int tenantId = TenantContext.getCurrentTenantId();
             ps.setInt(1, tenantId);
             ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> row = new LinkedHashMap<>();
@@ -999,9 +994,9 @@ public class ExtendedReportDAO {
                 "ib.expiry_date AS expiry_date, " +
                 "COALESCE(ib.quantity, 0)::bigint AS stock_qty, " +
                 "COALESCE(ib.purchase_rate, 0) AS purchase_rate, " +
-                "COALESCE(ib.mrp, 0) AS mrp, " +
+                "COALESCE(NULLIF(ib.mrp, 0), NULLIF(i.mrp, 0), NULLIF(i.selling_rate, 0), 0) AS mrp, " +
                 "((COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
-                "((COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.mrp, 0)) AS mrp_value " +
+                "((COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(NULLIF(ib.mrp, 0), NULLIF(i.mrp, 0), NULLIF(i.selling_rate, 0), 0)) AS mrp_value " +
                 "FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id AND i.tenant_id = ib.tenant_id " +
                 "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = v.tenant_id " +
@@ -1763,7 +1758,8 @@ public class ExtendedReportDAO {
     }
 
     public List<Map<String, Object>> getCustomerLedger(LocalDate startDate, LocalDate endDate) {
-        Map<Integer, BigDecimal> openingBalances = loadCustomerOpeningBalances(startDate);
+        Map<Integer, String> customerNames = new HashMap<>();
+        Map<Integer, BigDecimal> openingBalances = loadCustomerOpeningBalances(startDate, customerNames);
         List<Map<String, Object>> transactions = loadCustomerLedgerTransactions(startDate, endDate);
         return buildRunningLedger(
                 openingBalances,
@@ -1772,7 +1768,8 @@ public class ExtendedReportDAO {
                 "customer_name",
                 "running_balance",
                 "Opening Balance",
-                startDate.atStartOfDay());
+                startDate.atStartOfDay(),
+                customerNames);
     }
 
     public List<Map<String, Object>> getVendorLedger(LocalDate startDate, LocalDate endDate) {
@@ -1951,23 +1948,21 @@ public class ExtendedReportDAO {
         }
         return rows;
     }
+    private static final String SALES_ITEM_QTY_SQL =
+            "SUM(CASE " +
+            "  WHEN " + WHOLE_CONTAINER_SQL + " THEN COALESCE(si.quantity, 0) + COALESCE(si.loose_quantity, 0) " +
+            "  ELSE (COALESCE(si.quantity, 0) * " +
+            "    CASE " +
+            "      WHEN COALESCE(si.unit_ratio, 1) > 1 THEN si.unit_ratio " +
+            "      ELSE " + EFFECTIVE_PACK_SIZE_SQL + " " +
+            "    END) + COALESCE(si.loose_quantity, 0) " +
+            "END) AS total_qty, ";
+
     public List<Map<String, Object>> getBrandWiseSales(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> rows = new ArrayList<>();
         String sql = "SELECT b.name AS brand_name, " +
                 "COUNT(DISTINCT si.sales_id) AS total_bills, " +
-                "SUM((COALESCE(si.quantity, 0) * " +
-                "  CASE " +
-                "    WHEN COALESCE(si.unit_ratio, 1) > 1 THEN si.unit_ratio " +
-                "    WHEN COALESCE(i.pack_size, 1) > 1 THEN i.pack_size " +
-                "    WHEN COALESCE(i.ratio, 1) > 1 THEN i.ratio " +
-                "    WHEN i.net_content ~* '(?i)[0-9]+\\s*[xX*]\\s*([0-9]+(?:\\.[0-9]+)?)' " +
-                "      THEN (substring(i.net_content FROM '(?i)[0-9]+\\s*[xX*]\\s*([0-9]+(?:\\.[0-9]+)?)'))::numeric " +
-                "    WHEN i.net_content ~* '(?i)(?:strip of\\s+)?([0-9]+(?:\\.[0-9]+)?)\\s*(?:tab|cap|pill|pc|tablet|capsule|strip|''s)' " +
-                "      THEN (substring(i.net_content FROM '(?i)(?:strip of\\s+)?([0-9]+(?:\\.[0-9]+)?)\\s*(?:tab|cap|pill|pc|tablet|capsule|strip|''s)'))::numeric " +
-                "    WHEN i.net_content ~* '^[0-9]+' AND i.net_content ~* '(?i)(TAB|CAP|PILL|STRIP|PC)' " +
-                "      THEN (substring(i.net_content FROM '^[0-9]+'))::numeric " +
-                "    ELSE 1 " +
-                "  END) + COALESCE(si.loose_quantity, 0)) AS total_qty, " +
+                SALES_ITEM_QTY_SQL +
                 "SUM(COALESCE(si.taxable_value, 0)) AS total_taxable, " +
                 "SUM(COALESCE(si.tax_amount, 0)) AS total_tax, " +
                 "SUM(COALESCE(si.net_amount, 0) + COALESCE(si.discount_amount, 0)) AS gross_amount, " +
@@ -2011,19 +2006,7 @@ public class ExtendedReportDAO {
         List<Map<String, Object>> rows = new ArrayList<>();
         String sql = "SELECT c.name AS category_name, " +
                 "COUNT(DISTINCT si.sales_id) AS total_bills, " +
-                "SUM((COALESCE(si.quantity, 0) * " +
-                "  CASE " +
-                "    WHEN COALESCE(si.unit_ratio, 1) > 1 THEN si.unit_ratio " +
-                "    WHEN COALESCE(i.pack_size, 1) > 1 THEN i.pack_size " +
-                "    WHEN COALESCE(i.ratio, 1) > 1 THEN i.ratio " +
-                "    WHEN i.net_content ~* '(?i)[0-9]+\\s*[xX*]\\s*([0-9]+(?:\\.[0-9]+)?)' " +
-                "      THEN (substring(i.net_content FROM '(?i)[0-9]+\\s*[xX*]\\s*([0-9]+(?:\\.[0-9]+)?)'))::numeric " +
-                "    WHEN i.net_content ~* '(?i)(?:strip of\\s+)?([0-9]+(?:\\.[0-9]+)?)\\s*(?:tab|cap|pill|pc|tablet|capsule|strip|''s)' " +
-                "      THEN (substring(i.net_content FROM '(?i)(?:strip of\\s+)?([0-9]+(?:\\.[0-9]+)?)\\s*(?:tab|cap|pill|pc|tablet|capsule|strip|''s)'))::numeric " +
-                "    WHEN i.net_content ~* '^[0-9]+' AND i.net_content ~* '(?i)(TAB|CAP|PILL|STRIP|PC)' " +
-                "      THEN (substring(i.net_content FROM '^[0-9]+'))::numeric " +
-                "    ELSE 1 " +
-                "  END) + COALESCE(si.loose_quantity, 0)) AS total_qty, " +
+                SALES_ITEM_QTY_SQL +
                 "SUM(COALESCE(si.taxable_value, 0)) AS total_taxable, " +
                 "SUM(COALESCE(si.tax_amount, 0)) AS total_tax, " +
                 "SUM(COALESCE(si.net_amount, 0) + COALESCE(si.discount_amount, 0)) AS gross_amount, " +
@@ -2139,43 +2122,33 @@ public class ExtendedReportDAO {
         return movements;
     }
 
-    private Map<Integer, BigDecimal> loadCustomerOpeningBalances(LocalDate startDate) {
+    private Map<Integer, BigDecimal> loadCustomerOpeningBalances(LocalDate startDate, Map<Integer, String> customerNames) {
         Map<Integer, BigDecimal> balances = new HashMap<>();
-        // Opening balance = opening_balance on customer record
-        //   + sum of sale invoices before startDate
-        //   - sum of cash/card/UPI collected at billing (from sales_invoice_payment, excluding 'Credit' mode)
-        //   - sum of stand-alone customer receipts before startDate
-        //   - sum of sales return credits before startDate
-        String sql = "SELECT c.id AS customer_id, " +
-                "COALESCE(c.opening_balance, 0) " +
-                "+ COALESCE((SELECT SUM(si.net_amount - COALESCE(si.applied_credit_amount, 0)) FROM sales_invoice si " +
-                "          WHERE si.customer_id = c.id AND si.invoice_date < ? " +
-                "            AND (si.status IS NULL OR si.status != 'Cancelled') AND si.tenant_id = c.tenant_id), 0) " +
-                "- COALESCE((SELECT SUM(sip.amount) FROM sales_invoice_payment sip " +
-                "            JOIN sales_invoice si ON sip.sales_invoice_id = si.id AND si.tenant_id = sip.tenant_id " +
-                "            WHERE si.customer_id = c.id AND si.invoice_date < ? " +
-                "              AND LOWER(sip.payment_mode) != 'credit' " +
-                "              AND (si.status IS NULL OR si.status != 'Cancelled') " +
-                "              AND sip.tenant_id = c.tenant_id), 0) " +
-                "- COALESCE((SELECT SUM(cp.amount) FROM customer_payment cp " +
-                "            WHERE cp.customer_id = c.id AND cp.payment_date < ? AND cp.tenant_id = c.tenant_id), 0) " +
-                "- COALESCE((SELECT SUM(GREATEST(COALESCE(sr.net_amount, 0) - COALESCE(sr.refund_amount, 0), 0)) FROM sales_return sr " +
-                "            JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
-                "            WHERE si.customer_id = c.id AND sr.return_date < ? AND sr.tenant_id = c.tenant_id), 0) AS opening_balance " +
-                "FROM customer c WHERE c.tenant_id = ? AND c.created_at < ?";
+        // SSOT Fix: Compute opening balance directly from the immutable customer_ledger
+        // plus any legacy customer.opening_balance that was not seeded into customer_ledger.
+        String sql = "SELECT c.id AS customer_id, c.name AS customer_name, " +
+                "CASE WHEN EXISTS (" +
+                "    SELECT 1 FROM customer_ledger cl0 " +
+                "    WHERE cl0.customer_id = c.id AND cl0.tenant_id = c.tenant_id " +
+                "      AND UPPER(cl0.transaction_type) = 'OPENING_BALANCE'" +
+                ") THEN 0::numeric ELSE COALESCE(c.opening_balance, 0) END " +
+                "+ COALESCE((SELECT SUM(COALESCE(cl.debit_amount, 0) - COALESCE(cl.credit_amount, 0)) " +
+                "            FROM customer_ledger cl " +
+                "            WHERE cl.customer_id = c.id AND cl.tenant_id = c.tenant_id " +
+                "              AND cl.transaction_date < ?), 0) AS opening_balance " +
+                "FROM customer c WHERE c.tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            Timestamp startTs = Timestamp.valueOf(startDate.atStartOfDay());
-            ps.setTimestamp(1, startTs);
-            ps.setTimestamp(2, startTs);
-            ps.setObject(3, startDate);
-            ps.setTimestamp(4, startTs);
-            ps.setInt(5, TenantContext.getCurrentTenantId());
-            ps.setTimestamp(6, startTs);
+            ps.setObject(1, startDate);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    balances.put(JdbcUtil.safeGetInt(rs, "customer_id"), JdbcUtil.safeGetBigDecimal(rs, "opening_balance"));
+                    int cid = JdbcUtil.safeGetInt(rs, "customer_id");
+                    balances.put(cid, JdbcUtil.safeGetBigDecimal(rs, "opening_balance"));
+                    if (customerNames != null) {
+                        customerNames.put(cid, JdbcUtil.safeGetString(rs, "customer_name"));
+                    }
                 }
             }
         } catch (SQLException e) {
@@ -2186,75 +2159,38 @@ public class ExtendedReportDAO {
 
     private List<Map<String, Object>> loadCustomerLedgerTransactions(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> rows = new ArrayList<>();
-        // UNION 1: Sale Invoices (Debit)
-        // UNION 2: Customer Receipts from customer_payment (stand-alone receipts, Cr)
-        // UNION 3: Sales Return Credits (Cr)
-        // UNION 4: Cash/Card/UPI payments collected at sale time from sales_invoice_payment table
-        //          (NOT si.paid_amount which can be NULL for older invoices)
-        String sql = "SELECT customer_id, customer_name, txn_date, entry_type, reference_no, debit, credit, sort_order FROM (" +
-                "SELECT c.id AS customer_id, c.name AS customer_name, si.invoice_date AS txn_date, " +
-                "  'Sale Invoice' AS entry_type, si.invoice_no AS reference_no, " +
-                "  GREATEST(COALESCE(si.net_amount, 0) - COALESCE(si.applied_credit_amount, 0), 0) AS debit, 0::numeric AS credit, 1 AS sort_order " +
-                "FROM sales_invoice si " +
-                "JOIN customer c ON si.customer_id = c.id AND c.tenant_id = si.tenant_id " +
-                "WHERE si.invoice_date >= ? AND si.invoice_date < ? " +
-                "  AND (si.status IS NULL OR si.status != 'Cancelled') " +
-                "  AND si.tenant_id = ? " +
-                "UNION ALL " +
-                "SELECT c.id AS customer_id, c.name AS customer_name, cp.payment_date::timestamp AS txn_date, " +
-                "  'Customer Receipt' AS entry_type, COALESCE(cp.receipt_no, CONCAT('CPR-', cp.id)) AS reference_no, " +
-                "  0::numeric AS debit, COALESCE(cp.amount, 0) AS credit, 2 AS sort_order " +
-                "FROM customer_payment cp " +
-                "JOIN customer c ON cp.customer_id = c.id AND c.tenant_id = cp.tenant_id " +
-                "WHERE cp.payment_date >= ? AND cp.payment_date < ? " +
-                "  AND cp.tenant_id = ? " +
-                "UNION ALL " +
-                "SELECT c.id AS customer_id, c.name AS customer_name, sr.return_date AS txn_date, " +
-                "  'Sales Return Credit' AS entry_type, sr.return_no AS reference_no, " +
-                "  0::numeric AS debit, GREATEST(COALESCE(sr.net_amount, 0) - COALESCE(sr.refund_amount, 0), 0) AS credit, 3 AS sort_order " +
-                "FROM sales_return sr " +
-                "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
-                "JOIN customer c ON si.customer_id = c.id AND c.tenant_id = sr.tenant_id " +
-                "WHERE sr.return_date >= ? AND sr.return_date < ? " +
-                "  AND sr.tenant_id = ? " +
-                "UNION ALL " +
-                // Use sales_invoice_payment (reliable SSOT for actual cash collected at billing)
-                // Filter out 'Credit' mode payments — those are udhar/credit sales, not cash received
-                "SELECT c.id AS customer_id, c.name AS customer_name, si.invoice_date AS txn_date, " +
-                "  'Invoice Payment' AS entry_type, si.invoice_no AS reference_no, " +
-                "  0::numeric AS debit, COALESCE(sip.cash_collected, 0) AS credit, 4 AS sort_order " +
-                "FROM sales_invoice si " +
-                "JOIN customer c ON si.customer_id = c.id AND c.tenant_id = si.tenant_id " +
-                "JOIN (SELECT sales_invoice_id, SUM(amount) AS cash_collected " +
-                "      FROM sales_invoice_payment " +
-                "      WHERE LOWER(payment_mode) != 'credit' AND tenant_id = ? " +
-                "      GROUP BY sales_invoice_id) sip ON sip.sales_invoice_id = si.id " +
-                "WHERE si.invoice_date >= ? AND si.invoice_date < ? " +
-                "  AND (si.status IS NULL OR si.status != 'Cancelled') " +
-                "  AND si.tenant_id = ? " +
-                ") ledger_txn ORDER BY customer_name ASC, txn_date ASC, sort_order ASC, reference_no ASC";
+        // SSOT Fix: Read directly from customer_ledger (which stores every SALE debit,
+        // billing PAYMENT credit, subsequent customer_payment RECEIPT credit,
+        // ADVANCE_ADJUSTMENT, LOYALTY_REDEMPTION, SALE_RETURN, and SALE_CANCEL reversal).
+        String sql = "SELECT c.id AS customer_id, c.name AS customer_name, " +
+                "COALESCE(cl.created_at, cl.transaction_date::timestamp) AS txn_date, " +
+                "CASE UPPER(COALESCE(cl.transaction_type, '')) " +
+                "  WHEN 'SALE' THEN 'Sale Invoice' " +
+                "  WHEN 'PAYMENT' THEN CASE " +
+                "    WHEN COALESCE(cl.reference_no, '') LIKE 'CPR-%' THEN 'Customer Receipt' " +
+                "    ELSE 'Invoice Payment' END " +
+                "  WHEN 'SALE_RETURN' THEN 'Sales Return Credit' " +
+                "  WHEN 'SALE_CANCEL' THEN 'Sale Cancellation' " +
+                "  WHEN 'ADVANCE_ADJUSTMENT' THEN 'Advance Applied' " +
+                "  WHEN 'LOYALTY_REDEMPTION' THEN 'Loyalty Redeemed' " +
+                "  WHEN 'OPENING_BALANCE' THEN 'Opening Balance' " +
+                "  WHEN 'ADJUSTMENT' THEN 'Balance Adjustment' " +
+                "  ELSE COALESCE(cl.transaction_type, 'Entry') END AS entry_type, " +
+                "COALESCE(NULLIF(cl.reference_no, ''), CONCAT('CL-', cl.id)) AS reference_no, " +
+                "COALESCE(cl.debit_amount, 0) AS debit, " +
+                "COALESCE(cl.credit_amount, 0) AS credit, " +
+                "CASE UPPER(COALESCE(cl.transaction_type, '')) WHEN 'SALE' THEN 1 ELSE 2 END AS sort_order, " +
+                "cl.id AS seq_id " +
+                "FROM customer_ledger cl " +
+                "JOIN customer c ON cl.customer_id = c.id AND c.tenant_id = cl.tenant_id " +
+                "WHERE cl.tenant_id = ? AND cl.transaction_date >= ? AND cl.transaction_date <= ? " +
+                "ORDER BY c.name ASC, cl.transaction_date ASC, cl.id ASC";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            int tenantId = TenantContext.getCurrentTenantId();
-            int idx = 1;
-            // UNION 1 - Sale Invoice date range
-            ps.setTimestamp(idx++, Timestamp.valueOf(startDate.atStartOfDay()));
-            ps.setTimestamp(idx++, Timestamp.valueOf(endDate.plusDays(1).atStartOfDay()));
-            ps.setInt(idx++, tenantId);
-            // UNION 2 - Customer Payment date range
-            ps.setObject(idx++, startDate);
-            ps.setObject(idx++, endDate.plusDays(1));
-            ps.setInt(idx++, tenantId);
-            // UNION 3 - Sales Return date range
-            ps.setTimestamp(idx++, Timestamp.valueOf(startDate.atStartOfDay()));
-            ps.setTimestamp(idx++, Timestamp.valueOf(endDate.plusDays(1).atStartOfDay()));
-            ps.setInt(idx++, tenantId);
-            // UNION 4 - Invoice Payment via sales_invoice_payment
-            ps.setInt(idx++, tenantId);  // for the sub-query tenant filter
-            ps.setTimestamp(idx++, Timestamp.valueOf(startDate.atStartOfDay()));
-            ps.setTimestamp(idx++, Timestamp.valueOf(endDate.plusDays(1).atStartOfDay()));
-            ps.setInt(idx++, tenantId);
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setObject(2, startDate);
+            ps.setObject(3, endDate);
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -2267,11 +2203,47 @@ public class ExtendedReportDAO {
                     row.put("debit", JdbcUtil.safeGetBigDecimal(rs, "debit"));
                     row.put("credit", JdbcUtil.safeGetBigDecimal(rs, "credit"));
                     row.put("sort_order", JdbcUtil.safeGetInt(rs, "sort_order"));
+                    row.put("seq_id", JdbcUtil.safeGetInt(rs, "seq_id"));
                     rows.add(row);
                 }
             }
         } catch (SQLException e) {
             logger.error("Error loading customer ledger transactions", e);
+        }
+        return rows;
+    }
+
+    public List<Map<String, Object>> getCustomerReceiptsReport(LocalDate startDate, LocalDate endDate) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql = "SELECT cp.payment_date, cp.receipt_no, c.name AS customer_name, " +
+                "COALESCE(si.invoice_no, 'Account Balance (FIFO)') AS invoice_no, " +
+                "cp.payment_mode, cp.amount, COALESCE(cp.notes, '') AS notes " +
+                "FROM customer_payment cp " +
+                "JOIN customer c ON cp.customer_id = c.id AND c.tenant_id = cp.tenant_id " +
+                "LEFT JOIN sales_invoice si ON cp.sales_invoice_id = si.id AND si.tenant_id = cp.tenant_id " +
+                "WHERE cp.tenant_id = ? AND cp.payment_date >= ? AND cp.payment_date <= ? " +
+                "ORDER BY cp.payment_date DESC, cp.id DESC";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setObject(2, startDate);
+            ps.setObject(3, endDate);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("payment_date", JdbcUtil.safeGetLocalDate(rs, "payment_date"));
+                    row.put("receipt_no", JdbcUtil.safeGetString(rs, "receipt_no"));
+                    row.put("customer_name", JdbcUtil.safeGetString(rs, "customer_name"));
+                    row.put("invoice_no", JdbcUtil.safeGetString(rs, "invoice_no"));
+                    row.put("payment_mode", JdbcUtil.safeGetString(rs, "payment_mode"));
+                    row.put("amount", JdbcUtil.safeGetBigDecimal(rs, "amount"));
+                    row.put("notes", JdbcUtil.safeGetString(rs, "notes"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error loading customer receipts report", e);
         }
         return rows;
     }
@@ -2391,6 +2363,17 @@ public class ExtendedReportDAO {
                                                          String balanceKey,
                                                          String openingLabel,
                                                          LocalDateTime openingTimestamp) {
+        return buildRunningLedger(openingBalances, transactions, idKey, nameKey, balanceKey, openingLabel, openingTimestamp, null);
+    }
+
+    private List<Map<String, Object>> buildRunningLedger(Map<Integer, BigDecimal> openingBalances,
+                                                         List<Map<String, Object>> transactions,
+                                                         String idKey,
+                                                         String nameKey,
+                                                         String balanceKey,
+                                                         String openingLabel,
+                                                         LocalDateTime openingTimestamp,
+                                                         Map<Integer, String> entityNames) {
         List<Map<String, Object>> rows = new ArrayList<>();
         Map<Integer, BigDecimal> runningBalances = new HashMap<>(openingBalances);
         Map<Integer, Boolean> openingAdded = new HashMap<>();
@@ -2401,7 +2384,9 @@ public class ExtendedReportDAO {
             
             // Add opening row only once per entity if it's non-zero
             if (!openingAdded.getOrDefault(entityId, false) && openingBalance.compareTo(BigDecimal.ZERO) != 0) {
-                rows.add(buildOpeningLedgerRow(nameKey, txn.get(nameKey), balanceKey, openingBalance, openingLabel, openingTimestamp));
+                Map<String, Object> openRow = buildOpeningLedgerRow(nameKey, txn.get(nameKey), balanceKey, openingBalance, openingLabel, openingTimestamp);
+                openRow.put(idKey, entityId);
+                rows.add(openRow);
                 openingAdded.put(entityId, true);
             }
             
@@ -2422,9 +2407,14 @@ public class ExtendedReportDAO {
             }
             BigDecimal balance = openingBalances.get(entityId);
             if (balance != null && balance.compareTo(BigDecimal.ZERO) != 0) {
-                String entityName = resolveEntityName(transactions, idKey, nameKey, entityId);
+                String entityName = entityNames != null ? entityNames.get(entityId) : null;
+                if (entityName == null || entityName.isBlank()) {
+                    entityName = resolveEntityName(transactions, idKey, nameKey, entityId);
+                }
                 if (entityName != null && !entityName.isBlank()) {
-                    rows.add(buildOpeningLedgerRow(nameKey, entityName, balanceKey, balance, openingLabel, openingTimestamp));
+                    Map<String, Object> openRow = buildOpeningLedgerRow(nameKey, entityName, balanceKey, balance, openingLabel, openingTimestamp);
+                    openRow.put(idKey, entityId);
+                    rows.add(openRow);
                 }
             }
         }
@@ -2432,6 +2422,8 @@ public class ExtendedReportDAO {
         rows.sort(Comparator
                 .comparing((Map<String, Object> row) -> Objects.toString(row.get(nameKey), ""))
                 .thenComparing(row -> (LocalDateTime) row.get("txn_date"))
+                .thenComparingInt(row -> row.get("sort_order") instanceof Number n ? n.intValue() : 0)
+                .thenComparingInt(row -> row.get("seq_id") instanceof Number n ? n.intValue() : 0)
                 .thenComparing(row -> Objects.toString(row.get("entry_type"), ""))
                 .thenComparing(row -> Objects.toString(row.get("reference_no"), "")));
         return rows;
@@ -2450,6 +2442,8 @@ public class ExtendedReportDAO {
         row.put("reference_no", "OPENING");
         row.put("debit", BigDecimal.ZERO);
         row.put("credit", BigDecimal.ZERO);
+        row.put("sort_order", 0);
+        row.put("seq_id", 0);
         row.put(balanceKey, balance);
         return row;
     }
@@ -2643,6 +2637,124 @@ public class ExtendedReportDAO {
             }
         } catch (SQLException e) {
             logger.error("Error generating audit trail report", e);
+        }
+        return rows;
+    }
+
+    public List<Map<String, Object>> getPromotionPerformanceReport(LocalDate startDate, LocalDate endDate) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql = "WITH promo_lines AS (" +
+                "  SELECT " +
+                "    COALESCE(NULLIF(TRIM(si.promotion_name), ''), po.name, 'Scheme / Bundle Offer') AS offer_name, " +
+                "    COALESCE(po.offer_type, CASE WHEN COALESCE(si.free_quantity, 0) > 0 THEN 'FREE_QTY_SCHEME' " +
+                "      WHEN COALESCE(si.flat_discount, 0) > 0 THEN 'FLAT_DISCOUNT' ELSE 'SCHEME_DISCOUNT' END) AS offer_type, " +
+                "    sinv.id AS invoice_id, " +
+                "    CASE WHEN COALESCE(si.unit_ratio, 1) >= 100 " +
+                "      THEN ((COALESCE(si.quantity, 0) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0) " +
+                "      ELSE COALESCE(si.quantity, 0) + (COALESCE(si.loose_quantity, 0)::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) END AS paid_qty, " +
+                "    COALESCE(si.free_quantity, 0) AS free_qty, " +
+                "    COALESCE(si.free_quantity, 0) * COALESCE(NULLIF(si.purchase_rate_at_sale, 0), NULLIF(si.purchase_rate, 0), " +
+                "      (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), " +
+                "      (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), 0) AS free_stock_cost, " +
+                "    COALESCE(NULLIF(si.promotion_discount_amount, 0), " +
+                "      CASE WHEN COALESCE(si.scheme_discount_percent, 0) > 0 OR COALESCE(si.flat_discount, 0) > 0 THEN COALESCE(si.discount_amount, 0) ELSE 0 END, 0) AS promo_savings, " +
+                "    COALESCE(si.net_amount, 0) AS net_amount " +
+                "  FROM sales_item si " +
+                "  JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
+                "  LEFT JOIN promotion_offer po ON si.promotion_offer_id = po.id AND po.tenant_id = si.tenant_id " +
+                "  WHERE sinv.invoice_date BETWEEN ? AND ? " +
+                "    AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+                "    AND (si.promotion_offer_id IS NOT NULL OR COALESCE(si.scheme_discount_percent, 0) > 0 " +
+                "         OR COALESCE(si.flat_discount, 0) > 0 OR COALESCE(si.free_quantity, 0) > 0 " +
+                "         OR COALESCE(si.promotion_discount_amount, 0) > 0) " +
+                ") " +
+                "SELECT offer_name, offer_type, COUNT(DISTINCT invoice_id) AS bill_count, " +
+                "  ROUND(SUM(paid_qty), 2) AS paid_qty, SUM(free_qty) AS free_qty, " +
+                "  ROUND(SUM(free_stock_cost), 2) AS free_stock_cost, " +
+                "  ROUND(SUM(promo_savings), 2) AS promo_savings, " +
+                "  ROUND(SUM(net_amount), 2) AS net_revenue " +
+                "FROM promo_lines " +
+                "GROUP BY offer_name, offer_type " +
+                "ORDER BY net_revenue DESC, promo_savings DESC";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setTimestamp(1, Timestamp.valueOf(startDate.atStartOfDay()));
+            ps.setTimestamp(2, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
+            ps.setInt(3, tenantId);
+            ps.setInt(4, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("offer_name", JdbcUtil.safeGetString(rs, "offer_name"));
+                    row.put("offer_type", JdbcUtil.safeGetString(rs, "offer_type"));
+                    row.put("bill_count", JdbcUtil.safeGetInt(rs, "bill_count"));
+                    row.put("paid_qty", JdbcUtil.safeGetBigDecimal(rs, "paid_qty"));
+                    row.put("free_qty", JdbcUtil.safeGetBigDecimal(rs, "free_qty"));
+                    row.put("free_stock_cost", JdbcUtil.safeGetBigDecimal(rs, "free_stock_cost"));
+                    row.put("promo_savings", JdbcUtil.safeGetBigDecimal(rs, "promo_savings"));
+                    row.put("net_revenue", JdbcUtil.safeGetBigDecimal(rs, "net_revenue"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating promotion performance report", e);
+        }
+        return rows;
+    }
+
+    public List<Map<String, Object>> getSalesDiscountAndFreeReport(LocalDate startDate, LocalDate endDate) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql = "SELECT " +
+                "  DATE(sinv.invoice_date) AS report_date, " +
+                "  sinv.invoice_no, " +
+                "  COALESCE(NULLIF(TRIM(c.name), ''), 'Walk-in') AS customer_name, " +
+                "  COALESCE(NULLIF(TRIM(i.name), ''), 'Item') AS item_name, " +
+                "  COALESCE(NULLIF(TRIM(si.promotion_name), ''), CASE WHEN COALESCE(si.free_quantity, 0) > 0 OR COALESCE(si.scheme_discount_percent, 0) > 0 OR COALESCE(si.flat_discount, 0) > 0 THEN 'Offer / Scheme' ELSE 'Manual / Cash Disc' END) AS offer_name, " +
+                "  ROUND(CASE WHEN COALESCE(si.unit_ratio, 1) >= 100 " +
+                "    THEN ((COALESCE(si.quantity, 0) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0) " +
+                "    ELSE COALESCE(si.quantity, 0) + (COALESCE(si.loose_quantity, 0)::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) END, 2) AS paid_qty, " +
+                "  COALESCE(si.free_quantity, 0) AS free_qty, " +
+                "  COALESCE(si.scheme_discount_percent, 0) AS scheme_pct, " +
+                "  ROUND(COALESCE(si.discount_amount, 0), 2) AS discount_amount, " +
+                "  ROUND(COALESCE(si.net_amount, 0), 2) AS net_amount " +
+                "FROM sales_item si " +
+                "JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
+                "LEFT JOIN customer c ON sinv.customer_id = c.id AND c.tenant_id = sinv.tenant_id " +
+                "LEFT JOIN item i ON si.item_id = i.id AND i.tenant_id = si.tenant_id " +
+                "WHERE sinv.invoice_date BETWEEN ? AND ? " +
+                "  AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                "  AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+                "  AND (COALESCE(si.discount_amount, 0) > 0 OR COALESCE(si.free_quantity, 0) > 0 OR COALESCE(si.scheme_discount_percent, 0) > 0 OR COALESCE(si.flat_discount, 0) > 0) " +
+                "ORDER BY sinv.invoice_date DESC, sinv.invoice_no DESC, si.id ASC";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setTimestamp(1, Timestamp.valueOf(startDate.atStartOfDay()));
+            ps.setTimestamp(2, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
+            ps.setInt(3, tenantId);
+            ps.setInt(4, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("report_date", JdbcUtil.safeGetLocalDate(rs, "report_date"));
+                    row.put("invoice_no", JdbcUtil.safeGetString(rs, "invoice_no"));
+                    row.put("customer_name", JdbcUtil.safeGetString(rs, "customer_name"));
+                    row.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
+                    row.put("offer_name", JdbcUtil.safeGetString(rs, "offer_name"));
+                    row.put("paid_qty", JdbcUtil.safeGetBigDecimal(rs, "paid_qty"));
+                    row.put("free_qty", JdbcUtil.safeGetBigDecimal(rs, "free_qty"));
+                    row.put("scheme_pct", JdbcUtil.safeGetBigDecimal(rs, "scheme_pct"));
+                    row.put("discount_amount", JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
+                    row.put("net_amount", JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating sales discount and freebie audit report", e);
         }
         return rows;
     }

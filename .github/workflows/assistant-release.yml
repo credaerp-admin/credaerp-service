@@ -1,0 +1,87 @@
+name: Release CredaERP Assistant
+
+on:
+  push:
+    tags:
+      - 'assistant-v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Assistant release tag, for example assistant-v1.0.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  ASSISTANT_RELEASE_REPOSITORY: credaerp-admin/credaerp-assistant-releases
+
+jobs:
+  android-release:
+    name: Build and publish Android Assistant release
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firebase/assistant_flutter
+    env:
+      FIREBASE_API_KEY: ${{ secrets.ASSISTANT_FIREBASE_API_KEY }}
+      FIREBASE_AUTH_DOMAIN: ${{ secrets.ASSISTANT_FIREBASE_AUTH_DOMAIN }}
+      FIREBASE_PROJECT_ID: ${{ secrets.ASSISTANT_FIREBASE_PROJECT_ID }}
+      FIREBASE_STORAGE_BUCKET: ${{ secrets.ASSISTANT_FIREBASE_STORAGE_BUCKET }}
+      FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.ASSISTANT_FIREBASE_MESSAGING_SENDER_ID }}
+      FIREBASE_APP_ID: ${{ secrets.ASSISTANT_FIREBASE_APP_ID }}
+      APP_CHECK_DEBUG: false
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Android release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ASSISTANT_ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ASSISTANT_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ASSISTANT_ANDROID_KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.ASSISTANT_ANDROID_STORE_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/assistant-release.jks
+          cat > android/key.properties <<EOF
+          storeFile=assistant-release.jks
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          storePassword=$STORE_PASSWORD
+          EOF
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: Build signed APK and AAB
+        env:
+          APP_VERSION: ${{ startsWith(github.ref_name, 'assistant-v') && github.ref_name || inputs.tag_name }}
+        run: |
+          APP_VERSION="${APP_VERSION#assistant-v}"
+          export APP_VERSION
+          bash tool/build_release.sh apk
+          bash tool/build_release.sh appbundle
+          cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/credaerp-assistant.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/credaerp-assistant.aab"
+      - name: Generate checksum
+        run: sha256sum credaerp-assistant.apk credaerp-assistant.aab > credaerp-assistant-SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ env.ASSISTANT_RELEASE_REPOSITORY }}
+          token: ${{ secrets.ASSISTANT_RELEASE_REPO_TOKEN }}
+          tag_name: ${{ startsWith(github.ref_name, 'assistant-v') && github.ref_name || inputs.tag_name }}
+          name: CredaERP Assistant ${{ startsWith(github.ref_name, 'assistant-v') && github.ref_name || inputs.tag_name }}
+          generate_release_notes: true
+          files: |
+            credaerp-assistant.apk
+            credaerp-assistant.aab
+            credaerp-assistant-SHA256SUMS.txt

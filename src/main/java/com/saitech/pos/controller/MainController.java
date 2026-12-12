@@ -87,6 +87,7 @@ public class MainController implements Initializable {
     @FXML private Button inventoryNavBtn;
     @FXML private Button purchaseNavBtn;
     @FXML private Button advanceOrderNavBtn;
+    @FXML private Button deliveryChallanNavBtn;
     @FXML private Button gstFilingNavBtn;
     @FXML private Button reportsNavBtn;
     @FXML private Button clinicalNavBtn;
@@ -102,6 +103,7 @@ public class MainController implements Initializable {
     @FXML private Button vendorsNavBtn;
     @FXML private Button mastersNavBtn;
     @FXML private Button mobileAppNavBtn;
+    @FXML private Button retailAssistantNavBtn;
     @FXML private StackPane assistantLayer;
     @FXML private StackPane assistantPanel;
     @FXML private Button assistantFab;
@@ -301,6 +303,39 @@ public class MainController implements Initializable {
             logger.error("Unable to open mobile app download dialog", e);
             AlertUtil.showError("Mobile App", "The mobile app download screen could not be opened.");
         }
+    }
+
+    @FXML
+    private void showAssistantAppDownload() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/assistant_app_download.fxml"));
+            Parent view = loader.load();
+            Window ownerWindow = contentArea != null && contentArea.getScene() != null
+                    ? contentArea.getScene().getWindow()
+                    : null;
+            Stage dialog = new Stage();
+            if (ownerWindow instanceof Stage owner) {
+                dialog.initOwner(owner);
+                dialog.initModality(Modality.WINDOW_MODAL);
+            }
+            dialog.setTitle("Install CredaERP Assistant");
+            dialog.setScene(new Scene(view));
+            dialog.setResizable(false);
+            dialog.showAndWait();
+        } catch (Exception e) {
+            logger.error("Unable to open CredaERP Assistant download dialog", e);
+            AlertUtil.showError("CredaERP Assistant", "The Assistant app download screen could not be opened.");
+        }
+    }
+
+    @FXML
+    private void showRetailAssistantBills() {
+        SessionManager.touchSession();
+        if (!SessionManager.isSeniorStaff()) {
+            AlertUtil.showError("Assistant Bills", "Only owner or senior staff can review provisional bills.");
+            return;
+        }
+        loadView("retail_assistant_bills.fxml");
     }
 
     private void installOpenShiftCloseGuard() {
@@ -611,6 +646,15 @@ public class MainController implements Initializable {
         applyPermission(intelligenceNavBtn, com.saitech.pos.util.Permission.INVENTORY_VIEW);
         applyPermission(advanceOrderNavBtn, com.saitech.pos.util.Permission.SALES);
 
+        // Assistant bills are an owner review/conversion workflow, never an
+        // assistant or cashier workflow. Keep the navigation hidden for
+        // pharmacy deployments until that vertical has its own design.
+        boolean assistantBillsVisible = SessionManager.isSeniorStaff() && !FeatureFlags.isPharmacy();
+        if (retailAssistantNavBtn != null) {
+            retailAssistantNavBtn.setVisible(assistantBillsVisible);
+            retailAssistantNavBtn.setManaged(assistantBillsVisible);
+        }
+
         applyLicenseBasedAccess();
         applyFeatureBasedAccess();
     }
@@ -656,10 +700,20 @@ public class MainController implements Initializable {
             purchaseLabel.setText(isPharmacy ? "📥 Procurement: Rs. 0" : "📥 Purchase: Rs. 0");
         }
         if (expiryLabel != null) {
-            expiryLabel.setText(isPharmacy ? "⚠️ Expiring: 0" : "⚠️ Near Expiry: 0");
+            expiryLabel.setVisible(isPharmacy);
+            expiryLabel.setManaged(isPharmacy);
+            if (isPharmacy) {
+                expiryLabel.setText("⚠️ Expiring: 0");
+            }
         }
         if (advanceOrderNavBtn != null) {
             // Usually pharmacy specific in this context, but let's keep it for now unless requested
+        }
+        // Phase 6: show delivery challan menu only for supported verticals (CLOTHING etc.)
+        if (deliveryChallanNavBtn != null) {
+            boolean dcSupported = com.saitech.pos.util.Capabilities.supportsDeliveryChallan();
+            deliveryChallanNavBtn.setVisible(dcSupported);
+            deliveryChallanNavBtn.setManaged(dcSupported);
         }
     }
 
@@ -722,9 +776,8 @@ public class MainController implements Initializable {
                     String prefix = FeatureFlags.isPharmacy() ? "📥 Procurement: Rs. " : "📥 Purchase: Rs. ";
                     purchaseLabel.setText(prefix + String.format("%,.0f", stats.getTodayPurchase()));
                 }
-                if (expiryLabel != null) {
-                    String prefix = FeatureFlags.isPharmacy() ? "⚠️ Expiring: " : "⚠️ Near Expiry: ";
-                    expiryLabel.setText(prefix + stats.getExpiringSoonItems());
+                if (expiryLabel != null && FeatureFlags.isPharmacy()) {
+                    expiryLabel.setText("⚠️ Expiring: " + stats.getExpiringSoonItems());
                 }
                 
                 // NOTE: customersLabel and vendorsLabel have been removed from this controller
@@ -854,6 +907,17 @@ public class MainController implements Initializable {
             return;
         }
         loadView("advance_orders.fxml");
+    }
+
+    @FXML
+    private void showDeliveryChallan() {
+        SessionManager.touchSession();
+        if (!com.saitech.pos.util.Capabilities.supportsDeliveryChallan()) {
+            AlertUtil.showError("Not Available",
+                    "Delivery Challan is not supported for your business vertical.");
+            return;
+        }
+        loadView("delivery_challan.fxml");
     }
 
     @FXML

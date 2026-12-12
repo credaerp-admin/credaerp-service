@@ -60,6 +60,7 @@ public class BarcodePrintDialogController implements Initializable {
     @FXML private Button printBtn;
 
     private Item item;
+    private com.saitech.pos.model.ItemVariant variant;
     private final ObservableList<ItemBatch> batchOptions = FXCollections.observableArrayList();
     private final ItemDAO itemDAO = new ItemDAO();
 
@@ -71,8 +72,10 @@ public class BarcodePrintDialogController implements Initializable {
 
     private void setupSizeCombo() {
         sizeComboBox.setItems(FXCollections.observableArrayList(
-            "50mm x 25mm", 
+            "50mm x 25mm",
             "38mm x 25mm",
+            "Jewellery Rat-Tail (38mm x 15mm)",
+            "Jewellery Tag (25mm x 15mm)",
             "A4 Sheet (3x8 Grid - 24 Labels)",
             "A4 Sheet (3x10 Grid - 30 Labels)",
             "A4 Sheet (4x10 Grid - 40 Labels)",
@@ -80,8 +83,10 @@ public class BarcodePrintDialogController implements Initializable {
             "A4 Sheet (5x12 Grid - 60 Labels)"
         ));
         // A4 is the safest first-run choice because it works with ordinary
-        // office printers. Thermal customers can still select a roll size.
-        sizeComboBox.setValue("A4 Sheet (3x8 Grid - 24 Labels)");
+        // office printers, while Jewellery defaults to compact rat-tail tags.
+        sizeComboBox.setValue(com.saitech.pos.util.FeatureFlags.isJewellery()
+                ? "Jewellery Rat-Tail (38mm x 15mm)"
+                : "A4 Sheet (3x8 Grid - 24 Labels)");
     }
 
     private void setupInputListeners() {
@@ -114,12 +119,49 @@ public class BarcodePrintDialogController implements Initializable {
         includePriceCheck.selectedProperty().addListener((obs, o, n) -> updatePreview());
     }
 
+    public void setItem(Item item, com.saitech.pos.model.ItemVariant variant) {
+        this.variant = variant;
+        setItem(item);
+    }
+
     public void setItem(Item item) {
         this.item = item;
         nameField.setText(item.getName());
         // Copies will be auto-filled once the batch combo is populated (see updateCopiesFromBatch).
         // Default to 1 until a batch is selected.
         copiesField.setText("1");
+
+        if (this.variant != null) {
+            // Retail Variant Tag Mode
+            batchSelectionBox.setVisible(false);
+            batchSelectionBox.setManaged(false);
+            batchNoBox.setVisible(false);
+            batchNoBox.setManaged(false);
+            expiryBox.setVisible(false);
+            expiryBox.setManaged(false);
+
+            sizeColorBox.setVisible(true);
+            sizeColorBox.setManaged(true);
+
+            String details = "";
+            if (variant.getSize() != null && !variant.getSize().isBlank()) {
+                details += "Size: " + variant.getSize();
+            }
+            if (variant.getColor() != null && !variant.getColor().isBlank()) {
+                if (!details.isEmpty()) details += " | ";
+                details += "Color: " + variant.getColor();
+            }
+            if (details.isEmpty() && variant.getVariantName() != null) {
+                details = variant.getVariantName();
+            }
+            sizeColorField.setText(details);
+
+            int copies = variant.getCurrentStock() > 0 ? variant.getCurrentStock() : 1;
+            copiesField.setText(String.valueOf(copies));
+
+            updatePreview();
+            return;
+        }
 
         boolean requiresBatch = Capabilities.requiresBatchTracking();
         
@@ -155,6 +197,68 @@ public class BarcodePrintDialogController implements Initializable {
         } else {
             updatePreview();
         }
+    }
+
+    private String resolveBarcode() {
+        if (variant != null && variant.getBarcode() != null && !variant.getBarcode().isBlank()) {
+            return variant.getBarcode();
+        }
+        if (variant != null && variant.getSku() != null && !variant.getSku().isBlank()) {
+            return variant.getSku();
+        }
+        return (item != null && item.getBarcode() != null && !item.getBarcode().isBlank())
+                ? item.getBarcode() : "890000000000";
+    }
+
+    private BigDecimal resolveTagMrp() {
+        if (variant != null && variant.getMrp() != null && variant.getMrp().compareTo(BigDecimal.ZERO) > 0) {
+            return variant.getMrp();
+        }
+        if (Capabilities.requiresBatchTracking() && batchComboBox != null && batchComboBox.getValue() != null) {
+            return batchComboBox.getValue().getMrp();
+        }
+        return (item != null && item.getMrp() != null) ? item.getMrp() : BigDecimal.ZERO;
+    }
+
+    private BigDecimal resolvePrice() {
+        if (variant != null) {
+            if (variant.getSellingPrice() != null && variant.getSellingPrice().compareTo(BigDecimal.ZERO) > 0) {
+                return variant.getSellingPrice();
+            }
+            if (variant.getMrp() != null && variant.getMrp().compareTo(BigDecimal.ZERO) > 0) {
+                return variant.getMrp();
+            }
+        }
+        if (Capabilities.requiresBatchTracking() && batchComboBox != null && batchComboBox.getValue() != null) {
+            return batchComboBox.getValue().getMrp();
+        }
+        if (!com.saitech.pos.util.FeatureFlags.isPharmacy()
+                && item != null && item.getSellingRate() != null && item.getSellingRate().compareTo(BigDecimal.ZERO) > 0) {
+            return item.getSellingRate();
+        }
+        return (item != null && item.getMrp() != null) ? item.getMrp() : BigDecimal.ZERO;
+    }
+
+    static String formatBarcodePriceLabel(BigDecimal mrp, BigDecimal salePrice) {
+        BigDecimal safeMrp = mrp != null ? mrp : BigDecimal.ZERO;
+        BigDecimal safeSale = salePrice != null ? salePrice : BigDecimal.ZERO;
+        if (!com.saitech.pos.util.FeatureFlags.isPharmacy()) {
+            if (safeMrp.compareTo(BigDecimal.ZERO) > 0
+                    && safeSale.compareTo(BigDecimal.ZERO) > 0
+                    && safeSale.compareTo(safeMrp) < 0) {
+                return "MRP:" + safeMrp.stripTrailingZeros().toPlainString()
+                        + " Sale:" + safeSale.stripTrailingZeros().toPlainString();
+            }
+            if (safeMrp.compareTo(BigDecimal.ZERO) > 0) {
+                return "MRP: Rs." + String.format("%.2f", safeMrp);
+            }
+            if (safeSale.compareTo(BigDecimal.ZERO) > 0) {
+                return "Price: Rs." + String.format("%.2f", safeSale);
+            }
+            return "";
+        }
+        BigDecimal effective = safeSale.compareTo(BigDecimal.ZERO) > 0 ? safeSale : safeMrp;
+        return "MRP: Rs." + String.format("%.2f", effective);
     }
 
     /**
@@ -241,8 +345,7 @@ public class BarcodePrintDialogController implements Initializable {
         }
 
         // Barcode Image
-        String barcodeVal = (item.getBarcode() != null && !item.getBarcode().isBlank()) ? 
-            item.getBarcode() : "890000000000";
+        String barcodeVal = resolveBarcode();
         prevBarcodeText.setText(barcodeVal);
         
         String gs1Payload = Gs1BarcodeUtil.buildDataMatrixPayload(
@@ -258,11 +361,8 @@ public class BarcodePrintDialogController implements Initializable {
         }
 
         // Price
-        BigDecimal price = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
-        if (requiresBatch && batchComboBox.getValue() != null) {
-            price = batchComboBox.getValue().getMrp();
-        }
-        prevPriceLabel.setText("MRP: Rs." + String.format("%.2f", price));
+        String formattedPrice = formatBarcodePriceLabel(resolveTagMrp(), resolvePrice());
+        prevPriceLabel.setText(formattedPrice.isBlank() ? "Price: Not Set" : formattedPrice);
         prevPriceLabel.setVisible(includePriceCheck.isSelected());
         prevPriceLabel.setManaged(includePriceCheck.isSelected());
 
@@ -313,16 +413,13 @@ public class BarcodePrintDialogController implements Initializable {
 
         copies = Math.max(1, copies);
 
-        String barcodeVal = (item.getBarcode() != null && !item.getBarcode().isBlank()) ? 
-            item.getBarcode() : "890000000000";
-        
+        String barcodeVal = resolveBarcode();
         String pName = includeNameCheck.isSelected() ? item.getName() : "";
-        
-        BigDecimal priceVal = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
-        if (Capabilities.requiresBatchTracking() && batchComboBox.getValue() != null) {
-            priceVal = batchComboBox.getValue().getMrp();
-        }
-        String priceStr = includePriceCheck.isSelected() ? String.format("%.2f", priceVal) : "";
+        BigDecimal priceVal = resolvePrice();
+        BigDecimal mrpVal = resolveTagMrp();
+        String priceStr = includePriceCheck.isSelected()
+                ? formatBarcodePriceLabel(mrpVal, priceVal)
+                : "";
 
         String bNo = "";
         String exp = "";
@@ -401,13 +498,10 @@ public class BarcodePrintDialogController implements Initializable {
             copies = Math.max(1, Integer.parseInt(copiesField.getText().trim()));
         } catch (NumberFormatException ignored) { }
 
-        String barcodeVal = item.getBarcode() != null && !item.getBarcode().isBlank()
-                ? item.getBarcode() : "890000000000";
+        String barcodeVal = resolveBarcode();
         String name = includeNameCheck.isSelected() ? item.getName() : "";
-        BigDecimal price = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
-        if (Capabilities.requiresBatchTracking() && batchComboBox.getValue() != null) {
-            price = batchComboBox.getValue().getMrp();
-        }
+        BigDecimal price = resolvePrice();
+        BigDecimal mrp = resolveTagMrp();
         String batch = "", expiry = "", sizeColor = "";
         if (includeDetailsCheck.isSelected()) {
             if (Capabilities.requiresBatchTracking()) {
@@ -427,7 +521,7 @@ public class BarcodePrintDialogController implements Initializable {
 
         final PrinterUtil.BulkPrintItem printItem = new PrinterUtil.BulkPrintItem(
                 item, barcodeVal, name,
-                includePriceCheck.isSelected() ? String.format("%.2f", price) : "",
+                includePriceCheck.isSelected() ? formatBarcodePriceLabel(mrp, price) : "",
                 batch, expiry, sizeColor, copies);
         final String labelSize = sizeComboBox.getValue();
         showStatus("⏳ Generating PDF...", "info");

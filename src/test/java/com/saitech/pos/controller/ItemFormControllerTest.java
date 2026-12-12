@@ -114,4 +114,14 @@ public class ItemFormControllerTest extends BaseControllerTest {
         assertTrue(message.contains("Prefer exact 6/8-digit HSN"));
     }
 
+    @Test
+    public void testGenerateBarcodeIsExplicitAndProducesInternalCode() throws Exception {
+        TextField barcodeField = getField(itemFormController, "barcodeField");
+        barcodeField.clear();
+
+        itemFormController.handleGenerateBarcode();
+
+        assertTrue(barcodeField.getText().matches("890\\d{9}"));
+    }
+
 }

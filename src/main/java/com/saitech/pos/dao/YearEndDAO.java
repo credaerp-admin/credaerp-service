@@ -256,7 +256,7 @@ public class YearEndDAO {
                 "(closure_id, item_id, item_name, barcode, quantity, purchase_rate, selling_rate, mrp, cost_value, mrp_value, tenant_id) " +
                 "SELECT ?, i.id, i.name, i.barcode, SUM(ib.quantity), AVG(ib.purchase_rate), i.selling_rate, i.mrp, " +
                 "SUM(ROUND((ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0), 2)), " +
-                "SUM(ROUND((ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(i.mrp, 0), 2)), ? " +
+                "SUM(ROUND((ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(NULLIF(i.mrp, 0), NULLIF(i.selling_rate, 0), 0), 2)), ? " +
                 "FROM item i JOIN item_batch ib ON i.id = ib.item_id AND ib.tenant_id = i.tenant_id " +
                 "WHERE i.tenant_id = ? AND i.is_active = true AND ib.quantity > 0 " +
                 "GROUP BY i.id, i.name, i.barcode, i.selling_rate, i.mrp";
@@ -1428,10 +1428,10 @@ public class YearEndDAO {
 
     private BigDecimal queryPeriodItemCogs(Connection conn, int tenantId, LocalDate start, LocalDate end) throws SQLException {
         String sql = "SELECT ( " +
-                "  COALESCE((SELECT SUM(COALESCE(NULLIF(si.purchase_rate_at_sale, 0), si.purchase_rate, 0) * (((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) " +
+                "  COALESCE((SELECT SUM(COALESCE(NULLIF(si.purchase_rate_at_sale, 0), NULLIF(si.purchase_rate, 0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), 0) * (((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) " +
                 "            FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                 "            WHERE sinv.tenant_id = ? AND sinv.invoice_date::date >= ? AND sinv.invoice_date::date <= ? AND (sinv.status IS NULL OR sinv.status != 'CANCELLED')), 0) - " +
-                "  COALESCE((SELECT SUM(COALESCE(NULLIF(si.purchase_rate_at_sale, 0), si.purchase_rate, sri.rate, 0) * (((COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)) " +
+                "  COALESCE((SELECT SUM(COALESCE(NULLIF(si.purchase_rate_at_sale, 0), NULLIF(si.purchase_rate, 0), (SELECT ib.purchase_rate FROM item_batch ib WHERE ib.id = si.batch_id), (SELECT i.purchase_rate FROM item i WHERE i.id = si.item_id), sri.rate, 0) * (((COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)) " +
                 "            FROM sales_return_item sri JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                 "            LEFT JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +
                 "            WHERE sr.tenant_id = ? AND sr.return_date::date >= ? AND sr.return_date::date <= ?), 0) " +

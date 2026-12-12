@@ -72,6 +72,14 @@ public class PrinterSettingsController implements Initializable {
             headerTextArea.setFocusTraversable(false);
             headerTextArea.setTooltip(new Tooltip("Receipt header is derived from Company Profile."));
         }
+        if (printDoctorCheck != null && !com.saitech.pos.util.FeatureFlags.isPharmacy()) {
+            printDoctorCheck.setVisible(false);
+            printDoctorCheck.setManaged(false);
+        }
+        if (printLicenseCheck != null && !com.saitech.pos.util.FeatureFlags.isPharmacy()) {
+            printLicenseCheck.setVisible(false);
+            printLicenseCheck.setManaged(false);
+        }
         setFormBusy(true);
         loadSettings();
         loadPrinters();
@@ -324,7 +332,9 @@ public class PrinterSettingsController implements Initializable {
         headerTextArea.setText(header.toString());
         footerTextArea.setText(cs.getReceiptFooter() != null
                 ? cs.getReceiptFooter()
-                : "Thank you! Visit Again\n** Schedule H drugs require prescription **");
+                : (com.saitech.pos.util.FeatureFlags.isPharmacy()
+                        ? "Thank you! Visit Again\n** Schedule H drugs require prescription **"
+                        : "Thank you for shopping with us! Visit Again"));
     }
 
     private CompanySettings buildSettingsSnapshot() {

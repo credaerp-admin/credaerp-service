@@ -18,6 +18,8 @@ final class GstInvoiceHtmlRenderer {
         GstInvoiceDocument doc = document != null ? document : GstInvoiceDocumentFactory.from(null, settings);
         String template = loadTemplate();
         boolean isPharmacy = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        boolean smartRetail = doc.isSmartRetail();
+        String rateLabel = "WHOLESALE".equalsIgnoreCase(doc.salesChannel()) ? "Wholesale Rate" : "Sale Price";
 
         // ── table header ──────────────────────────────────────────────────────
         String tableHeader;
@@ -36,6 +38,17 @@ final class GstInvoiceHtmlRenderer {
                     + "<th class=\"num\" style=\"width:5%\">GST%</th>"
                     + "<th class=\"num\" style=\"width:9%\">Amount</th>"
                     + "</tr></thead>";
+        } else if (smartRetail) {
+            tableHeader = "<thead><tr>"
+                    + "<th style=\"width:4%\">Sr.</th>"
+                    + "<th style=\"width:36%\">Item / Variant</th>"
+                    + "<th style=\"width:14%\">SKU</th>"
+                    + "<th class=\"num\" style=\"width:8%\">QTY.</th>"
+                    + "<th class=\"num\" style=\"width:11%\">" + rateLabel + "</th>"
+                    + "<th class=\"num\" style=\"width:7%\">Disc.</th>"
+                    + "<th class=\"num\" style=\"width:8%\">GST%</th>"
+                    + "<th class=\"num\" style=\"width:12%\">Amount</th>"
+                    + "</tr></thead>";
         } else {
             tableHeader = "<thead><tr>"
                     + "<th style=\"width:4%\">Sr.</th>"
@@ -43,7 +56,7 @@ final class GstInvoiceHtmlRenderer {
                     + "<th style=\"width:8%\">HSN</th>"
                     + "<th class=\"num\" style=\"width:7%\">QTY.</th>"
                     + "<th style=\"width:8%\">Pack Size</th>"
-                    + "<th class=\"num\" style=\"width:9%\">MRP</th>"
+                    + "<th class=\"num\" style=\"width:9%\">Sale Price</th>"
                     + "<th class=\"num\" style=\"width:6%\">Disc.</th>"
                     + "<th class=\"num\" style=\"width:9%\">D.Price</th>"
                     + "<th class=\"num\" style=\"width:6%\">GST%</th>"
@@ -75,7 +88,7 @@ final class GstInvoiceHtmlRenderer {
                 .replace("{{metadata_html}}", metadataHtml(doc))
                 .replace("{{qr_block}}", qrBlockHtml(doc))
                 .replace("{{table_header}}", tableHeader)
-                .replace("{{item_rows}}", itemRows(doc))
+        .replace("{{item_rows}}", itemRows(doc))
                 .replace("{{summary_html}}", summaryHtml(doc))
                 .replace("{{net_payable_html}}", netPayable)
                 .replace("{{amount_in_words}}", GstInvoiceSupport.html(doc.summary().amountInWords()))
@@ -129,6 +142,14 @@ final class GstInvoiceHtmlRenderer {
             if (pan != null && !pan.isBlank()) {
                 sb.append("<span><strong>PAN:</strong> ").append(GstInvoiceSupport.html(pan)).append("</span>");
             }
+            String udyam = settings.getUdyamNo();
+            if (udyam != null && !udyam.isBlank()) {
+                sb.append("<span><strong>Udyam:</strong> ").append(GstInvoiceSupport.html(udyam)).append("</span>");
+            }
+            String tradeLic = settings.getTradeLicenseNo();
+            if (tradeLic != null && !tradeLic.isBlank()) {
+                sb.append("<span><strong>Trade Lic:</strong> ").append(GstInvoiceSupport.html(tradeLic)).append("</span>");
+            }
         }
         sb.append("</div>");
         return sb.toString();
@@ -168,6 +189,9 @@ final class GstInvoiceHtmlRenderer {
         }
         if (doc.metadata().balanceDue().compareTo(BigDecimal.ZERO) > 0) {
             sb.append(invField("Balance Due", "Rs. " + GstInvoiceSupport.currency(doc.metadata().balanceDue())));
+            if (!"-".equals(doc.metadata().creditDueDate())) {
+                sb.append(invField("Due Date", doc.metadata().creditDueDate()));
+            }
         }
         sb.append(invField("Bill Type", billType(doc.metadata().documentType())));
         sb.append(invField("Date", doc.metadata().issuedAt()));
@@ -195,14 +219,13 @@ final class GstInvoiceHtmlRenderer {
     private static String itemRows(GstInvoiceDocument doc) {
         StringBuilder rows = new StringBuilder();
         boolean isPharmacy = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        boolean smartRetail = doc.isSmartRetail();
         for (GstInvoiceDocument.ItemLine item : doc.items()) {
             // GST% = CGST + SGST (or IGST if interstate)
             BigDecimal gstRate = item.igstRate().compareTo(BigDecimal.ZERO) > 0
                     ? item.igstRate()
                     : item.cgstRate().add(item.sgstRate());
-            // D.Price = effective per-item price (finalAmount / qty, or MRP * (1 - disc%))
             String dPrice = computeDPrice(item);
-
             rows.append("<tr>");
             rows.append(cell(String.valueOf(item.serialNo()), false));
 
@@ -216,6 +239,14 @@ final class GstInvoiceHtmlRenderer {
                 rows.append(cell(item.quantityText(), true));
                 rows.append(cell(discDisplay(item.discountDisplay()), true));
                 rows.append(cell(dPrice, true));
+                rows.append(cell(pct(gstRate), true));
+                rows.append(cellHtml(GstInvoiceSupport.currencyHtml(item.finalAmount()), true));
+            } else if (smartRetail) {
+                rows.append(cell(item.itemName(), false));
+                rows.append(cell(item.sku(), false));
+                rows.append(cell(item.quantityText(), true));
+                rows.append(cellHtml(GstInvoiceSupport.currencyHtml(item.mrp()), true));
+                rows.append(cell(discDisplay(item.discountDisplay()), true));
                 rows.append(cell(pct(gstRate), true));
                 rows.append(cellHtml(GstInvoiceSupport.currencyHtml(item.finalAmount()), true));
             } else {
@@ -233,7 +264,7 @@ final class GstInvoiceHtmlRenderer {
             rows.append("</tr>");
         }
         if (rows.isEmpty()) {
-            int cols = isPharmacy ? 12 : 10;
+            int cols = isPharmacy ? 12 : smartRetail ? 8 : 10;
             rows.append("<tr><td colspan=\"").append(cols).append("\">No billed items available.</td></tr>");
         }
         return rows.toString();
@@ -270,7 +301,8 @@ final class GstInvoiceHtmlRenderer {
                 s.cgstTotal().add(s.sgstTotal()).add(s.igstTotal()))));
         sb.append("<hr style=\"border:none;border-top:1px solid #ccc;margin:4px 0;\"/>");
         sb.append(countLine("Total Item(s)", String.valueOf(s.totalItems())));
-        sb.append(countLine("Total MRP", GstInvoiceSupport.currencyHtml(s.totalMrpValue())));
+        sb.append(countLine(com.saitech.pos.util.FeatureFlags.isPharmacy() ? "Total MRP" : "Total Sale Value",
+                GstInvoiceSupport.currencyHtml(s.totalMrpValue())));
         if (s.totalDiscount().compareTo(BigDecimal.ZERO) != 0)
             sb.append(countLine("Discount", GstInvoiceSupport.currencyHtml(s.totalDiscount())));
         sb.append(countLine("Round off", GstInvoiceSupport.currencyHtml(s.roundOff())));

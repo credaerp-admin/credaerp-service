@@ -87,17 +87,19 @@ public class BulkBarcodePrintDialogController implements Initializable {
  
     private void setupSizeCombo() {
         sizeComboBox.setItems(FXCollections.observableArrayList(
-            "50mm x 25mm", 
+            "50mm x 25mm",
             "38mm x 25mm",
+            "Jewellery Rat-Tail (38mm x 15mm)",
+            "Jewellery Tag (25mm x 15mm)",
             "A4 Sheet (3x8 Grid - 24 Labels)",
             "A4 Sheet (3x10 Grid - 30 Labels)",
             "A4 Sheet (4x10 Grid - 40 Labels)",
             "A4 Sheet (4x12 Grid - 48 Labels)",
             "A4 Sheet (5x12 Grid - 60 Labels)"
         ));
-        // Ordinary printers are the most common setup; thermal users can
-        // select a roll size without changing the rest of the workflow.
-        sizeComboBox.setValue("A4 Sheet (3x8 Grid - 24 Labels)");
+        sizeComboBox.setValue(com.saitech.pos.util.FeatureFlags.isJewellery()
+                ? "Jewellery Rat-Tail (38mm x 15mm)"
+                : "A4 Sheet (3x8 Grid - 24 Labels)");
     }
  
     private void setupInputListeners() {
@@ -124,7 +126,20 @@ public class BulkBarcodePrintDialogController implements Initializable {
  
     public void setItems(List<Item> items) {
         ObservableList<PrintRow> rows = FXCollections.observableArrayList();
+        com.saitech.pos.dao.ItemVariantDAO variantDAO = !Capabilities.requiresBatchTracking()
+                ? new com.saitech.pos.dao.ItemVariantDAO()
+                : null;
         for (Item item : items) {
+            if (variantDAO != null) {
+                List<com.saitech.pos.model.ItemVariant> variants = variantDAO.getVariantsByItemId(item.getId());
+                if (variants != null && !variants.isEmpty()) {
+                    for (com.saitech.pos.model.ItemVariant v : variants) {
+                        int vStock = v.getCurrentStock();
+                        rows.add(new PrintRow(item, v, vStock, Math.max(vStock, 0)));
+                    }
+                    continue;
+                }
+            }
             BigDecimal multiplier = item.getStockMultiplier();
             int stockVal = item.getCurrentStock();
             int packs = stockVal;
@@ -178,30 +193,59 @@ public class BulkBarcodePrintDialogController implements Initializable {
         }
     }
  
+    public void setVariants(Item parentItem, List<com.saitech.pos.model.ItemVariant> variants) {
+        ObservableList<PrintRow> rows = FXCollections.observableArrayList();
+        for (com.saitech.pos.model.ItemVariant variant : variants) {
+            int stockVal = variant.getCurrentStock();
+            int copies = stockVal > 0 ? stockVal : 1;
+            rows.add(new PrintRow(parentItem, variant, stockVal, copies));
+        }
+        selectedItemsTable.setItems(rows);
+
+        if (!rows.isEmpty()) {
+            selectedItemsTable.getSelectionModel().select(0);
+            updatePreview(rows.get(0));
+        }
+    }
+
     private void updatePreview(PrintRow row) {
         if (row == null) return;
         Item item = row.getItem();
- 
+
         // Product Name
-        prevNameLabel.setText(item.getName());
+        String displayName = item.getName();
+        if (row.getVariant() != null && row.getVariant().getDisplayLabel() != null && !row.getVariant().getDisplayLabel().isBlank()) {
+            displayName += " [" + row.getVariant().getDisplayLabel() + "]";
+        }
+        prevNameLabel.setText(displayName);
         prevNameLabel.setVisible(includeNameCheck.isSelected());
         prevNameLabel.setManaged(includeNameCheck.isSelected());
- 
+
         // Details
         boolean requiresBatch = Capabilities.requiresBatchTracking();
-        boolean isApparel = (item.getSize() != null && !item.getSize().isBlank()) || 
+        boolean isVariant = row.getVariant() != null;
+        boolean isApparel = isVariant || (item.getSize() != null && !item.getSize().isBlank()) ||
                             (item.getColor() != null && !item.getColor().isBlank());
         
         boolean showDetails = includeDetailsCheck.isSelected() && (requiresBatch || isApparel);
         prevDetailsLabel.setVisible(showDetails);
         prevDetailsLabel.setManaged(showDetails);
- 
+
         if (showDetails) {
             if (requiresBatch && row.getActiveBatch() != null) {
                 String bNo = row.getActiveBatch().getBatchNo();
                 String exp = row.getActiveBatch().getExpiryDate() != null ? 
                     row.getActiveBatch().getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "";
                 prevDetailsLabel.setText("B: " + bNo + "  Exp: " + exp);
+            } else if (isVariant) {
+                String sc = "";
+                if (row.getVariant().getSize() != null && !row.getVariant().getSize().isBlank()) sc += "Size: " + row.getVariant().getSize();
+                if (row.getVariant().getColor() != null && !row.getVariant().getColor().isBlank()) {
+                    if (!sc.isEmpty()) sc += " | ";
+                    sc += "Color: " + row.getVariant().getColor();
+                }
+                if (sc.isEmpty() && row.getVariant().getVariantName() != null) sc = row.getVariant().getVariantName();
+                prevDetailsLabel.setText(sc);
             } else if (isApparel) {
                 String sc = "";
                 if (item.getSize() != null && !item.getSize().isBlank()) sc += "Size: " + item.getSize();
@@ -214,10 +258,11 @@ public class BulkBarcodePrintDialogController implements Initializable {
                 prevDetailsLabel.setText("");
             }
         }
- 
+
         // Barcode Image
-        String barcodeVal = (item.getBarcode() != null && !item.getBarcode().isBlank()) ? 
-            item.getBarcode() : "890000000000";
+        String barcodeVal = row.getBarcode() != null && !row.getBarcode().isBlank()
+                ? row.getBarcode()
+                : ((item.getBarcode() != null && !item.getBarcode().isBlank()) ? item.getBarcode() : "890000000000");
         prevBarcodeText.setText(barcodeVal);
         
         String gs1Payload = Gs1BarcodeUtil.buildDataMatrixPayload(
@@ -235,13 +280,11 @@ public class BulkBarcodePrintDialogController implements Initializable {
             prevBarcodeImage.setVisible(false);
             prevBarcodeImage.setManaged(false);
         }
- 
+
         // Price
-        BigDecimal price = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
-        if (requiresBatch && row.getActiveBatch() != null) {
-            price = row.getActiveBatch().getMrp();
-        }
-        prevPriceLabel.setText("MRP: Rs." + String.format("%.2f", price));
+        String formattedPrice = BarcodePrintDialogController.formatBarcodePriceLabel(
+                resolveRowTagMrp(row), resolveRowSalePrice(row));
+        prevPriceLabel.setText(formattedPrice.isBlank() ? "Price: Not Set" : formattedPrice);
         prevPriceLabel.setVisible(includePriceCheck.isSelected());
         prevPriceLabel.setManaged(includePriceCheck.isSelected());
  
@@ -277,46 +320,7 @@ public class BulkBarcodePrintDialogController implements Initializable {
  
     @FXML
     private void handlePrint() {
-        List<PrinterUtil.BulkPrintItem> printItems = new ArrayList<>();
-        for (PrintRow row : selectedItemsTable.getItems()) {
-            if (row.getCopies() <= 0) continue;
-            
-            Item item = row.getItem();
-            String barcodeVal = (item.getBarcode() != null && !item.getBarcode().isBlank()) ? 
-                item.getBarcode() : "890000000000";
-            
-            String pName = includeNameCheck.isSelected() ? item.getName() : "";
-            
-            BigDecimal priceVal = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
-            if (Capabilities.requiresBatchTracking() && row.getActiveBatch() != null) {
-                priceVal = row.getActiveBatch().getMrp();
-            }
-            String priceStr = includePriceCheck.isSelected() ? String.format("%.2f", priceVal) : "";
-            
-            String bNo = "";
-            String exp = "";
-            String scDetails = "";
- 
-            if (includeDetailsCheck.isSelected()) {
-                if (Capabilities.requiresBatchTracking() && row.getActiveBatch() != null) {
-                    bNo = row.getActiveBatch().getBatchNo();
-                    exp = row.getActiveBatch().getExpiryDate() != null ? 
-                        row.getActiveBatch().getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "";
-                } else {
-                    String sc = "";
-                    if (item.getSize() != null && !item.getSize().isBlank()) sc += "Size: " + item.getSize();
-                    if (item.getColor() != null && !item.getColor().isBlank()) {
-                        if (!sc.isEmpty()) sc += " | ";
-                        sc += "Color: " + item.getColor();
-                    }
-                    scDetails = sc;
-                }
-            }
- 
-            printItems.add(new PrinterUtil.BulkPrintItem(
-                item, barcodeVal, pName, priceStr, bNo, exp, scDetails, row.getCopies()
-            ));
-        }
+        List<PrinterUtil.BulkPrintItem> printItems = buildPrintItems();
  
         if (printItems.isEmpty()) {
             showStatus("⚠️ No items to print (all copies set to 0)", "warning");
@@ -428,12 +432,20 @@ public class BulkBarcodePrintDialogController implements Initializable {
         for (PrintRow row : selectedItemsTable.getItems()) {
             if (row.getCopies() <= 0) continue;
             Item item = row.getItem();
-            String barcodeVal = item.getBarcode() != null && !item.getBarcode().isBlank()
-                    ? item.getBarcode() : "890000000000";
-            String name = includeNameCheck.isSelected() ? item.getName() : "";
-            BigDecimal price = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
-            if (Capabilities.requiresBatchTracking() && row.getActiveBatch() != null) {
-                price = row.getActiveBatch().getMrp();
+            String barcodeVal = row.getBarcode() != null && !row.getBarcode().isBlank()
+                    ? row.getBarcode()
+                    : ((item.getBarcode() != null && !item.getBarcode().isBlank()) ? item.getBarcode() : "890000000000");
+            String name = "";
+            if (includeNameCheck.isSelected()) {
+                name = item.getName();
+                if (row.getVariant() != null && row.getVariant().getDisplayLabel() != null && !row.getVariant().getDisplayLabel().isBlank()) {
+                    name += " [" + row.getVariant().getDisplayLabel() + "]";
+                }
+            }
+            String priceStr = "";
+            if (includePriceCheck.isSelected()) {
+                priceStr = BarcodePrintDialogController.formatBarcodePriceLabel(
+                        resolveRowTagMrp(row), resolveRowSalePrice(row));
             }
             String batch = "", expiry = "", sizeColor = "";
             if (includeDetailsCheck.isSelected()) {
@@ -441,6 +453,13 @@ public class BulkBarcodePrintDialogController implements Initializable {
                     batch = row.getActiveBatch().getBatchNo();
                     expiry = row.getActiveBatch().getExpiryDate() != null
                             ? row.getActiveBatch().getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "";
+                } else if (row.getVariant() != null) {
+                    if (row.getVariant().getSize() != null && !row.getVariant().getSize().isBlank()) sizeColor += "Size: " + row.getVariant().getSize();
+                    if (row.getVariant().getColor() != null && !row.getVariant().getColor().isBlank()) {
+                        if (!sizeColor.isEmpty()) sizeColor += " | ";
+                        sizeColor += "Color: " + row.getVariant().getColor();
+                    }
+                    if (sizeColor.isEmpty() && row.getVariant().getVariantName() != null) sizeColor = row.getVariant().getVariantName();
                 } else {
                     if (item.getSize() != null && !item.getSize().isBlank()) sizeColor = "Size: " + item.getSize();
                     if (item.getColor() != null && !item.getColor().isBlank()) {
@@ -450,10 +469,44 @@ public class BulkBarcodePrintDialogController implements Initializable {
                 }
             }
             printItems.add(new PrinterUtil.BulkPrintItem(item, barcodeVal, name,
-                    includePriceCheck.isSelected() ? String.format("%.2f", price) : "",
+                    priceStr,
                     batch, expiry, sizeColor, row.getCopies()));
         }
         return printItems;
+    }
+
+    static BigDecimal resolveRowTagMrp(PrintRow row) {
+        if (row == null || row.getItem() == null) return BigDecimal.ZERO;
+        Item item = row.getItem();
+        if (row.getVariant() != null && row.getVariant().getMrp() != null && row.getVariant().getMrp().compareTo(BigDecimal.ZERO) > 0) {
+            return row.getVariant().getMrp();
+        }
+        if (Capabilities.requiresBatchTracking() && row.getActiveBatch() != null
+                && row.getActiveBatch().getMrp() != null && row.getActiveBatch().getMrp().compareTo(BigDecimal.ZERO) > 0) {
+            return row.getActiveBatch().getMrp();
+        }
+        return item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
+    }
+
+    static BigDecimal resolveRowSalePrice(PrintRow row) {
+        if (row == null || row.getItem() == null) return BigDecimal.ZERO;
+        Item item = row.getItem();
+        if (row.getVariant() != null) {
+            if (row.getVariant().getSellingPrice() != null && row.getVariant().getSellingPrice().compareTo(BigDecimal.ZERO) > 0) {
+                return row.getVariant().getSellingPrice();
+            }
+            if (row.getVariant().getMrp() != null && row.getVariant().getMrp().compareTo(BigDecimal.ZERO) > 0) {
+                return row.getVariant().getMrp();
+            }
+        }
+        if (Capabilities.requiresBatchTracking() && row.getActiveBatch() != null) {
+            return row.getActiveBatch().getMrp() != null ? row.getActiveBatch().getMrp() : BigDecimal.ZERO;
+        }
+        if (!com.saitech.pos.util.FeatureFlags.isPharmacy()
+                && item.getSellingRate() != null && item.getSellingRate().compareTo(BigDecimal.ZERO) > 0) {
+            return item.getSellingRate();
+        }
+        return item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
     }
  
     private void showStatus(String msg, String type) {
@@ -479,29 +532,45 @@ public class BulkBarcodePrintDialogController implements Initializable {
         private final SimpleIntegerProperty stock;
         private final SimpleIntegerProperty copies;
         private ItemBatch activeBatch;
- 
+        private com.saitech.pos.model.ItemVariant variant;
+
         public PrintRow(Item item, int stock, int copies) {
+            this(item, null, stock, copies);
+        }
+
+        public PrintRow(Item item, com.saitech.pos.model.ItemVariant variant, int stock, int copies) {
             this.item = item;
-            this.name = new SimpleStringProperty(item.getName());
-            this.barcode = new SimpleStringProperty(item.getBarcode() != null ? item.getBarcode() : "");
+            this.variant = variant;
+            String displayName = item.getName();
+            if (variant != null && variant.getDisplayLabel() != null && !variant.getDisplayLabel().isBlank()) {
+                displayName += " [" + variant.getDisplayLabel() + "]";
+            }
+            this.name = new SimpleStringProperty(displayName);
+            String bCode = variant != null && variant.getBarcode() != null && !variant.getBarcode().isBlank()
+                    ? variant.getBarcode()
+                    : (variant != null && variant.getSku() != null && !variant.getSku().isBlank()
+                        ? variant.getSku()
+                        : (item.getBarcode() != null ? item.getBarcode() : ""));
+            this.barcode = new SimpleStringProperty(bCode);
             this.stock = new SimpleIntegerProperty(stock);
             this.copies = new SimpleIntegerProperty(copies);
         }
- 
+
         public Item getItem() { return item; }
+        public com.saitech.pos.model.ItemVariant getVariant() { return variant; }
         public String getName() { return name.get(); }
         public SimpleStringProperty nameProperty() { return name; }
         
         public String getBarcode() { return barcode.get(); }
         public SimpleStringProperty barcodeProperty() { return barcode; }
- 
+
         public int getStock() { return stock.get(); }
         public SimpleIntegerProperty stockProperty() { return stock; }
- 
+
         public int getCopies() { return copies.get(); }
         public void setCopies(int copies) { this.copies.set(copies); }
         public SimpleIntegerProperty copiesProperty() { return copies; }
- 
+
         public ItemBatch getActiveBatch() { return activeBatch; }
         public void setActiveBatch(ItemBatch activeBatch) { this.activeBatch = activeBatch; }
     }

@@ -391,6 +391,15 @@ public class PostgresManager {
     }
 
     private static void ensurePosDbExists(int port) {
+        String activeUrl = DatabaseUtil.getActiveDatabaseUrl();
+        try {
+            if (activeUrl != null && !activeUrl.isBlank()) {
+                DatabaseUtil.ensureDatabaseExists(activeUrl);
+            }
+        } catch (Exception e) {
+            logger.warn("PostgresManager: Could not ensure active database exists for {}: {}", activeUrl, e.getMessage());
+        }
+
         String url = "jdbc:postgresql://127.0.0.1:" + port + "/postgres";
         try (java.sql.Connection conn = java.sql.DriverManager.getConnection(
                 url, Constants.DB_USER, Constants.DB_PASSWORD);

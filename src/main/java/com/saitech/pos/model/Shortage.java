@@ -7,6 +7,8 @@ import java.time.LocalDateTime;
 public class Shortage {
     private int id;
     private int itemId;
+    /** Optional variant requested on the procurement plan. */
+    private Integer variantId;
     private String itemName;
     private int vendorId;
     private String vendorName;

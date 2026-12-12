@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox fx:id="rootPane"
+      styleClass="main-container"
+      xmlns="http://javafx.com/javafx/17"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="com.saitech.pos.controller.DeliveryChallanController">
+
+    <!-- ══ PAGE HEADER ════════════════════════════════════════════════ -->
+    <HBox alignment="CENTER_LEFT" spacing="16"
+          style="-fx-background-color: white; -fx-padding: 18 24 14 24;
+                 -fx-border-color: -t-border; -fx-border-width: 0 0 1 0;
+                 -fx-effect: dropshadow(gaussian,rgba(0,0,0,0.04),8,0,0,2);">
+        <VBox spacing="2">
+            <Label text="🚛 Delivery Challans" styleClass="header-label"/>
+            <Label fx:id="subHeaderLabel"
+                   text="Dispatch goods for approval or return — track, print, and settle on final invoices"
+                   styleClass="sub-header-label"/>
+        </VBox>
+        <Region HBox.hgrow="ALWAYS"/>
+        <!-- KPI Badges -->
+        <HBox spacing="10" alignment="CENTER">
+            <VBox alignment="CENTER" spacing="2"
+                  style="-fx-background-color:#fffbeb; -fx-padding:8 14; -fx-background-radius:10; -fx-border-color:#fde68a; -fx-border-radius:10; -fx-border-width:1;">
+                <Label text="Open" style="-fx-font-size:10px; -fx-font-weight:800; -fx-text-fill:#92400e;"/>
+                <Label fx:id="openCountBadge" text="0"
+                       style="-fx-font-size:20px; -fx-font-weight:800; -fx-text-fill:#d97706;"/>
+            </VBox>
+            <VBox alignment="CENTER" spacing="2"
+                  style="-fx-background-color:#ecfdf5; -fx-padding:8 14; -fx-background-radius:10; -fx-border-color:#6ee7b7; -fx-border-radius:10; -fx-border-width:1;">
+                <Label text="Invoiced" style="-fx-font-size:10px; -fx-font-weight:800; -fx-text-fill:#065f46;"/>
+                <Label fx:id="invoicedCountBadge" text="0"
+                       style="-fx-font-size:20px; -fx-font-weight:800; -fx-text-fill:#10b981;"/>
+            </VBox>
+        </HBox>
+        <Button fx:id="newChallanBtn" text="＋ New Challan" onAction="#handleNewChallan"
+                style="-fx-background-color: linear-gradient(to right, #1066c2, #0f766e);
+                       -fx-text-fill: white; -fx-font-weight: 800; -fx-font-size: 13px;
+                       -fx-padding: 10 20; -fx-background-radius: 10; -fx-cursor: hand;
+                       -fx-effect: dropshadow(gaussian,rgba(16,102,194,0.3),12,0,0,4);"/>
+    </HBox>
+
+    <!-- ══ FILTER BAR ═════════════════════════════════════════════════ -->
+    <HBox spacing="10" alignment="CENTER_LEFT"
+          style="-fx-background-color:#f8fafc; -fx-padding:12 24; -fx-border-color:-t-border; -fx-border-width:0 0 1 0;">
+        <TextField fx:id="searchField" promptText="Search by challan no, customer name…"
+                   style="-fx-pref-width:260px; -fx-background-radius:8; -fx-border-radius:8;
+                          -fx-border-color:-t-border; -fx-border-width:1; -fx-padding:7 12;"/>
+        <ComboBox fx:id="statusFilter" promptText="All Statuses"
+                  style="-fx-pref-width:160px; -fx-background-radius:8;"/>
+        <DatePicker fx:id="fromDate" promptText="From Date"
+                    style="-fx-pref-width:140px;"/>
+        <DatePicker fx:id="toDate" promptText="To Date"
+                    style="-fx-pref-width:140px;"/>
+        <Button fx:id="searchBtn" text="🔍 Search" onAction="#handleSearch"
+                style="-fx-background-color:#1066c2; -fx-text-fill:white; -fx-font-weight:700;
+                       -fx-padding:7 16; -fx-background-radius:8; -fx-cursor:hand;"/>
+        <Button fx:id="clearBtn" text="✕ Clear" onAction="#handleClear"
+                style="-fx-background-color:#f1f5f9; -fx-text-fill:#475569; -fx-font-weight:600;
+                       -fx-padding:7 14; -fx-background-radius:8; -fx-cursor:hand;"/>
+    </HBox>
+
+    <!-- ══ TABLE ══════════════════════════════════════════════════════ -->
+    <TableView fx:id="challanTable" VBox.vgrow="ALWAYS"
+               style="-fx-background-color: white; -fx-border-width:0;
+                      -fx-table-cell-border-color: -t-border;">
+        <columns>
+            <TableColumn fx:id="colChallanNo"   text="Challan No"   prefWidth="150" style="-fx-font-weight:700;"/>
+            <TableColumn fx:id="colDate"         text="Date"         prefWidth="110"/>
+            <TableColumn fx:id="colType"         text="Type"         prefWidth="110"/>
+            <TableColumn fx:id="colCustomer"     text="Customer"     prefWidth="200"/>
+            <TableColumn fx:id="colItems"        text="Items"        prefWidth="60"  style="-fx-alignment:CENTER;"/>
+            <TableColumn fx:id="colValue"        text="Value (₹)"    prefWidth="110" style="-fx-alignment:CENTER_RIGHT;"/>
+            <TableColumn fx:id="colStatus"       text="Status"       prefWidth="140" style="-fx-alignment:CENTER;"/>
+            <TableColumn fx:id="colActions"      text="Actions"      prefWidth="180" style="-fx-alignment:CENTER;"/>
+        </columns>
+        <placeholder>
+            <VBox alignment="CENTER" spacing="10" style="-fx-padding:40;">
+                <Label text="📦" style="-fx-font-size:40px;"/>
+                <Label text="No delivery challans found"
+                       style="-fx-font-size:16px; -fx-font-weight:700; -fx-text-fill:#94a3b8;"/>
+                <Label text="Click '＋ New Challan' to create your first dispatch document"
+                       style="-fx-font-size:12px; -fx-text-fill:#cbd5e1;"/>
+            </VBox>
+        </placeholder>
+    </TableView>
+
+    <!-- ══ STATUS BAR ════════════════════════════════════════════════ -->
+    <HBox alignment="CENTER_LEFT" spacing="12"
+          style="-fx-background-color:#f8fafc; -fx-padding:8 24; -fx-border-color:-t-border; -fx-border-width:1 0 0 0;">
+        <Label fx:id="statusLabel" text="Ready" styleClass="sub-header-label"/>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Label fx:id="totalLabel" text="" style="-fx-font-weight:700; -fx-text-fill:#1066c2;"/>
+    </HBox>
+
+</VBox>

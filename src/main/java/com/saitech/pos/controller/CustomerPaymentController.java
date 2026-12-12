@@ -183,8 +183,11 @@ public class CustomerPaymentController implements Initializable {
 
             SaleInvoice linkedInvoice = invoiceComboBox.getValue();
             if (linkedInvoice == null && invoiceComboBox.getItems().size() == 1) {
-                invoiceComboBox.getSelectionModel().selectFirst();
-                linkedInvoice = invoiceComboBox.getValue();
+                SaleInvoice onlyInvoice = invoiceComboBox.getItems().get(0);
+                if (amount.compareTo(defaultZero(onlyInvoice.getBalanceAmount())) <= 0) {
+                    invoiceComboBox.getSelectionModel().selectFirst();
+                    linkedInvoice = invoiceComboBox.getValue();
+                }
             }
             if (linkedInvoice != null && amount.compareTo(defaultZero(linkedInvoice.getBalanceAmount())) > 0) {
                 showAlert(Alert.AlertType.ERROR, "Error", "Payment amount cannot exceed the selected invoice balance.");
@@ -233,6 +236,8 @@ public class CustomerPaymentController implements Initializable {
                     setSaveBusy(false);
                     PaymentSaveResult result = getValue();
                     if (result != null && result.saved()) {
+                        com.saitech.pos.util.CacheManager.remove("dashboard_data");
+                        com.saitech.pos.util.CacheManager.removeByPrefix("extended_report_");
                         String message = "Receipt " + payment.getReceiptNo() + ": payment of Rs. " + paymentAmount + " recorded for " + selectedCustomer.getName();
                         if (selectedInvoice != null) {
                             message += " against Invoice " + selectedInvoice.getInvoiceNo();
@@ -449,8 +454,11 @@ public class CustomerPaymentController implements Initializable {
         invoiceComboBox.setConverter(new StringConverter<>() {
             @Override
             public String toString(SaleInvoice invoice) {
-                return invoice == null ? "" : String.format("%s (Bal: Rs. %,.2f)",
-                        invoice.getInvoiceNo(), defaultZero(invoice.getBalanceAmount()));
+                if (invoice == null) return "";
+                String due = invoice.getCreditDueDate() != null
+                        ? ", Due: " + invoice.getCreditDueDate() : "";
+                return String.format("%s (Bal: Rs. %,.2f%s)",
+                        invoice.getInvoiceNo(), defaultZero(invoice.getBalanceAmount()), due);
             }
 
             @Override

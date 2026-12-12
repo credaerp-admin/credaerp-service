@@ -13,6 +13,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Service class responsible for orchestrating Sale transactions.
@@ -62,7 +63,11 @@ public class SaleService {
                 // ── Statutory register population (same atomic transaction) ──
                 // If register insertion fails, the sale rolls back — ensuring
                 // the operational record and the dispensing log are always in sync.
-                ScheduledDrugRegisterService.postSaleEntries(conn, invoice, invoiceId);
+                // An assistant retry may have found an already committed invoice;
+                // do not duplicate statutory register entries in that case.
+                if (!invoice.isIdempotentReplay()) {
+                    ScheduledDrugRegisterService.postSaleEntries(conn, invoice, invoiceId);
+                }
 
                 conn.commit();
 
@@ -102,6 +107,29 @@ public class SaleService {
             } catch (Throwable t) {
                 logger.error("Critical error orchestrating sale invoice", t);
                 conn.rollback();
+                // A concurrent retry for a retail-assistant request may have
+                // committed the same official invoice after this transaction's
+                // pre-check. Recover that winner instead of reporting a false
+                // failure or attempting stock/ledger work a second time.
+                UUID assistantRequestId = invoice.getAssistantRequestId();
+                if (assistantRequestId != null) {
+                    try {
+                        int existingId = saleDAO.findInvoiceIdByAssistantRequestId(conn, assistantRequestId);
+                        if (existingId > 0) {
+                            invoice.setId(existingId);
+                            invoice.setIdempotentReplay(true);
+                            SaleInvoice existing = saleDAO.getInvoiceById(conn, existingId);
+                            if (existing != null) {
+                                invoice.setInvoiceNo(existing.getInvoiceNo());
+                                invoice.setItems(existing.getItems());
+                            }
+                            return existingId;
+                        }
+                    } catch (SQLException recoveryFailure) {
+                        logger.warn("Could not recover concurrent assistant invoice {}: {}",
+                                assistantRequestId, recoveryFailure.getMessage());
+                    }
+                }
                 return 0;
             } finally {
                 conn.setAutoCommit(originalAutoCommit);

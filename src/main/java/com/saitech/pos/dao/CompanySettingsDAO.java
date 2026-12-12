@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.EncryptionUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
@@ -18,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 
 public class CompanySettingsDAO {
+    private static final String ENCRYPTED_GEMINI_KEY_PREFIX = "ENCv1:";
     private static final Logger logger = LoggerFactory.getLogger(CompanySettingsDAO.class);
     // Tenant-aware static cache
     private static final Map<Integer, CompanySettings> tenantCache = new ConcurrentHashMap<>();
@@ -132,8 +134,8 @@ public class CompanySettingsDAO {
                 "ped_enabled, ped_provider, ped_connection_mode, ped_ip_address, ped_config, " +
                 "phonepe_merchant_id, phonepe_terminal_id, phonepe_salt_key, phonepe_salt_index, " +
                 "address_line_2, cin_no, footer_message, gst_no, drug_license_no, fssai_no, " +
-                "loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, e_invoice_enabled, valuation_method, is_composition_scheme, gst_filing_scheme, annual_aggregate_turnover, gemini_api_key, gemini_model, whatsapp_enabled, print_orientation, day_closure_enforced, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, e_invoice_enabled, valuation_method, is_composition_scheme, gst_filing_scheme, annual_aggregate_turnover, gemini_api_key, gemini_model, whatsapp_enabled, print_orientation, day_closure_enforced, apparel_gst_slab_enabled, apparel_slab_threshold, apparel_lower_tax_percent, apparel_higher_tax_percent, udyam_no, trade_license_no, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -142,12 +144,18 @@ public class CompanySettingsDAO {
             ps.setBoolean(51, s.isCompositionScheme());
             ps.setString(52, s.getGstFilingScheme() != null ? s.getGstFilingScheme() : "MONTHLY");
             ps.setBigDecimal(53, s.getAnnualAggregateTurnover() != null ? s.getAnnualAggregateTurnover() : java.math.BigDecimal.ZERO);
-            ps.setString(54, s.getGeminiApiKey());
+            ps.setString(54, protectGeminiApiKey(s.getGeminiApiKey()));
             ps.setString(55, s.getGeminiModel());
             ps.setBoolean(56, s.isWhatsappEnabled());
             ps.setString(57, normalizePrintOrientation(s.getPrintOrientation()));
             ps.setBoolean(58, s.isDayClosureEnforced());
-            ps.setInt(59, TenantContext.getCurrentTenantId());
+            ps.setBoolean(59, s.isApparelGstSlabEnabled());
+            ps.setBigDecimal(60, s.getApparelSlabThreshold() != null ? s.getApparelSlabThreshold() : new java.math.BigDecimal("2500.00"));
+            ps.setBigDecimal(61, s.getApparelLowerTaxPercent() != null ? s.getApparelLowerTaxPercent() : new java.math.BigDecimal("5.00"));
+            ps.setBigDecimal(62, s.getApparelHigherTaxPercent() != null ? s.getApparelHigherTaxPercent() : new java.math.BigDecimal("12.00"));
+            ps.setString(63, s.getUdyamNo());
+            ps.setString(64, s.getTradeLicenseNo());
+            ps.setInt(65, TenantContext.getCurrentTenantId());
             int affected = ps.executeUpdate();
             if (affected > 0) {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -174,6 +182,8 @@ public class CompanySettingsDAO {
                 "phonepe_merchant_id=?, phonepe_terminal_id=?, phonepe_salt_key=?, phonepe_salt_index=?, " +
                 "address_line_2=?, cin_no=?, footer_message=?, gst_no=?, drug_license_no=?, fssai_no=?, " +
                 "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, e_invoice_enabled=?, valuation_method=?, is_composition_scheme=?, gst_filing_scheme=?, annual_aggregate_turnover=?, gemini_api_key=?, gemini_model=?, whatsapp_enabled=?, print_orientation=?, day_closure_enforced=?, " +
+                "apparel_gst_slab_enabled=?, apparel_slab_threshold=?, apparel_lower_tax_percent=?, apparel_higher_tax_percent=?, " +
+                "udyam_no=?, trade_license_no=?, " +
                 "updated_at=CURRENT_TIMESTAMP " +
                 "WHERE id=? AND tenant_id=?";
 
@@ -184,13 +194,19 @@ public class CompanySettingsDAO {
             ps.setBoolean(51, s.isCompositionScheme());
             ps.setString(52, s.getGstFilingScheme() != null ? s.getGstFilingScheme() : "MONTHLY");
             ps.setBigDecimal(53, s.getAnnualAggregateTurnover() != null ? s.getAnnualAggregateTurnover() : java.math.BigDecimal.ZERO);
-            ps.setString(54, s.getGeminiApiKey());
+            ps.setString(54, protectGeminiApiKey(s.getGeminiApiKey()));
             ps.setString(55, s.getGeminiModel());
             ps.setBoolean(56, s.isWhatsappEnabled());
             ps.setString(57, normalizePrintOrientation(s.getPrintOrientation()));
             ps.setBoolean(58, s.isDayClosureEnforced());
-            ps.setInt(59, s.getId());
-            ps.setInt(60, TenantContext.getCurrentTenantId());
+            ps.setBoolean(59, s.isApparelGstSlabEnabled());
+            ps.setBigDecimal(60, s.getApparelSlabThreshold() != null ? s.getApparelSlabThreshold() : new java.math.BigDecimal("2500.00"));
+            ps.setBigDecimal(61, s.getApparelLowerTaxPercent() != null ? s.getApparelLowerTaxPercent() : new java.math.BigDecimal("5.00"));
+            ps.setBigDecimal(62, s.getApparelHigherTaxPercent() != null ? s.getApparelHigherTaxPercent() : new java.math.BigDecimal("12.00"));
+            ps.setString(63, s.getUdyamNo());
+            ps.setString(64, s.getTradeLicenseNo());
+            ps.setInt(65, s.getId());
+            ps.setInt(66, TenantContext.getCurrentTenantId());
             boolean result = ps.executeUpdate() > 0;
             if (result) {
                 tenantCache.put(TenantContext.getCurrentTenantId(), s);
@@ -324,7 +340,7 @@ public class CompanySettingsDAO {
                 ? JdbcUtil.safeGetString(rs, "gst_filing_scheme") : "MONTHLY");
         s.setAnnualAggregateTurnover(rs.getBigDecimal("annual_aggregate_turnover") != null
                 ? rs.getBigDecimal("annual_aggregate_turnover") : java.math.BigDecimal.ZERO);
-        s.setGeminiApiKey(JdbcUtil.safeGetString(rs, "gemini_api_key"));
+        s.setGeminiApiKey(revealGeminiApiKey(JdbcUtil.safeGetString(rs, "gemini_api_key")));
         s.setGeminiModel(JdbcUtil.safeGetString(rs, "gemini_model"));
         try {
             s.setWhatsappEnabled(rs.getBoolean("whatsapp_enabled"));
@@ -336,6 +352,31 @@ public class CompanySettingsDAO {
         } catch (java.sql.SQLException e) {
             s.setDayClosureEnforced(false);
         }
+        try {
+            s.setApparelGstSlabEnabled(rs.getBoolean("apparel_gst_slab_enabled"));
+        } catch (java.sql.SQLException e) {
+            s.setApparelGstSlabEnabled(true);
+        }
+        try {
+            java.math.BigDecimal thresh = rs.getBigDecimal("apparel_slab_threshold");
+            s.setApparelSlabThreshold(thresh != null ? thresh : new java.math.BigDecimal("2500.00"));
+        } catch (java.sql.SQLException e) {
+            s.setApparelSlabThreshold(new java.math.BigDecimal("2500.00"));
+        }
+        try {
+            java.math.BigDecimal lower = rs.getBigDecimal("apparel_lower_tax_percent");
+            s.setApparelLowerTaxPercent(lower != null ? lower : new java.math.BigDecimal("5.00"));
+        } catch (java.sql.SQLException e) {
+            s.setApparelLowerTaxPercent(new java.math.BigDecimal("5.00"));
+        }
+        try {
+            java.math.BigDecimal higher = rs.getBigDecimal("apparel_higher_tax_percent");
+            s.setApparelHigherTaxPercent(higher != null ? higher : new java.math.BigDecimal("12.00"));
+        } catch (java.sql.SQLException e) {
+            s.setApparelHigherTaxPercent(new java.math.BigDecimal("12.00"));
+        }
+        s.setUdyamNo(JdbcUtil.safeGetString(rs, "udyam_no"));
+        s.setTradeLicenseNo(JdbcUtil.safeGetString(rs, "trade_license_no"));
         if (s.getValuationMethod() == null || s.getValuationMethod().isBlank()) {
             s.setValuationMethod("WEIGHTED_AVERAGE");
         }
@@ -346,6 +387,27 @@ public class CompanySettingsDAO {
         if ("LANDSCAPE".equalsIgnoreCase(value)) return "LANDSCAPE";
         if ("PORTRAIT".equalsIgnoreCase(value)) return "PORTRAIT";
         return "AUTO";
+    }
+
+    private static String protectGeminiApiKey(String apiKey) {
+        if (apiKey == null || apiKey.isBlank() || apiKey.startsWith(ENCRYPTED_GEMINI_KEY_PREFIX)) {
+            return apiKey;
+        }
+        return ENCRYPTED_GEMINI_KEY_PREFIX + EncryptionUtil.encrypt(apiKey);
+    }
+
+    private static String revealGeminiApiKey(String storedValue) {
+        if (storedValue == null || storedValue.isBlank()
+                || !storedValue.startsWith(ENCRYPTED_GEMINI_KEY_PREFIX)) {
+            return storedValue;
+        }
+        String decrypted = EncryptionUtil.decrypt(
+                storedValue.substring(ENCRYPTED_GEMINI_KEY_PREFIX.length()));
+        if (decrypted == null) {
+            logger.warn("Gemini API key could not be decrypted; re-enter it in Company Profile settings");
+            return "";
+        }
+        return decrypted;
     }
 
     /**

@@ -16,6 +16,10 @@ import com.saitech.pos.util.SalePaymentUtil;
 public class SaleInvoice {
     private int id;
     private String invoiceNo;
+    /** Idempotency key for an owner-converted retail assistant provisional bill. */
+    private java.util.UUID assistantRequestId;
+    /** Transient flag used to avoid repeating post-sale side effects on a retry. */
+    private boolean idempotentReplay;
     private int customerId;
     private String customerName;
     private String customerPhone;
@@ -29,6 +33,8 @@ public class SaleInvoice {
     private LocalDateTime invoiceDate;
     private BigDecimal totalAmount = BigDecimal.ZERO;        // Total MRP
     private BigDecimal discountAmount = BigDecimal.ZERO;     // Total discount
+    private BigDecimal promoDiscountTotal = BigDecimal.ZERO; // Promotional scheme discount total (incl. freebie MRP value)
+    private String appliedPromotionsSummary;                 // Comma-separated active schemes applied at billing
     private BigDecimal taxableAmount = BigDecimal.ZERO;      // Total item price after discount
     private BigDecimal cgstAmount = BigDecimal.ZERO;         // Total CGST (intra-state)
     private BigDecimal sgstAmount = BigDecimal.ZERO;         // Total SGST (intra-state)
@@ -38,6 +44,12 @@ public class SaleInvoice {
     private BigDecimal roundOff = BigDecimal.ZERO;           // Round off amount
     private String paymentMode;
     private String paymentStatus;
+    /** Snapshot of the POS document presentation mode used at checkout. */
+    private String billingMode = "NORMAL";
+    /** Snapshot of the customer channel used for historical retail analytics. */
+    private String salesChannel;
+    /** Contractual due date for an account-credit sale, when applicable. */
+    private LocalDate creditDueDate;
     private String doctorName;
     private String status;
     private String notes;

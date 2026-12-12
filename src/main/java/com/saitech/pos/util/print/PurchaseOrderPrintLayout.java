@@ -64,7 +64,9 @@ public final class PurchaseOrderPrintLayout {
                 "Procurement Note",
                 "This purchase order is raised for stock procurement and is not a vendor tax invoice.",
                 "Order Terms",
-                List.of("Please confirm availability and expected delivery with the pharmacy.",
+                List.of(com.saitech.pos.util.FeatureFlags.isPharmacy()
+                                ? "Please confirm availability and expected delivery with the pharmacy."
+                                : "Please confirm availability and expected delivery with the store.",
                         "Quantities may be adjusted against actual inward receipt."),
                 null);
     }

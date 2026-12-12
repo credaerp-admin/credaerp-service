@@ -100,8 +100,8 @@ public final class TransactionPdfExporter {
                                     float y, int pn, boolean first) throws IOException {
         Color accent = accentColor(doc.accentColor());
         float w = PDRectangle.A4.getWidth() - MARGIN * 2;
-        cs.setNonStrokingColor(accent); cs.addRect(MARGIN, y + 4f, w, 7f); cs.fill();
-        y -= 2f;
+        cs.setNonStrokingColor(accent); cs.addRect(MARGIN, y - 4f, w, 4f); cs.fill();
+        y -= (SHOP_SIZE + 6f);
         y = txt(cs, f.bold, SHOP_SIZE, INK, MARGIN, y, safe(s, CompanySettings::getPharmacyName, com.saitech.pos.util.FeatureFlags.getBrandName()));
         String addr = safe(s, CompanySettings::getFullAddress, "");
         if (!addr.isBlank()) y = wrap(cs, f.body, SMALL_SIZE, MUTED, MARGIN, y - 1f, w, addr);
@@ -122,9 +122,12 @@ public final class TransactionPdfExporter {
     private static float drawInfoGrid(PDPageContentStream cs,
                                       List<TransactionPrintDocument.InfoField> fields,
                                       Fonts f, float topY, boolean first) throws IOException {
-        List<TransactionPrintDocument.InfoField> vis = fields;
-        if (!first && fields.size() > 4) {
-            vis = new ArrayList<>(fields.subList(0, 4));
+        List<TransactionPrintDocument.InfoField> filtered = fields.stream()
+                .filter(fld -> fld != null && fld.value() != null && !fld.value().isBlank() && !"-".equals(fld.value().trim()))
+                .toList();
+        List<TransactionPrintDocument.InfoField> vis = filtered;
+        if (!first && filtered.size() > 4) {
+            vis = new ArrayList<>(filtered.subList(0, 4));
             vis.add(new TransactionPrintDocument.InfoField("Status", "Continuation page"));
         }
         float tableW = PDRectangle.A4.getWidth() - MARGIN * 2;

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.saitech.pos.event.CatalogSyncRequestEvent;
 import com.saitech.pos.event.CheckoutRequestEvent;
+import com.saitech.pos.event.SaveQuotationRequestEvent;
 import com.saitech.pos.event.ClearCartEvent;
 import com.saitech.pos.event.RemoteScanEvent;
 import com.saitech.pos.event.RemoveCartItemEvent;
@@ -23,10 +24,12 @@ import org.slf4j.LoggerFactory;
 
 import com.saitech.pos.dao.AdvanceOrderDAO;
 import com.saitech.pos.dao.CustomerDAO;
+import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.dao.AnalyticsDAO;
+import com.saitech.pos.dao.SmartProcurementDraftDAO;
 import com.saitech.pos.model.AdvanceOrder;
 import com.saitech.pos.model.AdvanceOrderItem;
 import com.saitech.pos.model.Customer;
@@ -34,15 +37,25 @@ import com.saitech.pos.model.Item;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.SaleReturn;
 import com.saitech.pos.model.SaleInvoice;
+import com.saitech.pos.model.InvoiceExtractedData;
+import com.saitech.pos.model.InvoiceLineItem;
+import com.saitech.pos.model.PurchaseInvoice;
+import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.util.PrinterUtil;
 
 import java.io.File;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
+import javax.net.ssl.SSLContext;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -50,6 +63,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -74,10 +88,20 @@ public class ScannerWebSocketServer extends WebSocketServer {
 
     private static final Logger logger = LoggerFactory.getLogger(ScannerWebSocketServer.class);
     public static final int DEFAULT_PORT = 9090;
+    public static final int MAX_PAIRED_DEVICES = 10;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** Tracks authenticated sessions: connection → session data */
     private final Map<WebSocket, ScannerSession> sessions = new ConcurrentHashMap<>();
+    private final Map<UUID, InvoiceExtractedData> mobileProcurementDrafts = new ConcurrentHashMap<>();
+    private final Map<UUID, String> mobileProcurementEvidencePaths = new ConcurrentHashMap<>();
+    private final Map<String, UUID> mobileProcurementRequestDrafts = new ConcurrentHashMap<>();
+    private final Map<String, Object> mobileProcurementUploadLocks = new ConcurrentHashMap<>();
+    private final Map<UUID, Object> mobileProcurementCommitLocks = new ConcurrentHashMap<>();
+    private final Map<String, Object> mobileProcurementItemCreationLocks = new ConcurrentHashMap<>();
+    private final java.util.Set<UUID> mobileCommittedProcurementDrafts = ConcurrentHashMap.newKeySet();
+    private final SmartProcurementDraftDAO smartProcurementDraftDAO = new SmartProcurementDraftDAO();
+    private static final long MAX_MOBILE_PROCUREMENT_BYTES = 12L * 1024L * 1024L;
     /** Volatile so regeneratePin() in ScannerManager can update it safely */
     private volatile String pairingPin;
     private final Consumer<ItemUpdatedEvent> catalogChangeListener = event ->
@@ -110,19 +134,26 @@ public class ScannerWebSocketServer extends WebSocketServer {
     // ── Constructors ──────────────────────────────────────────────────────────
 
     public ScannerWebSocketServer(String pairingPin) {
-        super(new InetSocketAddress("0.0.0.0", DEFAULT_PORT));
+        this(DEFAULT_PORT, pairingPin, null);
+    }
+
+    public ScannerWebSocketServer(String pairingPin, SSLContext sslContext) {
+        this(DEFAULT_PORT, pairingPin, sslContext);
+    }
+
+    public ScannerWebSocketServer(int port, String pairingPin, SSLContext sslContext) {
+        super(new InetSocketAddress("0.0.0.0", port));
         this.pairingPin = pairingPin;
+        if (sslContext != null) {
+            setWebSocketFactory(new org.java_websocket.server.DefaultSSLWebSocketServerFactory(sslContext));
+        }
         setReuseAddr(true);
         setDaemon(true);
         EventBus.subscribe(ItemUpdatedEvent.class, catalogChangeListener);
     }
 
     public ScannerWebSocketServer(int port, String pairingPin) {
-        super(new InetSocketAddress("0.0.0.0", port));
-        this.pairingPin = pairingPin;
-        setReuseAddr(true);
-        setDaemon(true);
-        EventBus.subscribe(ItemUpdatedEvent.class, catalogChangeListener);
+        this(port, pairingPin, null);
     }
 
     // ── WebSocketServer lifecycle ─────────────────────────────────────────────
@@ -177,6 +208,36 @@ public class ScannerWebSocketServer extends WebSocketServer {
                 case "DISMISS_WARNING":
                     com.saitech.pos.util.EventBus.publish(new com.saitech.pos.event.DismissWarningEvent(session.deviceId()));
                     break;
+                case "ITEM_BARCODE_INPUT":
+                    handleItemBarcodeInput(conn, session, node);
+                    break;
+                case "PROCUREMENT_BARCODE_INPUT":
+                    handleProcurementBarcodeInput(conn, session, node);
+                    break;
+                case "PROCUREMENT_UPLOAD":
+                    handleMobileProcurementUpload(conn, session, node);
+                    break;
+                case "PROCUREMENT_UPDATE_LINE":
+                    handleMobileProcurementLineUpdate(conn, session, node);
+                    break;
+                case "PROCUREMENT_UPDATE_HEADER":
+                    handleMobileProcurementHeaderUpdate(conn, session, node);
+                    break;
+                case "PROCUREMENT_CREATE_ITEM":
+                    handleMobileProcurementCreateItem(conn, session, node);
+                    break;
+                case "PROCUREMENT_COMMIT":
+                    handleMobileProcurementCommit(conn, session, node);
+                    break;
+                case "PROCUREMENT_VENDOR_SEARCH":
+                    handleMobileProcurementVendorSearch(conn, session, node);
+                    break;
+                case "PROCUREMENT_SET_VENDOR":
+                    handleMobileProcurementSetVendor(conn, session, node);
+                    break;
+                case "PROCUREMENT_CANCEL":
+                    handleMobileProcurementCancel(conn, session, node);
+                    break;
                 case "BILL_ACK":
                     handleBillAcknowledgement(session, node);
                     break;
@@ -187,19 +248,30 @@ public class ScannerWebSocketServer extends WebSocketServer {
                 case "REMOVE_ITEM":
                 case "CLEAR_CART":
                 case "CHECKOUT":
+                case "SAVE_QUOTATION":
                 case "UPDATE_DISCOUNT":
+                case "UPDATE_ALL_DISCOUNTS":
                 case "UPDATE_QTY":
-                    if (!ScannerManager.getInstance().isBillingScreenActive()) {
-                        send(conn, buildMessage("ERROR",
-                                m -> m.put("message", "Desktop POS is not on the billing screen.")));
-                        return;
+                    if (shouldUseDesktopLiveMirror(session.deviceId())) {
+                        if ("SCAN".equals(type))           handleScan(conn, session, node);
+                        else if ("REMOVE_ITEM".equals(type)) handleRemoveItem(session, node);
+                        else if ("CLEAR_CART".equals(type))  EventBus.publish(new ClearCartEvent(session.deviceId()));
+                        else if ("CHECKOUT".equals(type))    handleCheckout(session, node);
+                        else if ("SAVE_QUOTATION".equals(type)) handleSaveQuotation(session, node);
+                        else if ("UPDATE_DISCOUNT".equals(type)) handleUpdateDiscount(session, node);
+                        else if ("UPDATE_ALL_DISCOUNTS".equals(type)) handleUpdateAllDiscounts(session, node);
+                        else if ("UPDATE_QTY".equals(type)) handleUpdateQty(session, node);
+                    } else {
+                        RemoteBillingSessionService remoteBilling = RemoteBillingSessionService.getInstance();
+                        if ("SCAN".equals(type))           remoteBilling.handleScan(session.deviceId(), session.deviceName(), node);
+                        else if ("REMOVE_ITEM".equals(type)) remoteBilling.handleRemoveItem(session.deviceId(), session.deviceName(), node);
+                        else if ("CLEAR_CART".equals(type))  remoteBilling.handleClearCart(session.deviceId(), session.deviceName());
+                        else if ("CHECKOUT".equals(type))    remoteBilling.handleCheckout(session.deviceId(), session.deviceName(), node);
+                        else if ("SAVE_QUOTATION".equals(type)) remoteBilling.handleSaveQuotation(session.deviceId(), session.deviceName(), node);
+                        else if ("UPDATE_DISCOUNT".equals(type)) remoteBilling.handleUpdateDiscount(session.deviceId(), session.deviceName(), node);
+                        else if ("UPDATE_ALL_DISCOUNTS".equals(type)) remoteBilling.handleUpdateAllDiscounts(session.deviceId(), session.deviceName(), node);
+                        else if ("UPDATE_QTY".equals(type)) remoteBilling.handleUpdateQty(session.deviceId(), session.deviceName(), node);
                     }
-                    if ("SCAN".equals(type))           handleScan(conn, session, node);
-                    else if ("REMOVE_ITEM".equals(type)) handleRemoveItem(session, node);
-                    else if ("CLEAR_CART".equals(type))  EventBus.publish(new ClearCartEvent(session.deviceId()));
-                    else if ("CHECKOUT".equals(type))    handleCheckout(session, node);
-                    else if ("UPDATE_DISCOUNT".equals(type)) handleUpdateDiscount(session, node);
-                    else if ("UPDATE_QTY".equals(type)) handleUpdateQty(session, node);
                     break;
                 case "CREATE_ADVANCE_ORDER":
                     boolean hasItemsInPayload = node.has("items") && node.path("items").isArray() && !node.path("items").isEmpty();
@@ -274,6 +346,9 @@ public class ScannerWebSocketServer extends WebSocketServer {
         String action = node.path("action").asText("").trim().toUpperCase();
         if (!invoiceNo.isEmpty() && ("PRINT".equals(action) || "SHARE".equals(action)
                 || "CLOSE".equals(action))) {
+            if (RemoteBillingSessionService.getInstance().handleBillAction(session.deviceId(), invoiceNo, action)) {
+                return;
+            }
             EventBus.publish(new com.saitech.pos.event.MobileBillActionEvent(
                     session.deviceId(), invoiceNo, action));
         }
@@ -546,6 +621,13 @@ public class ScannerWebSocketServer extends WebSocketServer {
 
 
     private void handlePair(WebSocket conn, ScannerSession session, JsonNode node) {
+        if (node.has("protocolVersion")
+                && node.path("protocolVersion").asInt(-1) != Constants.SCANNER_PROTOCOL_VERSION) {
+            send(conn, buildMessage("PAIR_REJECTED", m -> m.put("reason",
+                    "Scanner app is incompatible with this desktop. Update the mobile app and retry.")));
+            conn.close(1008, "Incompatible scanner protocol");
+            return;
+        }
         String pin = node.path("pin").asText("");
         if (!pairingPin.equals(pin)) {
             logger.warn("Rejected pairing from {} — wrong PIN", conn.getRemoteSocketAddress());
@@ -557,25 +639,35 @@ public class ScannerWebSocketServer extends WebSocketServer {
         String deviceId   = node.path("deviceId").asText("device-" + System.currentTimeMillis());
         String deviceName = node.path("deviceName").asText("Unknown Device");
 
-        // ── Single-device enforcement ─────────────────────────────────────────
-        // Check if another (different) device is already authenticated.
-        // We allow the same device to re-pair (e.g., app restart / reconnect).
-        boolean anotherDeviceAlreadyConnected = sessions.values().stream()
-                .anyMatch(s -> s.authenticated() && !s.deviceId().equals(deviceId));
+        // ── Multi-device enforcement ──────────────────────────────────────────
+        // Clean up any stale open socket for the same deviceId (e.g., app restart / reconnect)
+        sessions.entrySet().stream()
+                .filter(e -> e.getKey() != conn
+                        && e.getValue().authenticated()
+                        && deviceId.equals(e.getValue().deviceId()))
+                .map(Map.Entry::getKey)
+                .toList()
+                .forEach(staleConn -> {
+                    sessions.remove(staleConn);
+                    try {
+                        staleConn.close(1000, "Replaced by reconnecting device");
+                    } catch (Exception ignored) {
+                    }
+                });
 
-        if (anotherDeviceAlreadyConnected) {
-            // Find the name of the currently connected device to tell the user
-            String occupiedBy = sessions.values().stream()
-                    .filter(ScannerSession::authenticated)
-                    .map(ScannerSession::deviceName)
-                    .findFirst()
-                    .orElse("another device");
-            logger.warn("Rejected pairing from '{}' ({}) — '{}' is already connected",
-                    deviceName, conn.getRemoteSocketAddress(), occupiedBy);
+        long distinctOtherDevices = sessions.values().stream()
+                .filter(s -> s.authenticated() && !s.deviceId().equals(deviceId))
+                .map(ScannerSession::deviceId)
+                .distinct()
+                .count();
+
+        if (distinctOtherDevices >= MAX_PAIRED_DEVICES) {
+            logger.warn("Rejected pairing from '{}' ({}) — maximum {} devices already connected",
+                    deviceName, conn.getRemoteSocketAddress(), MAX_PAIRED_DEVICES);
             send(conn, buildMessage("PAIR_REJECTED", m ->
-                    m.put("reason", "POS is already paired with \"" + occupiedBy +
-                            "\". Disconnect it first before connecting a new device.")));
-            conn.close(1008, "Already paired");
+                    m.put("reason", "Maximum paired devices (" + MAX_PAIRED_DEVICES
+                            + ") reached. Disconnect a device from the POS terminal first.")));
+            conn.close(1008, "Max devices reached");
             return;
         }
 
@@ -600,8 +692,10 @@ public class ScannerWebSocketServer extends WebSocketServer {
         send(conn, buildMessage("PAIR_OK", m -> {
             m.put("deviceName", deviceName);
             m.put("serverVersion", Constants.APP_VERSION);
+            m.put("protocolVersion", Constants.SCANNER_PROTOCOL_VERSION);
             m.put("serverTime", Instant.now().toString());
             m.put("businessAssistantEnabled", businessAssistantEnabled());
+            m.put("isPharmacy", com.saitech.pos.util.FeatureFlags.isPharmacy());
             m.put("plan", LicenseManager.getCurrentPlan().getDisplayName());
             m.put("userRole", finalUserRole);
             m.put("username", finalUsername);
@@ -609,6 +703,38 @@ public class ScannerWebSocketServer extends WebSocketServer {
             m.put("canViewProfits", finalCanViewProfits);
             m.put("canViewPurchases", finalCanViewPurchases);
         }));
+        // Do not delay the pairing acknowledgement on a database read. The
+        // recovered draft is delivered asynchronously once the durable lookup
+        // completes, while the phone can already finish its normal handshake.
+        com.saitech.pos.util.AppExecutor.execute(() -> restoreLatestMobileProcurementDraft(conn, deviceId));
+    }
+
+    /**
+     * Replays the active mobile procurement draft after a desktop restart or
+     * server-side reconnect. The mobile client may have already removed the
+     * upload from its offline queue when the first draft acknowledgement was
+     * received, so pairing must restore the durable draft explicitly.
+     */
+    private void restoreLatestMobileProcurementDraft(WebSocket conn, String deviceId) {
+        SmartProcurementDraftDAO.DraftSnapshot snapshot =
+                smartProcurementDraftDAO.findLatestOpenForDevice(deviceId);
+        if (snapshot == null || snapshot.payload() == null || snapshot.payload().isBlank()) return;
+        try {
+            InvoiceExtractedData invoice = MAPPER.readValue(snapshot.payload(), InvoiceExtractedData.class);
+            mobileProcurementDrafts.put(snapshot.id(), invoice);
+            if (snapshot.sourceStoragePath() != null) {
+                mobileProcurementEvidencePaths.put(snapshot.id(), snapshot.sourceStoragePath());
+            }
+            send(conn, buildMessage("PROCUREMENT_DRAFT_READY", m -> {
+                m.put("draftId", snapshot.id().toString());
+                m.put("idempotent", true);
+                m.put("recovered", true);
+                m.set("invoice", MAPPER.valueToTree(invoice));
+            }));
+        } catch (Exception e) {
+            logger.warn("Could not restore mobile procurement draft {} after pairing: {}",
+                    snapshot.id(), e.getMessage());
+        }
     }
 
     private boolean businessAssistantEnabled() {
@@ -621,6 +747,9 @@ public class ScannerWebSocketServer extends WebSocketServer {
         int qty = Math.max(1, node.path("qty").asInt(1));
         int looseQty = node.path("looseQty").asInt(0); // 0 = not a loose sale
         String batchNo = node.path("batchNo").asText("").trim();
+        Integer variantId = node.has("variantId") && node.path("variantId").asInt(0) > 0
+                ? node.path("variantId").asInt()
+                : null;
         if (barcode.isEmpty()) {
             send(conn, buildMessage("ERROR", m -> m.put("message", "Barcode is empty")));
             return;
@@ -629,8 +758,697 @@ public class ScannerWebSocketServer extends WebSocketServer {
         if (looseQty > 0) {
             qty = 0; // 0 packs, N loose units
         }
-        logger.info("Remote scan: barcode={}, batchNo={}, qty={}, looseQty={}, device={}", barcode, batchNo, qty, looseQty, session.deviceId());
-        EventBus.publish(new RemoteScanEvent(barcode, qty, looseQty, session.deviceId(), batchNo.isEmpty() ? null : batchNo));
+        logger.info("Remote scan: barcode={}, batchNo={}, variantId={}, qty={}, looseQty={}, device={}", barcode, batchNo, variantId, qty, looseQty, session.deviceId());
+        EventBus.publish(new RemoteScanEvent(barcode, qty, looseQty, session.deviceId(), batchNo.isEmpty() ? null : batchNo, variantId));
+    }
+
+    private void handleItemBarcodeInput(WebSocket conn, ScannerSession session, JsonNode node) {
+        if (!ScannerManager.getInstance().isItemFormActive()) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "Open the Add Item form on the desktop before sending a barcode.")));
+            return;
+        }
+        String barcode = node.path("barcode").asText("").trim();
+        if (barcode.isEmpty()) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "Barcode is empty")));
+            return;
+        }
+        EventBus.publish(new com.saitech.pos.event.RemoteBarcodeInputEvent(barcode, session.deviceId()));
+        send(conn, buildMessage("ITEM_BARCODE_ACCEPTED", m -> m.put("barcode", barcode)));
+    }
+
+    private void handleProcurementBarcodeInput(WebSocket conn, ScannerSession session, JsonNode node) {
+        String barcode = node.path("barcode").asText("").trim();
+        if (barcode.isEmpty()) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "Barcode is required.")));
+            return;
+        }
+        String role = currentUserRole();
+        if (!com.saitech.pos.util.Permission.PURCHASE.isAllowedFor(role)) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "You do not have procurement permission.")));
+            return;
+        }
+        EventBus.publish(new com.saitech.pos.event.ProcurementBarcodeInputEvent(barcode, session.deviceId()));
+        send(conn, buildMessage("PROCUREMENT_BARCODE_ACCEPTED", m -> m.put("barcode", barcode)));
+    }
+
+    private boolean hasProcurementPermission() {
+        return com.saitech.pos.util.Permission.PURCHASE.isAllowedFor(currentUserRole())
+                && LicenseManager.hasFeature(LicenseFeature.CORE_POS);
+    }
+
+    private void handleMobileProcurementUpload(WebSocket conn, ScannerSession session, JsonNode node) {
+        if (!hasProcurementPermission()) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "You do not have procurement permission.")));
+            return;
+        }
+        String requestId = node.path("requestId").asText("");
+        if (requestId.isBlank()) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "A procurement request id is required.")));
+            return;
+        }
+        String requestKey = session.deviceId() + ":" + requestId;
+        UUID existingDraftId = mobileProcurementRequestDrafts.get(requestKey);
+        if (existingDraftId == null && !requestId.isBlank()) {
+            SmartProcurementDraftDAO.DraftSnapshot snapshot = smartProcurementDraftDAO.findByRequestKey(requestKey);
+            if (snapshot != null && !"DISCARDED".equals(snapshot.status())) {
+                existingDraftId = snapshot.id();
+                try {
+                    InvoiceExtractedData recovered = MAPPER.readValue(snapshot.payload(), InvoiceExtractedData.class);
+                    mobileProcurementDrafts.put(existingDraftId, recovered);
+                    if (snapshot.sourceStoragePath() != null) {
+                        mobileProcurementEvidencePaths.put(existingDraftId, snapshot.sourceStoragePath());
+                    }
+                    mobileProcurementRequestDrafts.put(requestKey, existingDraftId);
+                } catch (Exception e) {
+                    logger.warn("Could not rehydrate Smart Scan draft {}: {}", existingDraftId, e.getMessage());
+                }
+            }
+        }
+        if (existingDraftId != null) {
+            UUID recoveredDraftId = existingDraftId;
+            InvoiceExtractedData existingInvoice = mobileProcurementDrafts.get(recoveredDraftId);
+            if (existingInvoice != null) {
+                send(conn, buildMessage("PROCUREMENT_DRAFT_READY", m -> {
+                    m.put("requestId", requestId);
+                    m.put("draftId", recoveredDraftId.toString());
+                    m.put("idempotent", true);
+                    m.set("invoice", MAPPER.valueToTree(existingInvoice));
+                }));
+                return;
+            }
+        }
+        String fileName = node.path("fileName").asText("invoice.jpg").replaceAll("[^A-Za-z0-9._-]", "_");
+        String encoded = node.path("contentBase64").asText("");
+        if (encoded.isBlank()) {
+            send(conn, buildMessage("ERROR", m -> m.put("requestId", requestId).put("message", "Invoice content is required.")));
+            return;
+        }
+        final byte[] content;
+        try {
+            content = Base64.getDecoder().decode(encoded);
+        } catch (IllegalArgumentException e) {
+            send(conn, buildMessage("ERROR", m -> m.put("requestId", requestId).put("message", "Invalid invoice content.")));
+            return;
+        }
+        if (content.length == 0 || content.length > MAX_MOBILE_PROCUREMENT_BYTES) {
+            send(conn, buildMessage("ERROR", m -> m.put("requestId", requestId)
+                    .put("message", "Invoice must be between 1 byte and 12 MB.")));
+            return;
+        }
+        send(conn, buildMessage("PROCUREMENT_SCAN_STARTED", m -> m.put("requestId", requestId)));
+        Object uploadLock = mobileProcurementUploadLocks.computeIfAbsent(requestKey, ignored -> new Object());
+        com.saitech.pos.util.AppExecutor.execute(() -> {
+            synchronized (uploadLock) {
+                File tempFile = null;
+                try {
+                    // The first request may have completed while this task was
+                    // waiting for the per-request lock. Rehydrate and return
+                    // that durable draft instead of scanning/storing evidence a
+                    // second time.
+                    SmartProcurementDraftDAO.DraftSnapshot concurrentSnapshot =
+                            smartProcurementDraftDAO.findByRequestKey(requestKey);
+                    if (concurrentSnapshot != null && !"DISCARDED".equals(concurrentSnapshot.status())) {
+                        InvoiceExtractedData concurrentInvoice = MAPPER.readValue(
+                                concurrentSnapshot.payload(), InvoiceExtractedData.class);
+                        mobileProcurementDrafts.put(concurrentSnapshot.id(), concurrentInvoice);
+                        if (concurrentSnapshot.sourceStoragePath() != null) {
+                            mobileProcurementEvidencePaths.put(concurrentSnapshot.id(), concurrentSnapshot.sourceStoragePath());
+                        }
+                        mobileProcurementRequestDrafts.put(requestKey, concurrentSnapshot.id());
+                        send(conn, buildMessage("PROCUREMENT_DRAFT_READY", m -> {
+                            m.put("requestId", requestId);
+                            m.put("draftId", concurrentSnapshot.id().toString());
+                            m.put("idempotent", true);
+                            m.set("invoice", MAPPER.valueToTree(concurrentInvoice));
+                        }));
+                        return;
+                    }
+
+                    String suffix = fileName.toLowerCase().endsWith(".pdf") ? ".pdf" : ".jpg";
+                    tempFile = Files.createTempFile("creda-mobile-procurement-", suffix).toFile();
+                    Files.write(tempFile.toPath(), content);
+                    InvoiceExtractedData invoice = new InvoiceScannerService().scanInvoice(tempFile);
+                if (invoice == null) throw new IllegalStateException("No invoice data was extracted.");
+                invoice.setFilePath(fileName);
+                if (invoice.getMatchedVendorId() <= 0 && invoice.getVendorGstin() != null) {
+                    com.saitech.pos.model.Vendor vendor = new VendorDAO().findByGstin(invoice.getVendorGstin());
+                    if (vendor != null) {
+                        invoice.setMatchedVendorId(vendor.getId());
+                        invoice.setMatchedVendorName(vendor.getName());
+                    }
+                }
+                if (invoice.getMatchedVendorId() <= 0 && invoice.getVendorName() != null && !invoice.getVendorName().isBlank()) {
+                    List<com.saitech.pos.model.Vendor> vendorMatches = new VendorDAO().searchVendors(invoice.getVendorName(), 5);
+                    if (vendorMatches.size() == 1) {
+                        invoice.setMatchedVendorId(vendorMatches.get(0).getId());
+                        invoice.setMatchedVendorName(vendorMatches.get(0).getName());
+                    }
+                }
+                new ProductResolutionService().resolveItems(invoice.getItems());
+                UUID draftId = UUID.randomUUID();
+                Path evidencePath = SmartProcurementEvidenceService.store(draftId, suffix, content);
+                mobileProcurementDrafts.put(draftId, invoice);
+                mobileProcurementEvidencePaths.put(draftId, evidencePath.toString());
+                mobileProcurementRequestDrafts.put(requestKey, draftId);
+                smartProcurementDraftDAO.save(draftId, "REVIEW", fileName, evidencePath.toString(),
+                        invoice.getSourceDocumentHash(), requestKey, MAPPER.writeValueAsString(invoice));
+                send(conn, buildMessage("PROCUREMENT_DRAFT_READY", m -> {
+                    m.put("requestId", requestId);
+                    m.put("draftId", draftId.toString());
+                    m.set("invoice", MAPPER.valueToTree(invoice));
+                }));
+                } catch (Exception e) {
+                    logger.warn("Mobile procurement upload failed for {}: {}", fileName, e.getMessage());
+                    send(conn, buildMessage("ERROR", m -> m.put("requestId", requestId)
+                            .put("message", e.getMessage() == null ? "Invoice scan failed." : e.getMessage())));
+                } finally {
+                    if (tempFile != null && tempFile.exists() && !tempFile.delete()) {
+                        logger.debug("Could not delete mobile procurement temp file {}", tempFile);
+                    }
+                    mobileProcurementUploadLocks.remove(requestKey, uploadLock);
+                }
+            }
+        });
+    }
+
+    private void handleMobileProcurementLineUpdate(WebSocket conn, ScannerSession session, JsonNode node) {
+        if (!hasProcurementPermission()) return;
+        try {
+            UUID draftId = UUID.fromString(node.path("draftId").asText());
+            InvoiceExtractedData invoice = loadMobileProcurementDraft(draftId, session);
+            int lineIndex = node.path("lineIndex").asInt(-1);
+            JsonNode lineNode = node.get("line");
+            if (invoice == null || lineIndex < 0 || lineIndex >= invoice.getItems().size() || lineNode == null) {
+                send(conn, buildMessage("ERROR", m -> m.put("message", "Procurement draft or line not found.")));
+                return;
+            }
+            InvoiceLineItem line = invoice.getItems().get(lineIndex);
+            JsonNode before = MAPPER.valueToTree(line);
+            MAPPER.readerForUpdating(line).readValue(lineNode);
+            java.util.Iterator<String> changedFields = lineNode.fieldNames();
+            java.util.Map<String, String> provenance = line.getFieldProvenance() == null
+                    ? new java.util.HashMap<>() : new java.util.HashMap<>(line.getFieldProvenance());
+            while (changedFields.hasNext()) {
+                String field = changedFields.next();
+                if (!before.path(field).equals(lineNode.path(field))) provenance.put(field, "USER");
+            }
+            line.setUserEdited(true);
+            line.setFieldProvenance(provenance);
+            smartProcurementDraftDAO.save(draftId, "REVIEW", invoice.getFilePath(),
+                    mobileProcurementEvidencePaths.get(draftId), invoice.getSourceDocumentHash(),
+                    MAPPER.writeValueAsString(invoice));
+            send(conn, buildMessage("PROCUREMENT_DRAFT_UPDATED", m -> {
+                m.put("draftId", draftId.toString());
+                m.put("lineIndex", lineIndex);
+                m.set("line", MAPPER.valueToTree(line));
+            }));
+        } catch (Exception e) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "Invalid procurement line update.")));
+        }
+    }
+
+    private void handleMobileProcurementHeaderUpdate(WebSocket conn, ScannerSession session, JsonNode node) {
+        if (!hasProcurementPermission()) return;
+        try {
+            UUID draftId = UUID.fromString(node.path("draftId").asText());
+            InvoiceExtractedData invoice = loadMobileProcurementDraft(draftId, session);
+            String invoiceNumber = node.path("invoiceNumber").asText("").trim();
+            if (invoice == null || invoiceNumber.isBlank() || invoiceNumber.length() > 120) {
+                send(conn, buildMessage("ERROR", m -> m.put("message", "A valid vendor invoice number is required.")));
+                return;
+            }
+            invoice.setInvoiceNumber(invoiceNumber);
+            smartProcurementDraftDAO.save(draftId, "REVIEW", invoice.getFilePath(),
+                    mobileProcurementEvidencePaths.get(draftId), invoice.getSourceDocumentHash(),
+                    MAPPER.writeValueAsString(invoice));
+            send(conn, buildMessage("PROCUREMENT_DRAFT_UPDATED", m -> {
+                m.put("draftId", draftId.toString());
+                m.put("invoiceNumber", invoiceNumber);
+            }));
+        } catch (Exception e) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "Invoice number could not be saved.")));
+        }
+    }
+
+    private void handleMobileProcurementCreateItem(WebSocket conn, ScannerSession session, JsonNode node) {
+        if (!com.saitech.pos.util.Permission.MASTER_DATA_EDIT.isAllowedFor(currentUserRole())) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "Master-data permission is required to create an item.")));
+            return;
+        }
+        String draftId = node.path("draftId").asText("").trim();
+        String lineIndex = node.path("lineIndex").asText("").trim();
+        String lockKey = draftId + ":" + lineIndex;
+        Object lock = mobileProcurementItemCreationLocks.computeIfAbsent(lockKey, ignored -> new Object());
+        synchronized (lock) {
+            try {
+                handleMobileProcurementCreateItemInternal(conn, session, node);
+            } finally {
+                mobileProcurementItemCreationLocks.remove(lockKey, lock);
+            }
+        }
+    }
+
+    private void handleMobileProcurementCreateItemInternal(WebSocket conn, ScannerSession session, JsonNode node) {
+        try {
+            UUID draftId = UUID.fromString(node.path("draftId").asText());
+            InvoiceExtractedData invoice = loadMobileProcurementDraft(draftId, session);
+            int lineIndex = node.path("lineIndex").asInt(-1);
+            if (invoice == null || lineIndex < 0 || lineIndex >= invoice.getItems().size()) throw new IllegalArgumentException();
+            InvoiceLineItem line = invoice.getItems().get(lineIndex);
+            if (line.getItemName() == null || line.getItemName().isBlank()) throw new IllegalArgumentException("Item name is required.");
+            boolean hasVariantAttributes = hasText(line.getStyleCode())
+                    || hasText(line.getSize())
+                    || hasText(line.getColor());
+            if (line.getMatchedItemId() > 0 && (!hasVariantAttributes || line.getMatchedVariantId() > 0)) {
+                int existingItemId = line.getMatchedItemId();
+                int existingVariantId = line.getMatchedVariantId();
+                send(conn, buildMessage("PROCUREMENT_ITEM_CREATED", m -> {
+                    m.put("draftId", draftId.toString());
+                    m.put("lineIndex", lineIndex);
+                    m.put("itemId", existingItemId);
+                    if (existingVariantId > 0) m.put("variantId", existingVariantId);
+                    m.put("itemName", line.getMatchedItemName() == null ? line.getItemName() : line.getMatchedItemName());
+                    m.put("idempotent", true);
+                }));
+                return;
+            }
+            if (com.saitech.pos.util.FeatureFlags.isPharmacy()
+                    && (line.getMrp() == null || line.getMrp().compareTo(BigDecimal.ZERO) <= 0)) {
+                throw new IllegalArgumentException("A positive MRP is required for a new pharmacy item.");
+            }
+            if (com.saitech.pos.util.FeatureFlags.isPharmacy()
+                    && (line.getManufacturerName() == null || line.getManufacturerName().isBlank()
+                    || line.getHsnCode() == null || line.getHsnCode().isBlank()
+                    || line.getTaxPercent() == null || line.getTaxPercent().compareTo(BigDecimal.ZERO) <= 0)) {
+                throw new IllegalArgumentException("Manufacturer, HSN, and GST must be verified before creating a pharmacy item.");
+            }
+            Item item = new Item();
+            item.setName(line.getItemName().trim().toUpperCase());
+            item.setBarcode(hasVariantAttributes ? null : line.getBarcode());
+            item.setGenericName(line.getGenericName());
+            item.setHsnCode(line.getHsnCode());
+            item.setManufacturerName(line.getManufacturerName());
+            item.setNetContent(line.getNetContent());
+            item.setPrescriptionRequired(line.isPrescriptionRequired());
+            item.setMrp(line.getMrp() == null ? BigDecimal.ZERO : line.getMrp());
+            item.setPurchaseRate(line.getPurchaseRate() == null ? BigDecimal.ZERO : line.getPurchaseRate());
+            item.setSellingRate(line.getSellingRate() != null && line.getSellingRate().compareTo(BigDecimal.ZERO) > 0
+                    ? line.getSellingRate() : item.getMrp());
+            item.setWholesaleRate(line.getWholesaleRate() != null ? line.getWholesaleRate() : item.getSellingRate());
+            item.setTaxPercentage(line.getTaxPercent() == null ? BigDecimal.ZERO : line.getTaxPercent());
+            if (line.getManufacturerName() != null && !line.getManufacturerName().isBlank()) {
+                com.saitech.pos.dao.ManufacturerDAO manufacturerDAO = new com.saitech.pos.dao.ManufacturerDAO();
+                com.saitech.pos.model.Manufacturer manufacturer = manufacturerDAO.findByName(line.getManufacturerName().trim().toUpperCase());
+                if (manufacturer == null) {
+                    manufacturer = new com.saitech.pos.model.Manufacturer();
+                    manufacturer.setName(line.getManufacturerName().trim().toUpperCase());
+                    manufacturerDAO.save(manufacturer);
+                    manufacturer = manufacturerDAO.findByName(line.getManufacturerName().trim().toUpperCase());
+                }
+                if (manufacturer != null) item.setManufacturerId(manufacturer.getId());
+            }
+            com.saitech.pos.model.Tax tax = new com.saitech.pos.dao.TaxDAO().getAll().stream()
+                    .filter(t -> t.getPercentage() != null && line.getTaxPercent() != null
+                            && t.getPercentage().compareTo(line.getTaxPercent()) == 0)
+                    .findFirst().orElse(null);
+            if (tax != null) item.setTaxId(tax.getId());
+            com.saitech.pos.dao.UnitDAO unitDAO = new com.saitech.pos.dao.UnitDAO();
+            unitDAO.ensureDefaultUnits();
+            com.saitech.pos.model.Unit unit = unitDAO.findByCodeOrSymbolOrName(line.getUom(), line.getUom(), line.getUom());
+            if (unit != null) {
+                item.setUnitId(unit.getId());
+                item.setUnitCode(unit.getUnitCode());
+            }
+            item.setPackSize(line.getPackSize() != null && line.getPackSize().compareTo(BigDecimal.ZERO) > 0 ? line.getPackSize() : BigDecimal.ONE);
+            item.setRatio(item.getPackSize());
+            item.setStyleCode(line.getStyleCode());
+            item.setActive(true);
+            if (!new ItemDAO().saveItem(item)) throw new IllegalStateException("Could not create inventory item.");
+            if (hasVariantAttributes) {
+                com.saitech.pos.model.ItemVariant variant = new com.saitech.pos.model.ItemVariant();
+                variant.setItemId(item.getId());
+                variant.setSku(line.getStyleCode());
+                variant.setColor(line.getColor());
+                variant.setSize(line.getSize());
+                variant.setVariantName(buildVariantName(line));
+                variant.setBarcode(line.getBarcode());
+                variant.setMrp(line.getMrp() == null ? BigDecimal.ZERO : line.getMrp());
+                variant.setSellingRate(item.getSellingRate());
+                variant.setPurchaseRate(item.getPurchaseRate());
+                variant.setWholesaleRate(item.getWholesaleRate());
+                variant.setCurrentStock(0);
+                variant.setActive(true);
+                if (!new com.saitech.pos.dao.ItemVariantDAO().saveVariant(variant) || variant.getId() == null) {
+                    throw new IllegalStateException("Could not create the apparel variant.");
+                }
+                line.setMatchedVariantId(variant.getId());
+                line.setMatchedVariantName(variant.getVariantName());
+            }
+            line.setMatchedItemId(item.getId());
+            line.setMatchedItemName(item.getName());
+            line.setStatus("MATCHED");
+            smartProcurementDraftDAO.save(draftId, "REVIEW", invoice.getFilePath(),
+                    mobileProcurementEvidencePaths.get(draftId), invoice.getSourceDocumentHash(),
+                    MAPPER.writeValueAsString(invoice));
+            send(conn, buildMessage("PROCUREMENT_ITEM_CREATED", m -> {
+                m.put("draftId", draftId.toString());
+                m.put("lineIndex", lineIndex);
+                m.put("itemId", item.getId());
+                m.put("itemName", item.getName());
+            }));
+        } catch (Exception e) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", e.getMessage() == null ? "Could not create item." : e.getMessage())));
+        }
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private static String buildVariantName(InvoiceLineItem line) {
+        StringBuilder name = new StringBuilder();
+        if (hasText(line.getStyleCode())) name.append(line.getStyleCode().trim());
+        if (hasText(line.getSize())) {
+            if (name.length() > 0) name.append(" / ");
+            name.append(line.getSize().trim());
+        }
+        if (hasText(line.getColor())) {
+            if (name.length() > 0) name.append(" / ");
+            name.append(line.getColor().trim());
+        }
+        return name.length() == 0 ? line.getItemName().trim() : name.toString();
+    }
+
+    private void handleMobileProcurementCancel(WebSocket conn, ScannerSession session, JsonNode node) {
+        if (!hasProcurementPermission()) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "You do not have procurement permission.")));
+            return;
+        }
+        try {
+            UUID draftId = UUID.fromString(node.path("draftId").asText());
+            if (loadMobileProcurementDraft(draftId, session) == null) {
+                send(conn, buildMessage("ERROR", m -> m.put("message", "Procurement draft not found for this device.")));
+                return;
+            }
+            mobileProcurementDrafts.remove(draftId);
+            mobileProcurementEvidencePaths.remove(draftId);
+            smartProcurementDraftDAO.updateStatus(draftId, "DISCARDED");
+            send(conn, buildMessage("PROCUREMENT_CANCELLED", m -> m.put("draftId", draftId.toString())));
+        } catch (Exception e) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "Invalid procurement draft.")));
+        }
+    }
+
+    private void handleMobileProcurementCommit(WebSocket conn, ScannerSession session, JsonNode node) {
+        UUID draftId;
+        try {
+            draftId = UUID.fromString(node.path("draftId").asText());
+        } catch (Exception e) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "Invalid procurement draft.")));
+            return;
+        }
+        Object lock = mobileProcurementCommitLocks.computeIfAbsent(draftId, ignored -> new Object());
+        synchronized (lock) {
+            handleMobileProcurementCommitInternal(conn, session, node);
+        }
+    }
+
+    private void handleMobileProcurementCommitInternal(WebSocket conn, ScannerSession session, JsonNode node) {
+        if (!hasProcurementPermission()) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "You do not have procurement permission.")));
+            return;
+        }
+        UUID draftId;
+        try {
+            draftId = UUID.fromString(node.path("draftId").asText());
+        } catch (Exception e) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "Invalid procurement draft.")));
+            return;
+        }
+        if (mobileCommittedProcurementDrafts.contains(draftId)) {
+            send(conn, buildMessage("PROCUREMENT_COMMITTED", m -> m.put("draftId", draftId.toString()).put("idempotent", true)));
+            return;
+        }
+        SmartProcurementDraftDAO.DraftSnapshot durableSnapshot = smartProcurementDraftDAO.find(draftId);
+        if (durableSnapshot != null && "COMMITTED".equals(durableSnapshot.status())) {
+            int purchaseId = 0;
+            try {
+                InvoiceExtractedData committed = MAPPER.readValue(durableSnapshot.payload(), InvoiceExtractedData.class);
+                purchaseId = committed.getCommittedPurchaseId();
+            } catch (Exception ignored) {
+                // The durable status is sufficient to prevent duplicate stock.
+            }
+            int committedPurchaseId = purchaseId;
+            send(conn, buildMessage("PROCUREMENT_COMMITTED", m -> {
+                m.put("draftId", draftId.toString());
+                if (committedPurchaseId > 0) m.put("purchaseId", committedPurchaseId);
+                m.put("idempotent", true);
+            }));
+            return;
+        }
+        InvoiceExtractedData invoice = loadMobileProcurementDraft(draftId, session);
+        if (invoice == null || invoice.getMatchedVendorId() <= 0) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "Select or match a vendor before committing procurement.")));
+            return;
+        }
+        if (invoice.getInvoiceNumber() == null || invoice.getInvoiceNumber().isBlank()) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "Vendor invoice number is required before committing procurement.")));
+            return;
+        }
+        try {
+            com.saitech.pos.dao.PurchaseDAO purchaseDAO = new com.saitech.pos.dao.PurchaseDAO();
+            int existingPurchaseId = purchaseDAO.findIdByVendorInvoiceNo(
+                    invoice.getInvoiceNumber(), invoice.getMatchedVendorId());
+            if (existingPurchaseId > 0) {
+                markMobileProcurementCommitted(draftId, invoice, existingPurchaseId);
+                send(conn, buildMessage("PROCUREMENT_COMMITTED", m -> {
+                    m.put("draftId", draftId.toString());
+                    m.put("purchaseId", existingPurchaseId);
+                    m.put("idempotent", true);
+                }));
+                return;
+            }
+            PurchaseInvoice purchase = buildMobilePurchaseInvoice(invoice);
+            int purchaseId = purchaseDAO.savePurchase(purchase);
+            if (purchaseId <= 0) throw new IllegalStateException("Purchase could not be committed.");
+            markMobileProcurementCommitted(draftId, invoice, purchaseId);
+            send(conn, buildMessage("PROCUREMENT_COMMITTED", m -> {
+                m.put("draftId", draftId.toString());
+                m.put("purchaseId", purchaseId);
+                m.put("idempotent", false);
+            }));
+        } catch (Exception e) {
+            int recoveredPurchaseId = new com.saitech.pos.dao.PurchaseDAO().findIdByVendorInvoiceNo(
+                    invoice.getInvoiceNumber(), invoice.getMatchedVendorId());
+            if (recoveredPurchaseId > 0) {
+                markMobileProcurementCommitted(draftId, invoice, recoveredPurchaseId);
+                send(conn, buildMessage("PROCUREMENT_COMMITTED", m -> {
+                    m.put("draftId", draftId.toString());
+                    m.put("purchaseId", recoveredPurchaseId);
+                    m.put("idempotent", true);
+                }));
+                return;
+            }
+            logger.warn("Mobile procurement commit failed for {}: {}", draftId, e.getMessage());
+            send(conn, buildMessage("ERROR", m -> m.put("draftId", draftId.toString())
+                    .put("message", e.getMessage() == null ? "Procurement commit failed." : e.getMessage())));
+        }
+    }
+
+    private void markMobileProcurementCommitted(UUID draftId, InvoiceExtractedData invoice, int purchaseId) {
+        invoice.setCommittedPurchaseId(purchaseId);
+        try {
+            smartProcurementDraftDAO.save(draftId, "COMMITTED", invoice.getFilePath(),
+                    mobileProcurementEvidencePaths.get(draftId), invoice.getSourceDocumentHash(),
+                    MAPPER.writeValueAsString(invoice));
+            // The in-memory fast path is only safe after the durable state has
+            // been written. Otherwise a persistence failure could make a
+            // retry look committed even though the draft is still recoverable.
+            mobileCommittedProcurementDrafts.add(draftId);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Could not persist committed procurement draft", e);
+        }
+    }
+
+    private void handleMobileProcurementVendorSearch(WebSocket conn, ScannerSession session, JsonNode node) {
+        if (!hasProcurementPermission()) return;
+        String query = node.path("query").asText("").trim();
+        if (query.length() < 2) return;
+        List<com.saitech.pos.model.Vendor> vendors = new VendorDAO().searchVendors(query, 10);
+        send(conn, buildMessage("PROCUREMENT_VENDOR_RESULTS", m -> {
+            m.put("requestId", node.path("requestId").asText(""));
+            ArrayNode result = m.putArray("vendors");
+            for (com.saitech.pos.model.Vendor vendor : vendors) {
+                ObjectNode item = result.addObject();
+                item.put("id", vendor.getId());
+                item.put("name", vendor.getName());
+                item.put("gstNo", vendor.getGstNo() == null ? "" : vendor.getGstNo());
+            }
+        }));
+    }
+
+    private void handleMobileProcurementSetVendor(WebSocket conn, ScannerSession session, JsonNode node) {
+        if (!hasProcurementPermission()) return;
+        try {
+            UUID draftId = UUID.fromString(node.path("draftId").asText());
+            InvoiceExtractedData invoice = loadMobileProcurementDraft(draftId, session);
+            int vendorId = node.path("vendorId").asInt(0);
+            com.saitech.pos.model.Vendor vendor = new VendorDAO().getVendorById(vendorId);
+            if (invoice == null || vendor == null) throw new IllegalArgumentException();
+            invoice.setMatchedVendorId(vendor.getId());
+            invoice.setMatchedVendorName(vendor.getName());
+            smartProcurementDraftDAO.save(draftId, "REVIEW", invoice.getFilePath(),
+                    mobileProcurementEvidencePaths.get(draftId), invoice.getSourceDocumentHash(),
+                    MAPPER.writeValueAsString(invoice));
+            send(conn, buildMessage("PROCUREMENT_VENDOR_SET", m -> {
+                m.put("draftId", draftId.toString());
+                m.put("vendorId", vendor.getId());
+                m.put("vendorName", vendor.getName());
+            }));
+        } catch (Exception e) {
+            send(conn, buildMessage("ERROR", m -> m.put("message", "Vendor could not be selected.")));
+        }
+    }
+
+    private PurchaseInvoice buildMobilePurchaseInvoice(InvoiceExtractedData invoice) {
+        if (invoice.getItems() == null || invoice.getItems().isEmpty()) throw new IllegalArgumentException("Invoice has no line items.");
+        com.saitech.pos.model.Vendor vendor = new VendorDAO().getVendorById(invoice.getMatchedVendorId());
+        if (vendor == null) throw new IllegalArgumentException("Selected vendor was not found.");
+        CompanySettings settings = CompanySettingsDAO.getCachedSettings();
+        String companyState = settings != null && settings.getStateCode() != null ? settings.getStateCode() : "";
+        boolean interstate = vendor.getStateCode() != null && !vendor.getStateCode().equals(companyState);
+        List<PurchaseItem> purchaseItems = new ArrayList<>();
+        BigDecimal subtotal = BigDecimal.ZERO;
+        BigDecimal taxTotal = BigDecimal.ZERO;
+        for (InvoiceLineItem line : invoice.getItems()) {
+            if (line.getMatchedItemId() <= 0) throw new IllegalArgumentException("Link or create every invoice item before committing.");
+            BigDecimal decimalQuantity = line.getEffectiveDecimalQuantity();
+            if (decimalQuantity == null || decimalQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException("Quantity must be positive for " + line.getItemName());
+            }
+            BigDecimal rate = line.getPurchaseRate() != null && line.getPurchaseRate().compareTo(BigDecimal.ZERO) > 0
+                    ? line.getPurchaseRate() : line.getPtr();
+            if (rate == null || rate.compareTo(BigDecimal.ZERO) <= 0) throw new IllegalArgumentException("Purchase rate is required for " + line.getItemName());
+            if (com.saitech.pos.util.Capabilities.requiresBatchTracking() && (line.getBatchNo() == null || line.getBatchNo().isBlank())) {
+                throw new IllegalArgumentException("Batch number is required for " + line.getItemName());
+            }
+            LocalDate expiry = parseMobileExpiry(line.getExpiryDate());
+            if (com.saitech.pos.util.Capabilities.requiresExpiryTracking() && expiry == null) {
+                throw new IllegalArgumentException("Valid expiry is required for " + line.getItemName());
+            }
+            BigDecimal taxable = rate.multiply(decimalQuantity);
+            BigDecimal taxPercent = line.getTaxPercent() == null ? BigDecimal.ZERO : line.getTaxPercent();
+            BigDecimal tax = taxable.multiply(taxPercent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+            PurchaseItem item = new PurchaseItem();
+            item.setItemId(line.getMatchedItemId());
+            item.setVariantId(line.getMatchedVariantId() > 0 ? line.getMatchedVariantId() : null);
+            item.setItemName(line.getMatchedItemName() == null ? line.getItemName() : line.getMatchedItemName());
+            item.setFreeQuantity(line.getFreeQuantity());
+            item.setBatchNo(line.getBatchNo());
+            item.setExpiryDate(expiry);
+            BigDecimal configuredPackSize = line.getPackSize() != null && line.getPackSize().compareTo(BigDecimal.ZERO) > 0
+                    ? line.getPackSize() : BigDecimal.ONE;
+            BigDecimal stockMultiplier = com.saitech.pos.util.PharmacyQuantityUtil.effectiveStockMultiplier(
+                    configuredPackSize, BigDecimal.ONE, line.getNetContent(), line.getUom());
+            int quantity;
+            int looseQuantity;
+            if (com.saitech.pos.util.PharmacyQuantityUtil.isDecimalUom(line.getUom())
+                    && stockMultiplier.compareTo(BigDecimal.ONE) > 0) {
+                BigDecimal baseUnits = decimalQuantity.multiply(stockMultiplier)
+                        .setScale(0, RoundingMode.HALF_UP);
+                BigDecimal[] split = baseUnits.divideAndRemainder(stockMultiplier);
+                quantity = split[0].intValueExact();
+                looseQuantity = split[1].intValueExact();
+            } else {
+                quantity = decimalQuantity.setScale(0, RoundingMode.HALF_UP).intValue();
+                if (quantity <= 0) quantity = 1;
+                looseQuantity = 0;
+            }
+            item.setQuantity(quantity);
+            item.setPackSize(stockMultiplier);
+            item.setUnitRatio(stockMultiplier);
+            item.setLooseQuantity(looseQuantity);
+            item.setNetContent(line.getNetContent());
+            BigDecimal stockQuantity = decimalQuantity.add(BigDecimal.valueOf(Math.max(0, line.getFreeQuantity())));
+            item.setNetQuantityUnits(stockMultiplier.multiply(stockQuantity).setScale(4, RoundingMode.HALF_UP));
+            item.setPtr(line.getPtr() == null ? rate : line.getPtr());
+            item.setPurchaseRate(rate);
+            item.setMrp(line.getMrp() == null ? BigDecimal.ZERO : line.getMrp());
+            item.setSellingRate(line.getSellingRate());
+            item.setWholesaleRate(line.getWholesaleRate());
+            item.setDiscountPercent(line.getDiscountPercent());
+            item.setTaxPercent(taxPercent);
+            item.setHsnCode(line.getHsnCode());
+            item.setGenericName(line.getGenericName());
+            item.setInterstate(interstate);
+            item.setTaxAmount(tax);
+            item.setCgstAmount(interstate ? BigDecimal.ZERO : tax.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP));
+            item.setSgstAmount(interstate ? BigDecimal.ZERO : tax.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP));
+            item.setIgstAmount(interstate ? tax : BigDecimal.ZERO);
+            item.setNetAmount(taxable.add(tax));
+            item.setLandedCost(rate);
+            purchaseItems.add(item);
+            subtotal = subtotal.add(taxable);
+            taxTotal = taxTotal.add(tax);
+        }
+        PurchaseInvoice purchase = new PurchaseInvoice();
+        purchase.setInvoiceNo(invoice.getInvoiceNumber());
+        purchase.setVendorInvoiceNo(invoice.getInvoiceNumber());
+        purchase.setVendorId(invoice.getMatchedVendorId());
+        purchase.setVendorName(vendor.getName());
+        purchase.setInvoiceDate(parseMobileInvoiceDate(invoice.getInvoiceDate()));
+        purchase.setItems(purchaseItems);
+        purchase.setTotalAmount(subtotal);
+        purchase.setTaxAmount(invoice.getTaxAmount() != null && invoice.getTaxAmount().compareTo(BigDecimal.ZERO) > 0 ? invoice.getTaxAmount() : taxTotal);
+        purchase.setNetAmount(invoice.getGrandTotal() != null && invoice.getGrandTotal().compareTo(BigDecimal.ZERO) > 0
+                ? invoice.getGrandTotal() : subtotal.add(purchase.getTaxAmount()));
+        purchase.setOtherCharges(invoice.getOtherCharges());
+        purchase.setOtherChargesReason(invoice.getOtherChargesReason());
+        purchase.setPaymentMode(invoice.getPaymentMode());
+        purchase.setPaymentStatus(invoice.getPaymentStatus());
+        purchase.setPaidAmount("Paid".equalsIgnoreCase(invoice.getPaymentStatus()) ? purchase.getNetAmount() : BigDecimal.ZERO);
+        purchase.setBalanceAmount(purchase.getNetAmount().subtract(purchase.getPaidAmount()));
+        return purchase;
+    }
+
+    private InvoiceExtractedData loadMobileProcurementDraft(UUID draftId, ScannerSession session) {
+        if (session == null || !session.authenticated()) return null;
+        InvoiceExtractedData invoice = mobileProcurementDrafts.get(draftId);
+        SmartProcurementDraftDAO.DraftSnapshot snapshot =
+                smartProcurementDraftDAO.findForDevice(draftId, session.deviceId());
+        if (snapshot == null || "DISCARDED".equals(snapshot.status())) return null;
+        if (invoice != null) return invoice;
+        try {
+            invoice = MAPPER.readValue(snapshot.payload(), InvoiceExtractedData.class);
+            mobileProcurementDrafts.put(draftId, invoice);
+            if (snapshot.sourceStoragePath() != null) {
+                mobileProcurementEvidencePaths.put(draftId, snapshot.sourceStoragePath());
+            }
+            return invoice;
+        } catch (Exception e) {
+            logger.warn("Could not rehydrate Smart Scan draft {}: {}", draftId, e.getMessage());
+            return null;
+        }
+    }
+
+    private LocalDate parseMobileInvoiceDate(String value) {
+        if (value == null || value.isBlank()) return LocalDate.now();
+        try { return LocalDate.parse(value); } catch (DateTimeParseException ignored) {}
+        try { return LocalDate.parse(value, DateTimeFormatter.ofPattern("dd/MM/yyyy")); } catch (DateTimeParseException ignored) {}
+        return LocalDate.now();
+    }
+
+    private LocalDate parseMobileExpiry(String value) {
+        if (value == null || value.isBlank()) return null;
+        try { return LocalDate.parse(value); } catch (DateTimeParseException ignored) {}
+        try { return YearMonth.parse(value, DateTimeFormatter.ofPattern("MM/yy")).atEndOfMonth(); } catch (DateTimeParseException ignored) {}
+        try { return YearMonth.parse(value, DateTimeFormatter.ofPattern("MM/yyyy")).atEndOfMonth(); } catch (DateTimeParseException ignored) {}
+        return null;
+    }
+
+    private String currentUserRole() {
+        com.saitech.pos.model.User user = com.saitech.pos.util.SessionManager.getCurrentUser();
+        return user != null && user.getRole() != null ? user.getRole().trim().toUpperCase() : "CASHIER";
     }
 
     private void handleRemoveItem(ScannerSession session, JsonNode node) {
@@ -661,6 +1479,13 @@ public class ScannerWebSocketServer extends WebSocketServer {
         }
     }
 
+    private void handleUpdateAllDiscounts(ScannerSession session, JsonNode node) {
+        double discount = node.path("discountPercent").asDouble(0.0);
+        logger.info("Remote update all discounts: discount={}%, device={}", discount, session.deviceId());
+        EventBus.publish(new com.saitech.pos.event.UpdateAllDiscountsEvent(
+                java.math.BigDecimal.valueOf(discount), session.deviceId()));
+    }
+
     private void handleCheckout(ScannerSession session, JsonNode node) {
         String mode = node.path("paymentMode").asText("Cash");
         String customerPhone = node.has("customerPhone") ? node.path("customerPhone").asText() : null;
@@ -682,6 +1507,18 @@ public class ScannerWebSocketServer extends WebSocketServer {
         logger.info("Remote checkout requested: device={}, paymentMode={}, customerPhone={}, customerName={}, doctorName={}, discountAmount={}, creditNoteNo={}",
                 session.deviceId(), mode, customerPhone, customerName, doctorName, discountAmount, creditNoteNo);
         EventBus.publish(new CheckoutRequestEvent(session.deviceId(), mode, customerPhone, customerName, doctorName, discountAmount, creditNoteNo));
+    }
+
+    private void handleSaveQuotation(ScannerSession session, JsonNode node) {
+        String quotationType = node.path("quotationType").asText("QUOTATION");
+        String customerPhone = node.has("customerPhone") ? node.path("customerPhone").asText() : "";
+        String customerName = node.has("customerName") ? node.path("customerName").asText() : "";
+        String customerGstin = node.has("customerGstin") ? node.path("customerGstin").asText() : "";
+        String notes = node.has("notes") ? node.path("notes").asText() : "";
+
+        logger.info("Remote quotation requested: device={}, type={}, customerPhone={}, customerName={}",
+                session.deviceId(), quotationType, customerPhone, customerName);
+        EventBus.publish(new SaveQuotationRequestEvent(session.deviceId(), quotationType, customerPhone, customerName, customerGstin, notes));
     }
 
     private void handleCreateAdvanceOrder(ScannerSession session, JsonNode node) {
@@ -769,6 +1606,14 @@ public class ScannerWebSocketServer extends WebSocketServer {
                             AdvanceOrderItem aoi = new AdvanceOrderItem();
                             aoi.setItemId(itemId);
                             aoi.setItemName(itemName);
+                            int variantId = itemNode.path("variantId").asInt(0);
+                            if (variantId > 0) {
+                                aoi.setVariantId(variantId);
+                            }
+                            String variantName = itemNode.path("variantName").asText("").trim();
+                            if (!variantName.isEmpty()) {
+                                aoi.setVariantName(variantName);
+                            }
                             aoi.setQuantity(qty);
                             aoi.setUnitMrp(unitMrp);
                             aoiList.add(aoi);
@@ -784,7 +1629,10 @@ public class ScannerWebSocketServer extends WebSocketServer {
                 }
 
                 if (aoiList.isEmpty()) {
-                    broadcast(buildMessage("ERROR", m -> m.put("message", "No valid medicines found for advance order.")));
+                    String emptyMsg = com.saitech.pos.util.FeatureFlags.isPharmacy()
+                            ? "No valid medicines found for advance order."
+                            : "No valid items found for advance order.";
+                    broadcast(buildMessage("ERROR", m -> m.put("message", emptyMsg)));
                     return;
                 }
 
@@ -853,8 +1701,11 @@ public class ScannerWebSocketServer extends WebSocketServer {
                 double balance = Math.max(0.0, total - advPaid);
 
                 CompanySettings cs = CompanySettingsDAO.getCachedSettings();
+                String defaultBizName = com.saitech.pos.util.FeatureFlags.isPharmacy()
+                        ? "CredaRX Pharmacy"
+                        : "CredaRetail Store";
                 String businessName = cs != null && cs.getPharmacyName() != null && !cs.getPharmacyName().isBlank()
-                        ? cs.getPharmacyName() : "CredaRX Pharmacy";
+                        ? cs.getPharmacyName() : defaultBizName;
                 String recipientName = savedOrder.getCustomerName() != null && !savedOrder.getCustomerName().isBlank()
                         ? savedOrder.getCustomerName() : "Customer";
 
@@ -949,6 +1800,20 @@ public class ScannerWebSocketServer extends WebSocketServer {
     }
 
     /**
+     * Sends a JSON string to all open authenticated sockets belonging to {@code deviceId}.
+     */
+    public void sendToDevice(String deviceId, String json) {
+        if (deviceId == null || deviceId.isBlank()) {
+            return;
+        }
+        sessions.forEach((conn, session) -> {
+            if (session.authenticated() && deviceId.equals(session.deviceId())) {
+                send(conn, json);
+            }
+        });
+    }
+
+    /**
      * Broadcasts a JSON string to ALL authenticated sessions.
      */
     public void broadcast(String json) {
@@ -958,10 +1823,36 @@ public class ScannerWebSocketServer extends WebSocketServer {
     }
 
     /**
+     * Hybrid routing rule:
+     * <ul>
+     *   <li>Use 1:1 live mirror on desktop POS only when POS Billing is active,
+     *       at most 1 device is connected, and the device does not already have
+     *       an active headless cart in {@link RemoteBillingSessionService}.</li>
+     *   <li>Otherwise route to isolated per-device headless sessions.</li>
+     * </ul>
+     */
+    public boolean shouldUseDesktopLiveMirror(String deviceId) {
+        return shouldUseDesktopLiveMirror(
+                ScannerManager.getInstance().isBillingScreenActive(),
+                getConnectedDeviceCount(),
+                RemoteBillingSessionService.getInstance().hasActiveCart(deviceId));
+    }
+
+    public static boolean shouldUseDesktopLiveMirror(boolean billingScreenActive,
+                                                     long connectedDeviceCount,
+                                                     boolean hasActiveHeadlessCart) {
+        return billingScreenActive && connectedDeviceCount <= 1 && !hasActiveHeadlessCart;
+    }
+
+    /**
      * Returns the number of currently authenticated scanner devices.
      */
     public long getConnectedDeviceCount() {
-        return sessions.values().stream().filter(ScannerSession::authenticated).count();
+        return sessions.values().stream()
+                .filter(ScannerSession::authenticated)
+                .map(ScannerSession::deviceId)
+                .distinct()
+                .count();
     }
 
     /**
@@ -976,11 +1867,11 @@ public class ScannerWebSocketServer extends WebSocketServer {
      * Called from the desktop pairing dialog's "Disconnect" button.
      */
     public void disconnectDevice(String deviceId) {
+        RemoteBillingSessionService.getInstance().clearSession(deviceId);
         sessions.entrySet().stream()
                 .filter(e -> e.getValue().authenticated() && deviceId.equals(e.getValue().deviceId()))
                 .map(Map.Entry::getKey)
-                .findFirst()
-                .ifPresent(conn -> {
+                .forEach(conn -> {
                     logger.info("Force-disconnecting device '{}'", deviceId);
                     send(conn, buildMessage("KICKED", m ->
                             m.put("reason", "Disconnected by the operator at the POS terminal.")));
@@ -1025,6 +1916,7 @@ public class ScannerWebSocketServer extends WebSocketServer {
                 });
             }
             root.put("grandTotal", grandTotal);
+            root.put("isPharmacy", com.saitech.pos.util.FeatureFlags.isPharmacy());
             return MAPPER.writeValueAsString(root);
         } catch (JsonProcessingException e) {
             return "{\"type\":\"CART_STATE\",\"items\":[]}";
@@ -1084,6 +1976,33 @@ public class ScannerWebSocketServer extends WebSocketServer {
         }));
     }
 
+    /**
+     * Broadcasts a QUOTATION_SAVED message to all connected devices after a quotation is saved.
+     */
+    public void broadcastQuotationSaved(String quotationNo, String quotationType, double grandTotal,
+                                        String receiptText, String pdfBase64,
+                                        String customerName, String customerPhone, String whatsappMessage) {
+        broadcast(buildMessage("QUOTATION_SAVED", m -> {
+            m.put("quotationNo", quotationNo);
+            m.put("quotationType", quotationType);
+            m.put("grandTotal", grandTotal);
+            m.put("generatedAt", Instant.now().toString());
+            m.put("receiptText", receiptText);
+            if (customerName != null) {
+                m.put("customerName", customerName);
+            }
+            if (customerPhone != null) {
+                m.put("customerPhone", customerPhone);
+            }
+            if (whatsappMessage != null) {
+                m.put("whatsappMessage", whatsappMessage);
+            }
+            if (pdfBase64 != null) {
+                m.put("pdfBase64", pdfBase64);
+            }
+        }));
+    }
+
     private void handleStandaloneCatalogSync(WebSocket conn) {
         com.saitech.pos.util.AppExecutor.runTask(new javafx.concurrent.Task<java.util.List<Item>>() {
             @Override
@@ -1106,6 +2025,8 @@ public class ScannerWebSocketServer extends WebSocketServer {
                         n.put("barcode", item.getBarcode() != null ? item.getBarcode() : "");
                         n.put("name", item.getName());
                         n.put("mrp", item.getMrp() != null ? item.getMrp().toPlainString() : "0");
+                        n.put("sellingRate", item.getSellingRate() != null ? item.getSellingRate().toPlainString() : "0");
+                        n.put("wholesaleRate", item.getWholesaleRate() != null ? item.getWholesaleRate().toPlainString() : null);
                         n.put("taxPercent", item.getTaxPercentage() != null ? item.getTaxPercentage().toPlainString() : "0");
                         n.put("unitCode", item.getUnitCode() != null ? item.getUnitCode() : "");
                         n.put("category", item.getCategoryName() != null ? item.getCategoryName() : "");
@@ -1114,6 +2035,7 @@ public class ScannerWebSocketServer extends WebSocketServer {
                         n.put("packSize", packCount);
                         n.put("allowLooseSale", item.isLooseSale() && item.isLooseSaleEligible());
                         n.put("packingDisplay", item.getPackingDisplay() != null ? item.getPackingDisplay() : "");
+
                     }
                     root.put("syncedAt", java.time.Instant.now().toString());
                     send(conn, om.writeValueAsString(root));
@@ -1132,5 +2054,27 @@ public class ScannerWebSocketServer extends WebSocketServer {
     public void broadcastShiftClosed() {
         broadcast(buildMessage("SHIFT_CLOSED", m ->
                 m.put("message", "Till is closed. Please open a shift on the POS first.")));
+    }
+
+    /**
+     * Broadcasts a CUSTOMER_SELECTED message to all connected mobile devices.
+     * Mobile uses this to display the customer's name, type (RETAIL/WHOLESALE) and
+     * switch prices to wholesale_rate automatically when isWholesale=true.
+     *
+     * @param customerId   database ID of the selected customer (0 = walk-in / cleared)
+     * @param customerName display name
+     * @param customerType "RETAIL" | "WHOLESALE" | "" (walk-in)
+     * @param isWholesale  convenience flag: true when customer_type == WHOLESALE
+     */
+    public void broadcastCustomerSelected(int customerId, String customerName,
+                                          String customerType, boolean isWholesale) {
+        broadcast(buildMessage("CUSTOMER_SELECTED", m -> {
+            m.put("customerId", customerId);
+            m.put("customerName", customerName != null ? customerName : "Walk-in");
+            m.put("customerType", customerType != null ? customerType : "");
+            m.put("isWholesale", isWholesale);
+        }));
+        logger.info("Broadcast CUSTOMER_SELECTED: id={}, name={}, type={}, wholesale={}",
+                customerId, customerName, customerType, isWholesale);
     }
 }

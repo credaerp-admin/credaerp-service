@@ -41,11 +41,11 @@ public class PurchaseReturnController {
     @FXML
     private TableColumn<PurchaseItemWrapper, String> batchNoCol;
     @FXML
-    private TableColumn<PurchaseItemWrapper, Integer> purchasedQtyCol;
+    private TableColumn<PurchaseItemWrapper, String> purchasedQtyCol;
     @FXML
-    private TableColumn<PurchaseItemWrapper, Integer> stockCol;
+    private TableColumn<PurchaseItemWrapper, String> stockCol;
     @FXML
-    private TableColumn<PurchaseItemWrapper, Integer> returnQtyCol;
+    private TableColumn<PurchaseItemWrapper, String> returnQtyCol;
     @FXML
     private TableColumn<PurchaseItemWrapper, Integer> returnFreeQtyCol;
     @FXML
@@ -79,36 +79,35 @@ public class PurchaseReturnController {
     }
 
     private void setupTable() {
+        boolean isPharma = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        itemNameCol.setText(com.saitech.pos.util.FeatureFlags.getItemTerm() + " Name");
         itemNameCol.setCellValueFactory(new PropertyValueFactory<>("itemName"));
+        batchNoCol.setVisible(isPharma);
         batchNoCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
-        purchasedQtyCol.setCellValueFactory(new PropertyValueFactory<>("availableQty"));
-        stockCol.setCellValueFactory(new PropertyValueFactory<>("physicalStock"));
+        if (!isPharma && itemsTable != null) {
+            TableColumn<PurchaseItemWrapper, String> variantCol = new TableColumn<>("Variant / SKU");
+            variantCol.setPrefWidth(130);
+            variantCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
+            int nameIdx = itemsTable.getColumns().indexOf(itemNameCol);
+            itemsTable.getColumns().add(nameIdx >= 0 ? nameIdx + 1 : 1, variantCol);
+        }
+        purchasedQtyCol.setCellValueFactory(new PropertyValueFactory<>("availableDisplay"));
+        stockCol.setCellValueFactory(new PropertyValueFactory<>("physicalStockDisplay"));
         rateCol.setCellValueFactory(new PropertyValueFactory<>("rate"));
         
-        returnQtyCol.setCellValueFactory(new PropertyValueFactory<>("returnQty"));
-        returnQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
+        returnQtyCol.setCellValueFactory(new PropertyValueFactory<>("returnQtyInputDisplay"));
+        returnQtyCol.setCellFactory(TextFieldTableCell.forTableColumn());
         returnQtyCol.setOnEditCommit(event -> {
             PurchaseItemWrapper item = event.getRowValue();
-            int qty = event.getNewValue() != null ? event.getNewValue() : 0;
-            if (qty < 0) qty = 0;
-            int maxEligible = item.getAvailableQty();
-            int currentStockUnits = item.getPhysicalStock() - item.stockUnitsFor(item.getReturnFreeQty());
-            int maxAllowed = Math.min(maxEligible, item.maxWholeQuantityForStockUnits(currentStockUnits));
-
-            if (qty > maxAllowed) {
-                qty = maxAllowed;
-                if (maxEligible <= item.maxWholeQuantityForStockUnits(currentStockUnits)) {
-                    showAlert("Limit Exceeded", "Return quantity cannot exceed remaining eligible quantity (" + maxEligible + ")");
-                } else {
-                    showAlert("Stock Shortage", "Return quantity cannot exceed current physical stock (" + currentStockUnits + " stock units)");
-                }
+            String[] warning = item.applyReturnQtyInput(event.getNewValue());
+            if (warning != null) {
+                showAlert(warning[0], warning[1]);
             }
-            item.setReturnQty(qty);
-            item.calculateNetAmount();
             itemsTable.refresh();
             updateTotal();
         });
 
+        returnFreeQtyCol.setVisible(isPharma);
         returnFreeQtyCol.setCellValueFactory(new PropertyValueFactory<>("returnFreeQty"));
         returnFreeQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
         returnFreeQtyCol.setOnEditCommit(event -> {
@@ -116,7 +115,7 @@ public class PurchaseReturnController {
             int freeQty = event.getNewValue() != null ? event.getNewValue() : 0;
             if (freeQty < 0) freeQty = 0;
             int maxEligibleFree = item.getEligibleFreeQty();
-            int currentStockUnits = item.getPhysicalStock() - item.stockUnitsFor(item.getReturnQty());
+            int currentStockUnits = item.getPhysicalStock() - item.stockUnitsFor(item.getReturnQty(), item.getReturnLooseQty());
             int maxAllowed = Math.min(maxEligibleFree, item.maxWholeQuantityForStockUnits(currentStockUnits));
 
             if (freeQty > maxAllowed) {
@@ -181,7 +180,7 @@ public class PurchaseReturnController {
         
         tableItems.clear();
         for (PurchaseItem item : invoice.getItems()) {
-            if (item.getAvailableQuantity() > 0) {
+            if (item.getAvailableQuantity() > 0 || item.getAvailableBaseUnits() > 0 || item.getEligibleFreeQty() > 0) {
                 tableItems.add(new PurchaseItemWrapper(item));
             }
         }
@@ -221,7 +220,7 @@ public class PurchaseReturnController {
         BigDecimal totalIgst = BigDecimal.ZERO;
 
         for (PurchaseItemWrapper wrapper : tableItems) {
-            if (wrapper.getReturnQty() > 0 || wrapper.getReturnFreeQty() > 0) {
+            if (wrapper.hasReturnQuantity()) {
                 PurchaseReturnItem ri = new PurchaseReturnItem();
                 ri.setItemId(wrapper.getItemId());
                 ri.setPurchaseItemId(wrapper.getPurchaseItemId());
@@ -229,7 +228,7 @@ public class PurchaseReturnController {
                 ri.setVariantId(wrapper.getVariantId());
                 ri.setBatchNo(wrapper.getBatchNo());
                 ri.setQuantity(wrapper.getReturnQty());
-                ri.setLooseQuantity(0);
+                ri.setLooseQuantity(wrapper.getReturnLooseQty());
                 ri.setFreeQuantity(wrapper.getReturnFreeQty());
                 ri.setUnitRatio(wrapper.getUnitRatio());
                 ri.setRate(wrapper.getRate());
@@ -386,10 +385,12 @@ public class PurchaseReturnController {
         private String batchNo;
         private int purchasedQty;
         private int availableQty;
+        private int availableBaseUnits;
         private int freeQuantity;
         private int eligibleFreeQty;
         private int physicalStock;
         private int returnQty;
+        private int returnLooseQty;
         private int returnFreeQty;
         private BigDecimal rate;
         private BigDecimal taxPercent;
@@ -415,10 +416,18 @@ public class PurchaseReturnController {
             this.batchNo = item.getBatchNo();
             this.purchasedQty = item.getQuantity();
             this.availableQty = item.getAvailableQuantity();
+            this.unitRatio = item.getUnitRatio() != null && item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0
+                    ? item.getUnitRatio()
+                    : BigDecimal.ONE;
+            int ratioInt = effectiveRatioInt();
+            this.availableBaseUnits = item.getAvailableBaseUnits() > 0
+                    ? item.getAvailableBaseUnits()
+                    : Math.max(0, item.getAvailableQuantity()) * ratioInt;
             this.freeQuantity = item.getFreeQuantity();
             this.eligibleFreeQty = item.getEligibleFreeQty();
             this.physicalStock = item.getPhysicalStock();
             this.returnQty = 0;
+            this.returnLooseQty = 0;
             this.returnFreeQty = 0;
             this.rate = item.getPurchaseRate();
             this.taxPercent = item.getTaxPercent() != null ? item.getTaxPercent() : BigDecimal.ZERO;
@@ -429,11 +438,135 @@ public class PurchaseReturnController {
             this.sgstAmount = BigDecimal.ZERO;
             this.igstAmount = BigDecimal.ZERO;
             this.netAmount = BigDecimal.ZERO;
-            this.unitRatio = item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE;
+        }
+
+        public boolean isDecimalMeasurement() {
+            return com.saitech.pos.util.PharmacyQuantityUtil.isDecimalMeasurementRatio(unitRatio);
+        }
+
+        private int effectiveRatioInt() {
+            return unitRatio != null && unitRatio.compareTo(BigDecimal.ZERO) > 0
+                    ? Math.max(1, unitRatio.intValue())
+                    : 1;
+        }
+
+        private BigDecimal getReturnPacksDecimal() {
+            if (!isDecimalMeasurement() && returnLooseQty == 0) {
+                return BigDecimal.valueOf(Math.max(returnQty, 0));
+            }
+            return com.saitech.pos.util.PharmacyQuantityUtil.toPacksDecimal(returnQty, returnLooseQty, unitRatio);
+        }
+
+        private BigDecimal getOriginalPacksDecimal() {
+            if (!isDecimalMeasurement() && originalItem.getLooseQuantity() == 0) {
+                return BigDecimal.valueOf(Math.max(originalItem.getQuantity(), 1));
+            }
+            BigDecimal packs = com.saitech.pos.util.PharmacyQuantityUtil.toPacksDecimal(
+                    originalItem.getQuantity(), originalItem.getLooseQuantity(), unitRatio);
+            return packs.compareTo(BigDecimal.ZERO) > 0 ? packs : BigDecimal.ONE;
+        }
+
+        private String formatBaseUnitsForDisplay(int baseUnits) {
+            return com.saitech.pos.util.PharmacyQuantityUtil.formatBaseUnitsAsPacks(baseUnits, unitRatio);
+        }
+
+        public String getAvailableDisplay() {
+            if (isDecimalMeasurement()) {
+                return formatBaseUnitsForDisplay(availableBaseUnits);
+            }
+            return String.valueOf(availableQty);
+        }
+
+        public String getPhysicalStockDisplay() {
+            if (isDecimalMeasurement()) {
+                return formatBaseUnitsForDisplay(physicalStock);
+            }
+            return String.valueOf(physicalStock);
+        }
+
+        public String getReturnQtyInputDisplay() {
+            if (isDecimalMeasurement() || returnLooseQty > 0) {
+                int returnBase = Math.max(returnQty, 0) * effectiveRatioInt() + Math.max(returnLooseQty, 0);
+                return formatBaseUnitsForDisplay(returnBase);
+            }
+            return String.valueOf(returnQty);
+        }
+
+        /**
+         * Parses and clamps edited return quantity text from the table cell.
+         * Supports decimal inputs (e.g. {@code 0.50}, {@code 10.25}) for weight/length/volume lines
+         * and whole integer pack counts for discrete items.
+         *
+         * @return {@code null} if accepted without clamping, or {@code [alertTitle, alertMessage]}
+         */
+        public String[] applyReturnQtyInput(String rawInput) {
+            String trimmed = rawInput != null ? rawInput.trim() : "";
+            String[] warning = null;
+
+            if (isDecimalMeasurement()) {
+                int requestedBase = com.saitech.pos.util.PharmacyQuantityUtil.parsePacksInputToBaseUnits(trimmed, unitRatio);
+                int currentStockUnits = Math.max(0, physicalStock - stockUnitsFor(returnFreeQty, 0));
+                int maxEligibleBase = Math.max(0, availableBaseUnits);
+                int maxAllowedBase = Math.min(maxEligibleBase, currentStockUnits);
+
+                if (requestedBase > maxAllowedBase) {
+                    requestedBase = maxAllowedBase;
+                    if (maxEligibleBase <= currentStockUnits) {
+                        warning = new String[]{
+                                "Limit Exceeded",
+                                "Return quantity cannot exceed remaining eligible quantity (" + formatBaseUnitsForDisplay(maxEligibleBase) + ")"
+                        };
+                    } else {
+                        warning = new String[]{
+                                "Stock Shortage",
+                                "Return quantity cannot exceed current physical stock (" + formatBaseUnitsForDisplay(currentStockUnits) + ")"
+                        };
+                    }
+                }
+                int ratioInt = effectiveRatioInt();
+                this.returnQty = requestedBase / ratioInt;
+                this.returnLooseQty = requestedBase % ratioInt;
+            } else {
+                int qty = 0;
+                if (!trimmed.isEmpty()) {
+                    try {
+                        qty = Integer.parseInt(trimmed);
+                    } catch (NumberFormatException ignored) {
+                        qty = 0;
+                    }
+                }
+                if (qty < 0) {
+                    qty = 0;
+                }
+                int maxEligible = Math.max(0, availableQty);
+                int currentStockUnits = Math.max(0, physicalStock - stockUnitsFor(returnFreeQty, 0));
+                int stockCapWhole = maxWholeQuantityForStockUnits(currentStockUnits);
+                int maxAllowed = Math.min(maxEligible, stockCapWhole);
+
+                if (qty > maxAllowed) {
+                    qty = maxAllowed;
+                    if (maxEligible <= stockCapWhole) {
+                        warning = new String[]{
+                                "Limit Exceeded",
+                                "Return quantity cannot exceed remaining eligible quantity (" + maxEligible + ")"
+                        };
+                    } else {
+                        warning = new String[]{
+                                "Stock Shortage",
+                                "Return quantity cannot exceed current physical stock (" + currentStockUnits + " stock units)"
+                        };
+                    }
+                }
+                this.returnQty = qty;
+                this.returnLooseQty = 0;
+            }
+
+            calculateNetAmount();
+            return warning;
         }
 
         public void calculateNetAmount() {
-            BigDecimal qty = new BigDecimal(Math.max(returnQty, 0));
+            BigDecimal qty = getReturnPacksDecimal();
             if (qty.compareTo(BigDecimal.ZERO) <= 0) {
                 this.taxableValue = BigDecimal.ZERO;
                 this.taxAmount = BigDecimal.ZERO;
@@ -446,7 +579,7 @@ public class PurchaseReturnController {
                 return;
             }
 
-            BigDecimal originalQty = BigDecimal.valueOf(Math.max(originalItem.getQuantity(), 1));
+            BigDecimal originalQty = getOriginalPacksDecimal();
             
             // Prioritize proportional scaling if original totals are available
             if (originalItem.getNetAmount() != null && originalItem.getNetAmount().compareTo(BigDecimal.ZERO) > 0) {
@@ -502,13 +635,17 @@ public class PurchaseReturnController {
         public String getBatchNo() { return batchNo; }
         public int getPurchasedQty() { return purchasedQty; }
         public int getAvailableQty() { return availableQty; }
+        public int getAvailableBaseUnits() { return availableBaseUnits; }
         public int getFreeQuantity() { return freeQuantity; }
         public int getEligibleFreeQty() { return eligibleFreeQty; }
         public int getPhysicalStock() { return physicalStock; }
         public int getReturnQty() { return returnQty; }
         public void setReturnQty(int returnQty) { this.returnQty = returnQty; }
+        public int getReturnLooseQty() { return returnLooseQty; }
+        public void setReturnLooseQty(int returnLooseQty) { this.returnLooseQty = returnLooseQty; }
         public int getReturnFreeQty() { return returnFreeQty; }
         public void setReturnFreeQty(int returnFreeQty) { this.returnFreeQty = returnFreeQty; }
+        public boolean hasReturnQuantity() { return returnQty > 0 || returnLooseQty > 0 || returnFreeQty > 0; }
         public BigDecimal getRate() { return rate; }
         public BigDecimal getTaxPercent() { return taxPercent; }
         public BigDecimal getDiscountAmount() { return discountAmount; }
@@ -521,8 +658,12 @@ public class PurchaseReturnController {
         public BigDecimal getCessAmount() { return cessAmount; }
 
         int stockUnitsFor(int wholeQuantity) {
+            return stockUnitsFor(wholeQuantity, 0);
+        }
+
+        int stockUnitsFor(int wholeQuantity, int looseQuantity) {
             return com.saitech.pos.util.PharmacyQuantityUtil.computeStockUnits(
-                    Math.max(wholeQuantity, 0), 0, 0, unitRatio, null, null);
+                    Math.max(wholeQuantity, 0), 0, Math.max(looseQuantity, 0), unitRatio, null, null);
         }
 
         int maxWholeQuantityForStockUnits(int stockUnits) {

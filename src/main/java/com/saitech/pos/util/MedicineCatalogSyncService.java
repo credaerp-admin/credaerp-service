@@ -65,6 +65,11 @@ public class MedicineCatalogSyncService {
      * @throws RuntimeException only when {@code forced} and the download fails
      */
     public void stageRemoteUpdate(boolean forced) {
+        // Guard: Medicine catalog sync is pharmacy-only
+        if (!FeatureFlags.isMedicineCatalogEnabled()) {
+            logger.debug("Medicine catalog sync skipped — not a pharmacy/catalog vertical.");
+            return;
+        }
         if (!forced && !Constants.MEDICINE_UPDATE_AUTO_ENABLED) {
             return;
         }

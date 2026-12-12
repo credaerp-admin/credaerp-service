@@ -37,27 +37,36 @@ public class CustomerDAO {
      * contributes to the running balance (i.e., the customer has not fully paid).
      */
     public OverdueCreditStats getOverdueCreditStats(int graceDays) {
-        // Sub-query: for every customer with current_balance > 0, find the date of
-        // their oldest ledger debit entry (SALE, OPENING_BALANCE, ADJUSTMENT, etc.)
-        // that is at least graceDays calendar days old.
-        String sql = "SELECT COUNT(*) AS customer_count, "
-                + "COALESCE(SUM(c.current_balance), 0) AS amount, "
-                + "COALESCE(MAX(CURRENT_DATE - oldest_debit.oldest_date), 0) AS oldest_days "
-                + "FROM customer c "
-                + "JOIN ( "
-                + "  SELECT customer_id, MIN(transaction_date) AS oldest_date "
+        // Compute oldest UNPAID invoice date per customer with current_balance > 0.
+        // Using open sales_invoice (balance_amount > 0) avoids false overdue alerts
+        // caused by historical paid-off invoices in customer_ledger.
+        String sql = "WITH open_oldest AS ("
+                + "  SELECT customer_id, MIN(invoice_date::date) AS oldest_open_date "
+                + "  FROM sales_invoice "
+                + "  WHERE tenant_id = ? AND balance_amount > 0 "
+                + "    AND UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'VOID') "
+                + "  GROUP BY customer_id"
+                + "), ledger_oldest AS ("
+                + "  SELECT customer_id, MIN(transaction_date) AS oldest_ledger_date "
                 + "  FROM customer_ledger "
                 + "  WHERE tenant_id = ? AND debit_amount > 0 "
-                + "  AND transaction_date <= CURRENT_DATE - ? "
-                + "  GROUP BY customer_id "
-                + ") oldest_debit ON oldest_debit.customer_id = c.id "
-                + "WHERE c.tenant_id = ? AND c.current_balance > 0";
+                + "  GROUP BY customer_id"
+                + ") "
+                + "SELECT COUNT(*) AS customer_count, "
+                + "COALESCE(SUM(c.current_balance), 0) AS amount, "
+                + "COALESCE(MAX(CURRENT_DATE - COALESCE(oo.oldest_open_date, lo.oldest_ledger_date, c.created_at::date)), 0) AS oldest_days "
+                + "FROM customer c "
+                + "LEFT JOIN open_oldest oo ON oo.customer_id = c.id "
+                + "LEFT JOIN ledger_oldest lo ON lo.customer_id = c.id "
+                + "WHERE c.tenant_id = ? AND c.current_balance > 0 "
+                + "  AND COALESCE(oo.oldest_open_date, lo.oldest_ledger_date, c.created_at::date) <= CURRENT_DATE - ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();
             ps.setInt(1, tenantId);
-            ps.setInt(2, Math.max(0, graceDays));
+            ps.setInt(2, tenantId);
             ps.setInt(3, tenantId);
+            ps.setInt(4, Math.max(0, graceDays));
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     return new OverdueCreditStats(rs.getInt("customer_count"),
@@ -70,9 +79,14 @@ public class CustomerDAO {
         return OverdueCreditStats.empty();
     }
 
+    private static final String CUSTOMER_SELECT_COLUMNS =
+            "id, salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, " +
+            "state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, " +
+            "current_balance, customer_type, credit_period_days, created_at";
+
     public List<Customer> getAllCustomers() {
         List<Customer> customers = new ArrayList<>();
-        String sql = "SELECT id, salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE tenant_id = ? ORDER BY name";
+        String sql = "SELECT " + CUSTOMER_SELECT_COLUMNS + " FROM customer WHERE tenant_id = ? ORDER BY name";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -94,7 +108,7 @@ public class CustomerDAO {
 
     public List<Customer> searchCustomers(String query, int limit) {
         List<Customer> customers = new ArrayList<>();
-        String sql = "SELECT id, salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) AND tenant_id = ? ORDER BY name LIMIT ?";
+        String sql = "SELECT " + CUSTOMER_SELECT_COLUMNS + " FROM customer WHERE (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) AND tenant_id = ? ORDER BY name LIMIT ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -116,7 +130,7 @@ public class CustomerDAO {
 
     public List<Customer> getCustomersPage(String query, int offset, int limit) {
         List<Customer> customers = new ArrayList<>();
-        StringBuilder sql = new StringBuilder("SELECT id, salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE tenant_id = ? ");
+        StringBuilder sql = new StringBuilder("SELECT " + CUSTOMER_SELECT_COLUMNS + " FROM customer WHERE tenant_id = ? ");
         if (query != null && !query.trim().isEmpty()) {
             sql.append("AND (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) ");
         }
@@ -172,7 +186,7 @@ public class CustomerDAO {
     }
 
     public Customer getCustomerById(int id) {
-        String sql = "SELECT id, salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE id = ? AND tenant_id = ?";
+        String sql = "SELECT " + CUSTOMER_SELECT_COLUMNS + " FROM customer WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -190,7 +204,7 @@ public class CustomerDAO {
     }
 
     public Customer getCustomerByPhone(String phone) {
-        String sql = "SELECT id, salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE phone = ? AND tenant_id = ?";
+        String sql = "SELECT " + CUSTOMER_SELECT_COLUMNS + " FROM customer WHERE phone = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -203,6 +217,30 @@ public class CustomerDAO {
             }
         } catch (SQLException e) {
             logger.error("Database error in CustomerDAO", e);
+        }
+        return null;
+    }
+
+    /**
+     * Finds a customer by digits-only phone identity. This lets assistant bills
+     * match existing records even when one side contains +91, spaces or dashes.
+     */
+    public Customer getCustomerByNormalizedPhone(String phone) {
+        String normalized = GstComplianceUtil.cleanPhoneNumber(phone);
+        if (normalized.isBlank()) return null;
+        String sql = "SELECT " + CUSTOMER_SELECT_COLUMNS
+                + " FROM customer WHERE tenant_id = ? "
+                + "AND RIGHT(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = ? "
+                + "ORDER BY id LIMIT 1";
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setString(2, normalized);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return mapResultSetToCustomer(rs);
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in normalized customer phone lookup", e);
         }
         return null;
     }
@@ -224,8 +262,8 @@ public class CustomerDAO {
         String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(customer.getStateCode(), normalizedGstin, CompanySettingsDAO.getCachedSettings().getStateCode());
         String registrationType = GstComplianceUtil.resolveRegistrationType(customer.getGstRegistrationType(), normalizedGstin);
         
-        String sql = "INSERT INTO customer (salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO customer (salutation, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, customer_type, credit_period_days, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -241,7 +279,9 @@ public class CustomerDAO {
             ps.setString(10, stateCode);
             ps.setString(11, registrationType);
             ps.setBigDecimal(12, customer.getCreditLimit() != null ? customer.getCreditLimit() : BigDecimal.ZERO);
-            ps.setInt(13, TenantContext.getCurrentTenantId());
+            ps.setString(13, customer.getCustomerType() != null ? customer.getCustomerType().toUpperCase() : "RETAIL");
+            ps.setInt(14, customer.getCreditPeriodDays());
+            ps.setInt(15, TenantContext.getCurrentTenantId());
 
             int affected = ps.executeUpdate();
             if (affected > 0) {
@@ -267,7 +307,7 @@ public class CustomerDAO {
         String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(customer.getStateCode(), normalizedGstin, CompanySettingsDAO.getCachedSettings().getStateCode());
         String registrationType = GstComplianceUtil.resolveRegistrationType(customer.getGstRegistrationType(), normalizedGstin);
 
-        String sql = "UPDATE customer SET salutation=?, name=?, legal_name=?, phone=?, email=?, address=?, pincode=?, doctor_name=?, gst_no=?, state_code=?, gst_registration_type=?, credit_limit=? " +
+        String sql = "UPDATE customer SET salutation=?, name=?, legal_name=?, phone=?, email=?, address=?, pincode=?, doctor_name=?, gst_no=?, state_code=?, gst_registration_type=?, credit_limit=?, customer_type=?, credit_period_days=? " +
                 "WHERE id=? AND tenant_id=?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -284,8 +324,10 @@ public class CustomerDAO {
             ps.setString(10, stateCode);
             ps.setString(11, registrationType);
             ps.setBigDecimal(12, customer.getCreditLimit() != null ? customer.getCreditLimit() : BigDecimal.ZERO);
-            ps.setInt(13, customer.getId());
-            ps.setInt(14, TenantContext.getCurrentTenantId());
+            ps.setString(13, customer.getCustomerType() != null ? customer.getCustomerType().toUpperCase() : "RETAIL");
+            ps.setInt(14, customer.getCreditPeriodDays());
+            ps.setInt(15, customer.getId());
+            ps.setInt(16, TenantContext.getCurrentTenantId());
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
             logger.error("Database error in CustomerDAO", e);
@@ -322,27 +364,45 @@ public class CustomerDAO {
         agingMap.put("31-60 Days", BigDecimal.ZERO);
         agingMap.put("60+ Days", BigDecimal.ZERO);
 
-        String sql = "SELECT " +
+        String sql = "WITH open_inv AS ( " +
+                "  SELECT si.customer_id, " +
+                "    (CURRENT_DATE - si.invoice_date::date) AS days_old, " +
+                "    si.balance_amount AS amt " +
+                "  FROM sales_invoice si " +
+                "  WHERE si.tenant_id = ? AND si.balance_amount > 0 " +
+                "    AND UPPER(COALESCE(si.status, '')) NOT IN ('CANCELLED', 'VOID') " +
+                "), open_inv_sum AS ( " +
+                "  SELECT customer_id, COALESCE(SUM(amt), 0) AS inv_total FROM open_inv GROUP BY customer_id " +
+                "), unlinked AS ( " +
+                "  SELECT c.id AS customer_id, " +
+                "    GREATEST(COALESCE(c.current_balance, 0) - COALESCE(ois.inv_total, 0), 0) AS amt, " +
+                "    COALESCE(CURRENT_DATE - COALESCE((SELECT MIN(cl.transaction_date) FROM customer_ledger cl WHERE cl.customer_id = c.id AND cl.tenant_id = c.tenant_id AND cl.debit_amount > 0), c.created_at::date), 0) AS days_old " +
+                "  FROM customer c " +
+                "  LEFT JOIN open_inv_sum ois ON ois.customer_id = c.id " +
+                "  WHERE c.tenant_id = ? AND c.current_balance > 0 " +
+                "), combined AS ( " +
+                "  SELECT oi.days_old, oi.amt FROM open_inv oi " +
+                "  JOIN customer c ON c.id = oi.customer_id AND c.tenant_id = ? AND c.current_balance > 0 " +
+                "  UNION ALL " +
+                "  SELECT days_old, amt FROM unlinked WHERE amt > 0 " +
+                ") " +
+                "SELECT " +
                 "  CASE " +
                 "    WHEN days_old <= 15 THEN '0-15 Days' " +
                 "    WHEN days_old <= 30 THEN '16-30 Days' " +
                 "    WHEN days_old <= 60 THEN '31-60 Days' " +
                 "    ELSE '60+ Days' " +
                 "  END AS age_bucket, " +
-                "  COALESCE(SUM(current_balance), 0) AS bucket_total " +
-                "FROM ( " +
-                "  SELECT c.id, c.current_balance, " +
-                "    COALESCE(CURRENT_DATE - MIN(l.transaction_date), 0) AS days_old " +
-                "  FROM customer c " +
-                "  JOIN customer_ledger l ON l.customer_id = c.id AND l.tenant_id = c.tenant_id " +
-                "  WHERE c.tenant_id = ? AND c.current_balance > 0 AND l.debit_amount > 0 " +
-                "  GROUP BY c.id, c.current_balance " +
-                ") sub " +
+                "  COALESCE(SUM(amt), 0) AS bucket_total " +
+                "FROM combined " +
                 "GROUP BY age_bucket";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(1, tenantId);
+            ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     String bucket = rs.getString("age_bucket");
@@ -377,6 +437,17 @@ public class CustomerDAO {
         customer.setLoyaltyPoints(JdbcUtil.safeGetInt(rs, "loyalty_points"));
         customer.setCurrentBalance(JdbcUtil.safeGetBigDecimal(rs, "current_balance"));
         customer.setCreatedAt(JdbcUtil.safeGetString(rs, "created_at"));
+        try {
+            String cType = rs.getString("customer_type");
+            customer.setCustomerType(cType != null ? cType : "RETAIL");
+        } catch (SQLException ignored) {
+            customer.setCustomerType("RETAIL");
+        }
+        try {
+            customer.setCreditPeriodDays(rs.getInt("credit_period_days"));
+        } catch (SQLException ignored) {
+            customer.setCreditPeriodDays(0);
+        }
         return customer;
     }
 }

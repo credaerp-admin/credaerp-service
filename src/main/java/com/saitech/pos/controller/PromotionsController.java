@@ -4,6 +4,8 @@ import com.saitech.pos.dao.PromotionDAO;
 import com.saitech.pos.model.PromotionOffer;
 import com.saitech.pos.service.PromotionEngine;
 import com.saitech.pos.util.AlertUtil;
+import com.saitech.pos.util.AuthorizationService;
+import com.saitech.pos.util.Permission;
 import com.saitech.pos.util.UiUtil;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -26,10 +28,13 @@ import java.util.ResourceBundle;
 public class PromotionsController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(PromotionsController.class);
 
+    @FXML private VBox rootPane;
     @FXML private TableView<PromotionOffer> offersTable;
     @FXML private TableColumn<PromotionOffer, String> nameCol;
     @FXML private TableColumn<PromotionOffer, String> typeCol;
+    @FXML private TableColumn<PromotionOffer, String> ruleCol;
     @FXML private TableColumn<PromotionOffer, String> scopeCol;
+    @FXML private TableColumn<PromotionOffer, String> targetsCol;
     @FXML private TableColumn<PromotionOffer, String> validityCol;
     @FXML private TableColumn<PromotionOffer, String> statusCol;
     @FXML private TableColumn<PromotionOffer, Void> actionCol;
@@ -38,6 +43,9 @@ public class PromotionsController implements Initializable {
 
     @Override
     public void initialize(URL location, ResourceBundle resources) {
+        if (!AuthorizationService.requirePermission(Permission.PROMOTIONS_MANAGE, rootPane)) {
+            return;
+        }
         setupColumns();
         loadOffers();
     }
@@ -46,14 +54,23 @@ public class PromotionsController implements Initializable {
         nameCol.setCellValueFactory(data -> new SimpleStringProperty(data.getValue().getName()));
         typeCol.setCellValueFactory(data -> new SimpleStringProperty(
                 data.getValue().getOfferType() != null ? data.getValue().getOfferType().getDisplayName() : ""));
+        ruleCol.setCellValueFactory(data -> new SimpleStringProperty(data.getValue().getRuleSummary()));
         scopeCol.setCellValueFactory(data -> new SimpleStringProperty(
                 data.getValue().getAppliesTo() != null ? data.getValue().getAppliesTo().getDisplayName() : ""));
+        targetsCol.setCellValueFactory(data -> {
+            String names = data.getValue().getTargetDisplayNames();
+            return new SimpleStringProperty(names != null && !names.isBlank() ? names : "-");
+        });
 
         validityCol.setCellValueFactory(data -> {
             PromotionOffer o = data.getValue();
             String start = o.getStartDate() != null ? o.getStartDate().toString() : "Anytime";
             String end = o.getEndDate() != null ? o.getEndDate().toString() : "Ongoing";
-            return new SimpleStringProperty(start + " to " + end);
+            String base = start + " to " + end;
+            if (o.getStartTime() != null && o.getEndTime() != null) {
+                base += " (" + o.getStartTime() + "-" + o.getEndTime() + ")";
+            }
+            return new SimpleStringProperty(base);
         });
 
         statusCol.setCellValueFactory(data -> {
@@ -65,7 +82,7 @@ public class PromotionsController implements Initializable {
             return new SimpleStringProperty("ACTIVE");
         });
 
-        statusCol.setCellFactory(col -> new TableCell<PromotionOffer, String>() {
+        statusCol.setCellFactory(col -> new TableCell<>() {
             @Override
             protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
@@ -87,12 +104,19 @@ public class PromotionsController implements Initializable {
             }
         });
 
-        actionCol.setCellFactory(col -> new TableCell<PromotionOffer, Void>() {
+        actionCol.setCellFactory(col -> new TableCell<>() {
+            private final Button editBtn = new Button("Edit");
             private final Button toggleBtn = new Button();
             private final Button deleteBtn = new Button("🗑");
-            private final HBox pane = new HBox(6, toggleBtn, deleteBtn);
+            private final HBox pane = new HBox(6, editBtn, toggleBtn, deleteBtn);
 
             {
+                editBtn.setStyle("-fx-background-color: transparent; -fx-text-fill: -color-primary; -fx-font-size: 11px; -fx-font-weight: bold; -fx-cursor: hand;");
+                editBtn.setOnAction(e -> {
+                    PromotionOffer offer = getTableView().getItems().get(getIndex());
+                    openOfferDialog(offer);
+                });
+
                 deleteBtn.setStyle("-fx-background-color: transparent; -fx-text-fill: -t-danger; -fx-cursor: hand;");
                 deleteBtn.setOnAction(e -> {
                     PromotionOffer offer = getTableView().getItems().get(getIndex());
@@ -142,22 +166,34 @@ public class PromotionsController implements Initializable {
 
     @FXML
     private void handleNewOffer() {
+        openOfferDialog(null);
+    }
+
+    private void openOfferDialog(PromotionOffer existingOffer) {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/promotion_form.fxml"));
             VBox dialogRoot = loader.load();
             PromotionFormDialogController controller = loader.getController();
+            if (existingOffer != null) {
+                controller.setOffer(existingOffer);
+            }
 
             Stage dialog = new Stage();
-            dialog.setTitle("Create Promotional Scheme");
-            UiUtil.configureModal(dialog, UiUtil.getActiveWindow());
+            dialog.setTitle(existingOffer != null ? "Edit Promotional Scheme" : "Create Promotional Scheme");
+            UiUtil.configureResponsiveModal(dialog, UiUtil.getActiveWindow(), 680, 720);
             dialog.setScene(UiUtil.createStyledScene(getClass(), dialogRoot));
             dialog.showAndWait();
 
             if (controller.isSaved() && controller.getOffer() != null) {
-                promotionDAO.saveOffer(controller.getOffer());
-                PromotionEngine.getInstance().invalidateCache();
-                loadOffers();
-                AlertUtil.showInfo("Offer Created", "Promotional scheme '" + controller.getOffer().getName() + "' created successfully.");
+                boolean isEdit = existingOffer != null && existingOffer.getId() > 0;
+                if (promotionDAO.saveOffer(controller.getOffer())) {
+                    PromotionEngine.getInstance().invalidateCache();
+                    loadOffers();
+                    AlertUtil.showInfo(isEdit ? "Offer Updated" : "Offer Created",
+                            "Promotional scheme '" + controller.getOffer().getName() + "' saved successfully.");
+                } else {
+                    AlertUtil.showError("Save Failed", "Could not save promotional scheme to database.");
+                }
             }
         } catch (Exception e) {
             logger.error("Failed to open promotion dialog", e);

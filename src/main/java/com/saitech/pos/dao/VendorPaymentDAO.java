@@ -41,7 +41,8 @@ public class VendorPaymentDAO {
 
             try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
                 if (!validateVendorPayment(conn, payment)) {
-                    // Note: validateVendorPayment now allows advances but might log warnings for drift
+                    conn.rollback();
+                    return false;
                 }
 
                 ps.setInt(1, payment.getVendorId());
@@ -72,7 +73,10 @@ public class VendorPaymentDAO {
                         }
                     } else {
                         // Allocate across pending invoices if any exist
-                        allocateAcrossPendingInvoices(conn, payment.getVendorId(), payment.getAmount());
+                        if (!allocateAcrossPendingInvoices(conn, payment.getVendorId(), payment.getAmount())) {
+                            conn.rollback();
+                            return false;
+                        }
                         // Note: If no invoices exist, the amount remains unallocated in the invoice-level tracking
                         // but is fully captured in the Vendor Ledger as a Debit.
                     }

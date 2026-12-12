@@ -1,9 +1,12 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.dao.ItemVariantDAO;
 import com.saitech.pos.dao.PurchaseDAO;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.model.Item;
+import com.saitech.pos.model.ItemVariant;
 import com.saitech.pos.model.PurchaseItem;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
@@ -46,6 +49,18 @@ public class StockEntryController {
     @FXML
     private Label fileNameLabel;
     @FXML
+    private Label batchPricingLabel;
+    @FXML
+    private Label batchNoLabel;
+    @FXML
+    private Label expiryLabel;
+    @FXML
+    private Label variantLabel;
+    @FXML
+    private ComboBox<ItemVariant> variantComboBox;
+    @FXML
+    private Label csvColumnOrderLabel;
+    @FXML
     private ProgressIndicator stockProgress;
     @FXML
     private Button addStockBtn; // Need this ID in FXML or handle by container
@@ -53,6 +68,7 @@ public class StockEntryController {
     private Button bulkImportBtn; // Need this ID in FXML or handle by container
 
     private ItemDAO itemDAO = new ItemDAO();
+    private ItemVariantDAO itemVariantDAO = new ItemVariantDAO();
     private PurchaseDAO purchaseDAO = new PurchaseDAO();
     private Item selectedItem;
     private File selectedFile;
@@ -62,9 +78,39 @@ public class StockEntryController {
     public void initialize() {
         if (!com.saitech.pos.util.AuthorizationService.can(
                 com.saitech.pos.util.Permission.STOCK_ADJUSTMENT)) return;
-        expiryField.setText(formatExpiry(YearMonth.now().plusYears(1)));
+        boolean isPharmacy = FeatureFlags.isPharmacy();
+        if (isPharmacy) {
+            expiryField.setText(formatExpiry(YearMonth.now().plusYears(1)));
+        } else {
+            expiryField.clear();
+            if (batchPricingLabel != null) batchPricingLabel.setText("2. Stock & Pricing");
+            if (batchNoLabel != null) batchNoLabel.setText("Batch / Lot (Optional)");
+            batchNoField.setPromptText("Optional (auto if blank)");
+            if (expiryLabel != null) expiryLabel.setText("Expiry (Optional)");
+            expiryField.setPromptText("Optional MM/YY");
+            if (csvColumnOrderLabel != null) {
+                csvColumnOrderLabel.setText("Column Order: ItemCode/VariantSKU, Batch/Lot (Optional), Expiry (Optional MM/YY), Quantity, PurchaseRate, MRP, SellingRate");
+            }
+        }
         expiryField.setTextFormatter(new TextFormatter<>(change ->
                 change.getControlNewText().matches("[0-9/]{0,5}") ? change : null));
+        if (variantComboBox != null) {
+            variantComboBox.valueProperty().addListener((obs, oldVar, newVar) -> {
+                if (newVar != null) {
+                    if (newVar.getMrp() != null && newVar.getMrp().compareTo(BigDecimal.ZERO) > 0) {
+                        mrpField.setText(newVar.getMrp().toPlainString());
+                    }
+                    if (newVar.getSellingRate() != null && newVar.getSellingRate().compareTo(BigDecimal.ZERO) > 0) {
+                        sellingRateField.setText(newVar.getSellingRate().toPlainString());
+                    }
+                    int varStock = newVar.getCurrentStock() != null ? newVar.getCurrentStock() : 0;
+                    currentStockField.setText(selectedItem != null
+                            ? com.saitech.pos.util.PharmacyQuantityUtil.formatStockWithUnit(
+                                    varStock, selectedItem.getEffectivePackSize(), selectedItem.getUnitCode())
+                            : String.valueOf(varStock));
+                }
+            });
+        }
         setupAutoCompletion();
     }
 
@@ -112,7 +158,8 @@ public class StockEntryController {
             itemSearchInternalUpdate = false;
             
             itemNameField.setText(selectedItem.getName());
-            currentStockField.setText(String.valueOf(selectedItem.getCurrentStock()));
+            currentStockField.setText(com.saitech.pos.util.PharmacyQuantityUtil.formatStockWithUnit(
+                    selectedItem.getCurrentStock(), selectedItem.getEffectivePackSize(), selectedItem.getUnitCode()));
             purchaseRateField.setText(selectedItem.getPurchaseRate() != null ? selectedItem.getPurchaseRate().toString() : "0.00");
             mrpField.setText(selectedItem.getMrp() != null ? selectedItem.getMrp().toString() : "0.00");
             sellingRateField.setText(selectedItem.getSellingRate() != null ? selectedItem.getSellingRate().toString() : "0.00");
@@ -192,12 +239,45 @@ public class StockEntryController {
                 ? " (" + item.getBarcode() + ")"
                 : "";
         itemNameField.setText(item.getName() + barcode);
-        currentStockField.setText(String.valueOf(item.getCurrentStock()));
-        quantityField.setPromptText("Net Qty to add");
+        currentStockField.setText(com.saitech.pos.util.PharmacyQuantityUtil.formatStockWithUnit(
+                item.getCurrentStock(), item.getEffectivePackSize(), item.getUnitCode()));
+        boolean decimalItem = com.saitech.pos.util.PharmacyQuantityUtil.isDecimalMeasurementRatio(item.getEffectivePackSize());
+        String unitSuffix = (item.getUnitCode() != null && !item.getUnitCode().isBlank())
+                ? " " + item.getUnitCode().trim().toUpperCase() : "";
+        quantityField.setPromptText(decimalItem ? "Qty in" + unitSuffix + " (e.g. 0.50)" : "Net Qty to add");
 
         // Auto-fill selling rate from item master
         if (item.getSellingRate() != null) {
             sellingRateField.setText(item.getSellingRate().toString());
+        }
+        if (item.getMrp() != null && mrpField.getText().isBlank()) {
+            mrpField.setText(item.getMrp().toString());
+        }
+
+        if (variantComboBox != null && variantLabel != null) {
+            if (!FeatureFlags.isPharmacy()) {
+                List<ItemVariant> variants = itemVariantDAO.getVariantsByItemId(item.getId());
+                if (variants != null && !variants.isEmpty()) {
+                    variantComboBox.getItems().setAll(variants);
+                    variantComboBox.getSelectionModel().selectFirst();
+                    variantLabel.setVisible(true);
+                    variantLabel.setManaged(true);
+                    variantComboBox.setVisible(true);
+                    variantComboBox.setManaged(true);
+                } else {
+                    variantComboBox.getItems().clear();
+                    variantLabel.setVisible(false);
+                    variantLabel.setManaged(false);
+                    variantComboBox.setVisible(false);
+                    variantComboBox.setManaged(false);
+                }
+            } else {
+                variantComboBox.getItems().clear();
+                variantLabel.setVisible(false);
+                variantLabel.setManaged(false);
+                variantComboBox.setVisible(false);
+                variantComboBox.setManaged(false);
+            }
         }
     }
 
@@ -206,6 +286,13 @@ public class StockEntryController {
         itemNameField.clear();
         currentStockField.clear();
         quantityField.setPromptText("Net Qty to add");
+        if (variantComboBox != null && variantLabel != null) {
+            variantComboBox.getItems().clear();
+            variantLabel.setVisible(false);
+            variantLabel.setManaged(false);
+            variantComboBox.setVisible(false);
+            variantComboBox.setManaged(false);
+        }
     }
 
     @FXML
@@ -215,21 +302,37 @@ public class StockEntryController {
             return;
         }
 
+        boolean isPharmacy = FeatureFlags.isPharmacy();
+
         // Validate inputs
-        if (batchNoField.getText().trim().isEmpty()) {
+        String batchNo = batchNoField.getText().trim();
+        if (isPharmacy && batchNo.isEmpty()) {
             showAlert("Batch Required", "Please enter batch number.");
             return;
         }
 
         final LocalDate expiryDate;
-        try {
-            expiryDate = parseExpiryMonthYear(expiryField.getText());
-        } catch (IllegalArgumentException e) {
-            showAlert("Invalid Expiry", e.getMessage());
-            return;
+        String rawExpiry = expiryField.getText() != null ? expiryField.getText().trim() : "";
+        if (isPharmacy || !rawExpiry.isEmpty()) {
+            try {
+                expiryDate = parseExpiryMonthYear(rawExpiry);
+            } catch (IllegalArgumentException e) {
+                showAlert("Invalid Expiry", e.getMessage());
+                return;
+            }
+            if (expiryDate.isBefore(LocalDate.now())) {
+                showAlert("Invalid Expiry", "Expiry date cannot be earlier than today for opening/manual inward entry.");
+                return;
+            }
+        } else {
+            expiryDate = null;
         }
-        if (expiryDate.isBefore(LocalDate.now())) {
-            showAlert("Invalid Expiry", "Expiry date cannot be earlier than today for opening/manual inward entry.");
+
+        final ItemVariant selectedVariant = (!isPharmacy && variantComboBox != null && variantComboBox.isVisible())
+                ? variantComboBox.getValue()
+                : null;
+        if (!isPharmacy && variantComboBox != null && variantComboBox.isVisible() && selectedVariant == null) {
+            showAlert("Variant Required", "Please select a Size / Color variant for this item.");
             return;
         }
 
@@ -240,7 +343,7 @@ public class StockEntryController {
 
         int quantity;
         try {
-            quantity = Integer.parseInt(quantityField.getText().trim());
+            quantity = parseStockEntryBaseUnits(quantityField.getText(), selectedItem);
             if (quantity <= 0) throw new NumberFormatException();
         } catch (NumberFormatException e) {
             showAlert("Invalid Quantity", "Please enter a valid positive number.");
@@ -266,7 +369,7 @@ public class StockEntryController {
         PurchaseItem purchaseItem = new PurchaseItem();
         purchaseItem.setItemId(selectedItem.getId());
         purchaseItem.setItemName(selectedItem.getName());
-        purchaseItem.setBatchNo(batchNoField.getText().trim());
+        purchaseItem.setBatchNo(batchNo);
         purchaseItem.setExpiryDate(expiryDate);
         
         // The user entered the Net Quantity (pieces/tablets).
@@ -298,14 +401,26 @@ public class StockEntryController {
                     try {
                         com.saitech.pos.dao.MigrationDAO migrationDAO = new com.saitech.pos.dao.MigrationDAO();
                         migrationDAO.importOpeningStock(conn, "OPEN-" + System.currentTimeMillis(), items);
+                        int tenantId = com.saitech.pos.util.TenantContext.getCurrentTenantId();
                         if (sellingRate.compareTo(BigDecimal.ZERO) > 0) {
                             // Targeted SQL update to avoid wiping out the freshly imported stock!
                             try (java.sql.PreparedStatement ps = conn.prepareStatement(
                                     "UPDATE item SET selling_rate = ? WHERE id = ? AND tenant_id = ?")) {
                                 ps.setBigDecimal(1, sellingRate);
                                 ps.setInt(2, selectedItem.getId());
-                                ps.setInt(3, com.saitech.pos.util.TenantContext.getCurrentTenantId());
+                                ps.setInt(3, tenantId);
                                 ps.executeUpdate();
+                            }
+                        }
+                        if (selectedVariant != null) {
+                            try (java.sql.PreparedStatement psVar = conn.prepareStatement(
+                                    "UPDATE item_variant SET current_stock = COALESCE(current_stock, 0) + ?, mrp = ?, selling_rate = ? WHERE id = ? AND tenant_id = ?")) {
+                                psVar.setInt(1, quantity);
+                                psVar.setBigDecimal(2, mrp);
+                                psVar.setBigDecimal(3, sellingRate);
+                                psVar.setInt(4, selectedVariant.getId());
+                                psVar.setInt(5, tenantId);
+                                psVar.executeUpdate();
                             }
                         }
                         conn.commit();
@@ -342,6 +457,61 @@ public class StockEntryController {
     }
 
     @FXML
+    private void handleDownloadSampleCsv() {
+        FileChooser fileChooser = new FileChooser();
+        fileChooser.setTitle("Save Sample Opening Stock CSV");
+        fileChooser.setInitialFileName("sample_opening_stock.csv");
+        fileChooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter("CSV Files", "*.csv")
+        );
+
+        File targetFile = fileChooser.showSaveDialog(itemSearchField.getScene().getWindow());
+        if (targetFile == null) {
+            return;
+        }
+
+        try {
+            java.nio.file.Files.writeString(
+                    targetFile.toPath(),
+                    buildSampleOpeningStockCsv(),
+                    java.nio.charset.StandardCharsets.UTF_8
+            );
+            boolean isPharmacy = FeatureFlags.isPharmacy();
+            String tipMessage = isPharmacy
+                    ? "• Keep Expiry strictly in MM/YY format (e.g., 09/27). If opening in Excel, format the Expiry column as Text.\n" +
+                      "• For multiple batches of the same item, add separate rows with the same ItemCode/Barcode."
+                    : "• Expiry & BatchNo/Lot can be left blank for non-expiring apparel/retail items.\n" +
+                      "• You can enter either the main Item Barcode or a specific Variant Barcode / SKU (Size & Color) in column 1.";
+            showAlert("Sample CSV Saved",
+                    "Sample CSV saved to:\n" + targetFile.getAbsolutePath() +
+                    "\n\nTips:\n" + tipMessage);
+        } catch (Exception e) {
+            logger.error("Failed to save sample opening stock CSV", e);
+            showAlert("Save Failed", "Could not save sample CSV: " + e.getMessage());
+        }
+    }
+
+    static String buildSampleOpeningStockCsv() {
+        return buildSampleOpeningStockCsv(FeatureFlags.isPharmacy());
+    }
+
+    static String buildSampleOpeningStockCsv(boolean isPharmacy) {
+        if (isPharmacy) {
+            return "ItemCode/Barcode,BatchNo,Expiry,Quantity,PurchaseRate,MRP,SellingRate\n" +
+                   "890410097688,B-ALV01,09/27,2,195.00,265.00,265.00\n" +
+                   "890872226349,B-CIL01,06/27,18,72.00,95.00,95.00\n" +
+                   "890872226349,B-CIL02,02/28,12,73.50,95.00,95.00\n" +
+                   "890757181600,B-DOL01,08/27,20,24.00,32.28,32.28\n" +
+                   "890757181600,B-DOL02,04/28,15,24.50,32.28,32.28\n";
+        }
+        return "ItemCode/Barcode,BatchNo,Expiry,Quantity,PurchaseRate,MRP,SellingRate\n" +
+               "TSHIRT-BLK-L,LOT-01,,25,350.00,699.00,649.00\n" +
+               "TSHIRT-BLK-XL,LOT-01,,20,350.00,699.00,649.00\n" +
+               "JEANS-BLU-32,,,15,850.00,1599.00,1499.00\n" +
+               "KURTI-RED-M,LOT-02,,12,520.00,999.00,999.00\n";
+    }
+
+    @FXML
     private void handleChooseFile() {
         FileChooser fileChooser = new FileChooser();
         fileChooser.setTitle("Select Opening Stock / Import CSV File");
@@ -369,6 +539,7 @@ public class StockEntryController {
                 int successCount = 0;
                 int errorCount = 0;
                 StringBuilder errors = new StringBuilder();
+                boolean isPharmacy = FeatureFlags.isPharmacy();
 
                 try (Connection conn = DatabaseUtil.getConnection()) {
                     boolean previousAutoCommit = conn.getAutoCommit();
@@ -391,14 +562,17 @@ public class StockEntryController {
                                     String[] data = splitCsvLine(line);
                                     if (data.length >= 6) {
                                         // CSV Column Layout (all after col 6 are optional):
-                                        // 0:ItemCode  1:BatchNo  2:Expiry (MM/YY)  3:NetQty
+                                        // 0:ItemCode  1:BatchNo  2:Expiry (MM/YY, optional in retail)  3:NetQty
                                         // 4:PurchaseRate  5:MRP  6:SellingRate
                                         // 7:ItemName  8:GenericName  9:HSNCode  10:GSTPercent
                                         // 11:PackSize  12:NetContent  13:Manufacturer
                                         // 14:Category  15:DrugSchedule  16:ReorderLevel  17:LooseSale
                                         String itemCode    = data[0].trim();
                                         String batchNo     = data[1].trim();
-                                        LocalDate expiryDate = parseExpiryMonthYear(data[2].trim());
+                                        String rawExpiry   = data[2].trim();
+                                        LocalDate expiryDate = (isPharmacy || !rawExpiry.isEmpty())
+                                                ? parseExpiryMonthYear(rawExpiry)
+                                                : null;
                                         int quantity       = Integer.parseInt(data[3].trim());
                                         BigDecimal purchaseRate = new BigDecimal(data[4].trim());
                                         BigDecimal mrp     = new BigDecimal(data[5].trim());
@@ -416,12 +590,22 @@ public class StockEntryController {
                                         int reorderLevel   = data.length > 16 && !data[16].trim().isEmpty() ? Integer.parseInt(data[16].trim()) : 0;
                                         boolean looseSale  = data.length > 17 && data[17].trim().equalsIgnoreCase("true");
 
-                                        // Find existing item first
+                                        // Find existing item first (or variant barcode/SKU in retail mode)
                                         Item item = resolveBulkImportItem(
                                                 itemCode,
                                                 itemDAO.findByBarcode(itemCode),
                                                 itemDAO.searchItems(itemCode)
                                         );
+                                        ItemVariant matchedVariant = null;
+                                        if (item == null && !isPharmacy) {
+                                            matchedVariant = itemVariantDAO.getVariantByBarcode(itemCode);
+                                            if (matchedVariant == null) {
+                                                matchedVariant = itemVariantDAO.getVariantBySku(itemCode);
+                                            }
+                                            if (matchedVariant != null) {
+                                                item = itemDAO.getItemById(matchedVariant.getItemId());
+                                            }
+                                        }
 
                                         // ── AUTO-CREATE during migration ──────────────────────────────
                                         // If not found but ItemName column is provided, create a minimal
@@ -500,6 +684,17 @@ public class StockEntryController {
                                                         psUpdateSelling.setBigDecimal(1, sellingRate);
                                                         psUpdateSelling.setInt(2, item.getId());
                                                         psUpdateSelling.executeUpdate();
+                                                    }
+                                                }
+                                                if (matchedVariant != null) {
+                                                    try (java.sql.PreparedStatement psUpdateVar = conn.prepareStatement(
+                                                            "UPDATE item_variant SET current_stock = COALESCE(current_stock, 0) + ?, mrp = ?, selling_rate = ? WHERE id = ? AND tenant_id = ?")) {
+                                                        psUpdateVar.setInt(1, quantity);
+                                                        psUpdateVar.setBigDecimal(2, mrp);
+                                                        psUpdateVar.setBigDecimal(3, sellingRate);
+                                                        psUpdateVar.setInt(4, matchedVariant.getId());
+                                                        psUpdateVar.setInt(5, com.saitech.pos.util.TenantContext.getCurrentTenantId());
+                                                        psUpdateVar.executeUpdate();
                                                     }
                                                 }
                                                 successCount++;
@@ -668,6 +863,21 @@ public class StockEntryController {
                 .filter(item -> item.getName().trim().equalsIgnoreCase(normalizedCode))
                 .toList();
         return exactMatches.size() == 1 ? exactMatches.get(0) : null;
+    }
+
+    static int parseStockEntryBaseUnits(String rawQty, Item item) {
+        if (rawQty == null || rawQty.trim().isEmpty()) {
+            throw new NumberFormatException("Empty quantity");
+        }
+        BigDecimal packSize = item != null ? item.getEffectivePackSize() : BigDecimal.ONE;
+        if (com.saitech.pos.util.PharmacyQuantityUtil.isDecimalMeasurementRatio(packSize)) {
+            int baseUnits = com.saitech.pos.util.PharmacyQuantityUtil.parsePacksInputToBaseUnits(rawQty, packSize);
+            if (baseUnits <= 0) {
+                throw new NumberFormatException("Non-positive decimal quantity");
+            }
+            return baseUnits;
+        }
+        return Integer.parseInt(rawQty.trim());
     }
 
     static String[] splitCsvLine(String line) {

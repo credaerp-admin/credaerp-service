@@ -141,4 +141,19 @@ class ExtendedReportDAOTest {
         assertEquals("Opening Balance", rows.get(0).get("entry_type"));
         assertEquals(new BigDecimal("15"), rows.get(1).get("balance_qty"));
     }
+
+    @Test
+    void testBuildStockValuationSqlIncludesVariantLines() {
+        String sql = ExtendedReportDAO.buildStockValuationSql();
+        assertTrue(sql.contains("variant_lines AS"), "Should include variant_lines CTE");
+        assertTrue(sql.contains("JOIN item_variant iv ON i.id = iv.item_id AND i.tenant_id = iv.tenant_id"));
+        assertTrue(sql.contains("COALESCE(NULLIF(iv.purchase_rate, 0), i.purchase_rate, 0)"));
+        assertTrue(sql.contains("COALESCE(NULLIF(iv.mrp, 0), NULLIF(iv.selling_rate, 0), NULLIF(i.mrp, 0), NULLIF(i.selling_rate, 0), 0)"));
+        assertTrue(sql.contains("COALESCE(NULLIF(i.mrp, 0), NULLIF(i.selling_rate, 0), 0)"));
+        assertTrue(sql.contains("SELECT 1 FROM item_variant iv2 WHERE iv2.item_id = i.id"),
+                "master_only must exclude items with active variant stock");
+
+        int paramCount = sql.split("i\\.tenant_id = \\?", -1).length - 1;
+        assertEquals(3, paramCount, "Expected 3 i.tenant_id = ? bind parameters (batch_lines, variant_lines, master_only)");
+    }
 }

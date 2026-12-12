@@ -19,10 +19,18 @@ import java.util.ResourceBundle;
 public class MastersController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(MastersController.class);
 
+    @FXML private VBox promotionsCard;
+
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         if (!com.saitech.pos.util.AuthorizationService.requirePermission(
                 com.saitech.pos.util.Permission.SYSTEM_SETTINGS, null)) return;
+        boolean canManagePromos = com.saitech.pos.util.AuthorizationService.can(
+                com.saitech.pos.util.Permission.PROMOTIONS_MANAGE);
+        if (promotionsCard != null) {
+            promotionsCard.setVisible(canManagePromos);
+            promotionsCard.setManaged(canManagePromos);
+        }
     }
 
     @FXML
@@ -73,15 +81,16 @@ public class MastersController implements Initializable {
             FXMLLoader loader = createSettingsLoader("/fxml/company_profile.fxml");
             VBox page = loader.load();
             Stage dialogStage = new Stage();
-            dialogStage.setTitle("Pharmacy Profile - Company Details");
+            String profileTitle = com.saitech.pos.util.FeatureFlags.isPharmacy() ? "Pharmacy Profile" : "Business Profile";
+            dialogStage.setTitle(profileTitle + " - Company Details");
             Window owner = UiUtil.getActiveWindow();
             UiUtil.configureModal(dialogStage, owner);
             Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
             dialogStage.showAndWait();
         } catch (Exception e) {
-            logger.error("Error opening Pharmacy Profile dialog", e);
-            AlertUtil.showError("Error", "Could not open Pharmacy Profile: " + e.getMessage());
+            logger.error("Error opening Company Profile dialog", e);
+            AlertUtil.showError("Error", "Could not open Company Profile: " + e.getMessage());
         }
     }
 
@@ -141,6 +150,10 @@ public class MastersController implements Initializable {
 
     @FXML
     private void handlePromotionsSetup() {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(
+                com.saitech.pos.util.Permission.PROMOTIONS_MANAGE, null)) {
+            return;
+        }
         try {
             FXMLLoader loader = createSettingsLoader("/fxml/promotions.fxml");
             VBox page = loader.load();

@@ -10,7 +10,7 @@
                 <Label text="✦" style="-fx-font-size: 28px; -fx-text-fill: #0f766e;"/>
                 <VBox spacing="3">
                     <Label text="Business Assistant" styleClass="header-title"/>
-                    <Label text="Sales • Stock • GST • Accounts • Pharmacy" styleClass="text-muted"/>
+                    <Label fx:id="subtitleLabel" text="Sales • Stock • GST • Accounts • Pharmacy" styleClass="text-muted"/>
                 </VBox>
                 <Region HBox.hgrow="ALWAYS"/>
                 <Label fx:id="statusLabel" text="Ready" styleClass="chat-status"/>
@@ -23,11 +23,13 @@
             <FlowPane hgap="8" vgap="8">
                 <Button text="👑 Store Overview" onAction="#useExample" styleClass="chat-chip"/>
                 <Button text="💳 Today's Sales" onAction="#useExample" styleClass="chat-chip"/>
-                <Button text="💊 Paracetamol substitute" onAction="#useExample" styleClass="chat-chip"/>
+                <Button fx:id="substituteChip" text="💊 Paracetamol substitute" onAction="#useExample" styleClass="chat-chip"/>
+                <Button fx:id="topSellingChip" text="📈 Top selling items" onAction="#useExample" styleClass="chat-chip" visible="false" managed="false"/>
                 <Button text="📑 This month GST" onAction="#useExample" styleClass="chat-chip"/>
                 <Button text="📦 Low stock items" onAction="#useExample" styleClass="chat-chip"/>
                 <Button text="👥 Customer pending" onAction="#useExample" styleClass="chat-chip"/>
-                <Button text="⚠️ Near expiry" onAction="#useExample" styleClass="chat-chip"/>
+                <Button fx:id="nearExpiryChip" text="⚠️ Near expiry" onAction="#useExample" styleClass="chat-chip"/>
+                <Button fx:id="reorderChip" text="🛒 What should I order" onAction="#useExample" styleClass="chat-chip" visible="false" managed="false"/>
                 <Button text="🔒 Today Day Closure" onAction="#useExample" styleClass="chat-chip"/>
             </FlowPane>
             <ScrollPane fx:id="messagesScroll" fitToWidth="true" VBox.vgrow="ALWAYS" hbarPolicy="NEVER" styleClass="chat-scroll">

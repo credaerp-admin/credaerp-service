@@ -64,6 +64,13 @@ public class InventoryIntelligenceController implements Initializable {
     }
 
     private void setupTable() {
+        boolean isPharmacy = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        if (searchField != null) {
+            searchField.setPromptText(isPharmacy ? "Search medicines..." : "Search items / variants...");
+        }
+        if (nameColumn != null) {
+            nameColumn.setText(isPharmacy ? "Medicine Name" : "Item / Variant Name");
+        }
         nameColumn.setCellValueFactory(cellData -> new SimpleStringProperty((String) cellData.getValue().get("name")));
         stockColumn.setCellValueFactory(cellData -> new SimpleObjectProperty<>((BigDecimal) cellData.getValue().get("stock")));
         adsColumn.setCellValueFactory(cellData -> new SimpleObjectProperty<>((BigDecimal) cellData.getValue().get("ads")));
@@ -224,7 +231,9 @@ public class InventoryIntelligenceController implements Initializable {
             if (result.page().items().isEmpty()) {
                 intelligenceTable.setPlaceholder(new Label(query.isBlank()
                         ? "No inventory data found."
-                        : "No medicines match the current filter."));
+                        : (com.saitech.pos.util.FeatureFlags.isPharmacy()
+                            ? "No medicines match the current filter."
+                            : "No items match the current filter.")));
             }
             setUiBusy(false);
         });
