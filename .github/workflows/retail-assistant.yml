@@ -95,7 +95,9 @@ jobs:
     # macos-14 resolves to an ARM64 configuration that is not available for
     # this private repository. Use the supported Intel label for private repos.
     runs-on: macos-15-intel
-    timeout-minutes: 20
+    # CocoaPods may need to recover from a transient CDN/DNS failure on a
+    # fresh macOS runner. The dependency step below retries independently.
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: firebase/assistant_flutter
@@ -116,6 +118,24 @@ jobs:
             firebase/assistant_flutter/ios/Podfile.lock
           key: ${{ runner.os }}-assistant-pods-${{ hashFiles('firebase/assistant_flutter/ios/Podfile', 'firebase/assistant_flutter/pubspec.lock') }}
           restore-keys: |
-            ${{ runner.os }}-assistant-pods-
+              ${{ runner.os }}-assistant-pods-
       - run: flutter pub get
-      - run: flutter build ios --no-codesign --no-pub
+      - name: Install CocoaPods dependencies with CDN retry
+        working-directory: firebase/assistant_flutter/ios
+        env:
+          COCOAPODS_DISABLE_STATS: "true"
+        run: |
+          for attempt in 1 2 3 4; do
+            if pod install --no-repo-update; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              echo "CocoaPods dependency resolution failed; retrying after backoff (attempt $attempt/4)."
+              sleep $((attempt * 15))
+            fi
+          done
+          exit 1
+      - name: Build iOS without signing
+        env:
+          COCOAPODS_DISABLE_STATS: "true"
+        run: flutter build ios --no-codesign --no-pub
