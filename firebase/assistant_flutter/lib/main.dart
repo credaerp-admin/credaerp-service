@@ -180,8 +180,9 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       );
       if (mounted && success) setState(() => unlocked = true);
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() => error = e.toString().replaceFirst('Bad state: ', ''));
+      }
     } finally {
       if (mounted) setState(() => authenticating = false);
     }
@@ -324,11 +325,12 @@ class _LoginPageState extends State<LoginPage> {
     } on AssistantStoreAccessException catch (e) {
       if (mounted) setState(() => error = e.message);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => error =
               'Could not verify this store. Check your connection and try again.',
         );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -355,11 +357,12 @@ class _LoginPageState extends State<LoginPage> {
     } on AssistantStoreAccessException catch (e) {
       if (mounted) setState(() => error = e.message);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => error =
               'Could not send the reset email. Check your connection and email address.',
         );
+      }
     }
   }
 
@@ -657,14 +660,16 @@ class _BillingPageState extends State<BillingPage> with WidgetsBindingObserver {
       final result = await widget.api.listMyBills(widget.binding);
       if (mounted) setState(() => history = result);
     } on FirebaseException catch (e) {
-      if (mounted)
+      if (mounted) {
         _showMessage(
           'Could not load bill history: ${e.message ?? e.code}',
           error: true,
         );
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         _showMessage('Bill history is temporarily unavailable.', error: true);
+      }
     } finally {
       if (mounted) setState(() => historyBusy = false);
     }
@@ -1229,11 +1234,12 @@ class _TransactionHistoryPageState extends State<TransactionHistoryPage> {
       final result = await widget.api.listMyBills(widget.binding, limit: 100);
       if (mounted) setState(() => bills = result);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => error =
               'Could not load history. Check your connection and try again.',
         );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -1242,17 +1248,19 @@ class _TransactionHistoryPageState extends State<TransactionHistoryPage> {
   Future<void> share(ProvisionalBill bill) async {
     try {
       await ProvisionalDocument.share(bill);
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('WhatsApp/share opened with the provisional PDF.'),
           ),
         );
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not open WhatsApp sharing.')),
         );
+      }
     }
   }
 
