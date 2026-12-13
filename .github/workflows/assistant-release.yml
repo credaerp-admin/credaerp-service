@@ -101,6 +101,14 @@ jobs:
             "$GITHUB_WORKSPACE/credaerp-assistant.apk" \
             "$GITHUB_WORKSPACE/credaerp-assistant.aab" \
             > "$GITHUB_WORKSPACE/credaerp-assistant-SHA256SUMS.txt"
+      - name: Verify Assistant release repository token
+        env:
+          RELEASE_REPO_TOKEN: ${{ secrets.ASSISTANT_RELEASE_REPO_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_REPO_TOKEN" ]; then
+            echo "Missing ASSISTANT_RELEASE_REPO_TOKEN. Add a token with Contents read/write access to credaerp-admin/credaerp-assistant-releases." >&2
+            exit 1
+          fi
       - uses: softprops/action-gh-release@v2
         with:
           repository: ${{ env.ASSISTANT_RELEASE_REPOSITORY }}
