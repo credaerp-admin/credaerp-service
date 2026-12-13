@@ -54,7 +54,9 @@ jobs:
           STORE_PASSWORD: ${{ secrets.ASSISTANT_ANDROID_STORE_PASSWORD }}
         run: |
           test -n "$KEYSTORE_BASE64"
-          echo "$KEYSTORE_BASE64" | base64 --decode > android/assistant-release.jks
+          # Android resolves storeFile relative to the app module directory
+          # (android/app), not the Gradle root (android).
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/assistant-release.jks
           cat > android/key.properties <<EOF
           storeFile=assistant-release.jks
           keyAlias=$KEY_ALIAS
