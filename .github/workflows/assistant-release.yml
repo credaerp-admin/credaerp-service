@@ -54,9 +54,20 @@ jobs:
           STORE_PASSWORD: ${{ secrets.ASSISTANT_ANDROID_STORE_PASSWORD }}
         run: |
           test -n "$KEYSTORE_BASE64"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
+          test -n "$STORE_PASSWORD"
           # Android resolves storeFile relative to the app module directory
           # (android/app), not the Gradle root (android).
           echo "$KEYSTORE_BASE64" | base64 --decode > android/app/assistant-release.jks
+          test -s android/app/assistant-release.jks
+          # Fail here with a signing-specific error instead of several minutes
+          # later during APK packaging if the JKS and password secrets do not
+          # belong to the same keystore.
+          if ! keytool -list -keystore android/app/assistant-release.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" -keypass "$KEY_PASSWORD" >/dev/null 2>&1; then
+            echo "Android signing secrets do not match the configured keystore. Check the Base64 JKS, store password, key alias, and key password." >&2
+            exit 1
+          fi
           cat > android/key.properties <<EOF
           storeFile=assistant-release.jks
           keyAlias=$KEY_ALIAS
@@ -85,7 +96,11 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/credaerp-assistant.apk"
           cp build/app/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/credaerp-assistant.aab"
       - name: Generate checksum
-        run: sha256sum credaerp-assistant.apk credaerp-assistant.aab > credaerp-assistant-SHA256SUMS.txt
+        run: |
+          sha256sum \
+            "$GITHUB_WORKSPACE/credaerp-assistant.apk" \
+            "$GITHUB_WORKSPACE/credaerp-assistant.aab" \
+            > "$GITHUB_WORKSPACE/credaerp-assistant-SHA256SUMS.txt"
       - uses: softprops/action-gh-release@v2
         with:
           repository: ${{ env.ASSISTANT_RELEASE_REPOSITORY }}
