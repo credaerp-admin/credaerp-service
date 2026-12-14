@@ -37,9 +37,15 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.TableColumn;
+import javafx.util.Callback;
+import javafx.util.StringConverter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URL;
 
 public final class UiUtil {
@@ -664,5 +670,59 @@ public final class UiUtil {
                 "-fx-border-radius: 8; " +
                 "-fx-border-width: 1;");
         return tooltip;
+    }
+
+    /** Formats a monetary amount strictly to 2 decimal places (HALF_UP). */
+    public static String formatAmount(BigDecimal value) {
+        return roundAmount(value).toPlainString();
+    }
+
+    /** Rounds a monetary amount strictly to 2 decimal places (HALF_UP). */
+    public static BigDecimal roundAmount(BigDecimal value) {
+        return (value != null ? value : BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** Reusable TableCell factory that displays any BigDecimal amount with 2 decimal places. */
+    public static <T> Callback<TableColumn<T, BigDecimal>, TableCell<T, BigDecimal>> twoDecimalCellFactory() {
+        return twoDecimalNumberCellFactory();
+    }
+
+    /** Reusable TableCell factory that displays any Number amount (BigDecimal/Double) with 2 decimal places. */
+    public static <T, N extends Number> Callback<TableColumn<T, N>, TableCell<T, N>> twoDecimalNumberCellFactory() {
+        return column -> new TableCell<>() {
+            @Override
+            protected void updateItem(N item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else if (item instanceof BigDecimal bd) {
+                    setText(formatAmount(bd));
+                } else {
+                    setText(formatAmount(BigDecimal.valueOf(item.doubleValue())));
+                }
+            }
+        };
+    }
+
+    /** Reusable StringConverter for editable BigDecimal amount cells, displaying and parsing up to 2 decimal places. */
+    public static StringConverter<BigDecimal> twoDecimalStringConverter() {
+        return new StringConverter<>() {
+            @Override
+            public String toString(BigDecimal value) {
+                return value == null ? "" : formatAmount(value);
+            }
+
+            @Override
+            public BigDecimal fromString(String text) {
+                if (text == null || text.trim().isEmpty()) {
+                    return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+                }
+                try {
+                    return new BigDecimal(text.trim()).setScale(2, RoundingMode.HALF_UP);
+                } catch (NumberFormatException e) {
+                    return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+                }
+            }
+        };
     }
 }

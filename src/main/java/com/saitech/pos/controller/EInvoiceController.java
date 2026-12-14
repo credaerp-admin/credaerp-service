@@ -65,6 +65,7 @@ public class EInvoiceController implements Initializable {
         dateCol.setCellValueFactory(new PropertyValueFactory<>("invoiceDate"));
         customerCol.setCellValueFactory(new PropertyValueFactory<>("customerName"));
         amountCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
+        amountCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalCellFactory());
         statusCol.setCellValueFactory(new PropertyValueFactory<>("irnStatus"));
         ackNoCol.setCellValueFactory(new PropertyValueFactory<>("ackNo"));
         retryCol.setCellValueFactory(new PropertyValueFactory<>("irnRetryCount"));

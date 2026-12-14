@@ -79,16 +79,19 @@ public class SaleExchangeController {
         itemNameCol.setCellValueFactory(new PropertyValueFactory<>("itemName"));
         qtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
+        mrpCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalCellFactory());
         originalItemsTable.setItems(originalItems);
 
         retItemNameCol.setCellValueFactory(new PropertyValueFactory<>("itemName"));
         retQtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
         retNetCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
+        retNetCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalCellFactory());
         returnItemsTable.setItems(returnItems);
 
         newItemNameCol.setCellValueFactory(new PropertyValueFactory<>("itemName"));
         newQtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
         newNetCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
+        newNetCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalCellFactory());
         newItemsTable.setItems(newItems);
 
         if (!FeatureFlags.isPharmacy()) {

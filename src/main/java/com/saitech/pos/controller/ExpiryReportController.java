@@ -111,7 +111,9 @@ public class ExpiryReportController implements Initializable {
 
         quantityCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
+        mrpCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalCellFactory());
         purchaseRateCol.setCellValueFactory(new PropertyValueFactory<>("purchaseRate"));
+        purchaseRateCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalCellFactory());
 
         statusCol.setCellValueFactory(cellData -> {
             LocalDate expiry = cellData.getValue().getExpiryDate();

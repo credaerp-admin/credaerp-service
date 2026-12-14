@@ -124,7 +124,9 @@ public class ReturnHistoryController implements Initializable {
             return new SimpleStringProperty(phone == null || phone.isBlank() ? "—" : phone);
         });
         amountCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
+        amountCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalCellFactory());
         balanceCol.setCellValueFactory(new PropertyValueFactory<>("redeemableAmount"));
+        balanceCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalCellFactory());
         statusCol.setCellValueFactory(new PropertyValueFactory<>("creditStatus"));
         reasonCol.setCellValueFactory(new PropertyValueFactory<>("reason"));
 

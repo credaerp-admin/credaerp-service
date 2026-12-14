@@ -127,6 +127,7 @@ public class PurchaseReturnController {
         });
 
         netAmountCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
+        netAmountCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalCellFactory());
         
         itemsTable.setItems(tableItems);
         itemsTable.setEditable(true);

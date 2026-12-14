@@ -146,6 +146,7 @@ public class SalesReturnController implements Initializable {
                 cell.getValue() == null ? 0 : cell.getValue().getTotalPieces()));
         freeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));  // Using mrp instead of rate
+        mrpCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalCellFactory());
 
         retItemNameCol.setCellValueFactory(new PropertyValueFactory<>("itemName"));
         retBatchCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
@@ -153,7 +154,9 @@ public class SalesReturnController implements Initializable {
                 cell.getValue() == null ? 0 : cell.getValue().getTotalPieces()));
         retFreeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
         retMrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));  // Using mrp
+        retMrpCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalCellFactory());
         retNetCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
+        retNetCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalCellFactory());
 
         boolean isPharma = FeatureFlags.isPharmacy();
         String itemTerm = FeatureFlags.getItemTerm();

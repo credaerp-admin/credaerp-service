@@ -376,7 +376,7 @@ public class InvoiceReviewController {
 
         TableColumn<InvoiceLineItem, BigDecimal> rateCol = new TableColumn<>("Pur. Rate");
         rateCol.setCellValueFactory(new PropertyValueFactory<>("purchaseRate"));
-        rateCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+        rateCol.setCellFactory(TextFieldTableCell.forTableColumn(com.saitech.pos.util.UiUtil.twoDecimalStringConverter()));
         rateCol.setOnEditCommit(event -> {
             event.getRowValue().setPurchaseRate(event.getNewValue() != null ? event.getNewValue() : BigDecimal.ZERO);
             recalculateInvoiceTotals();
@@ -385,7 +385,7 @@ public class InvoiceReviewController {
 
         TableColumn<InvoiceLineItem, BigDecimal> mrpCol = new TableColumn<>("MRP");
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
-        mrpCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+        mrpCol.setCellFactory(TextFieldTableCell.forTableColumn(com.saitech.pos.util.UiUtil.twoDecimalStringConverter()));
         mrpCol.setOnEditCommit(event -> {
             event.getRowValue().setMrp(event.getNewValue() != null ? event.getNewValue() : BigDecimal.ZERO);
             recalculateInvoiceTotals();
@@ -394,7 +394,7 @@ public class InvoiceReviewController {
 
         TableColumn<InvoiceLineItem, BigDecimal> saleCol = new TableColumn<>("Sale Price");
         saleCol.setCellValueFactory(new PropertyValueFactory<>("sellingRate"));
-        saleCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+        saleCol.setCellFactory(TextFieldTableCell.forTableColumn(com.saitech.pos.util.UiUtil.twoDecimalStringConverter()));
         saleCol.setOnEditCommit(event -> {
             event.getRowValue().setSellingRate(event.getNewValue() != null ? event.getNewValue() : BigDecimal.ZERO);
         });
@@ -403,7 +403,7 @@ public class InvoiceReviewController {
 
         TableColumn<InvoiceLineItem, BigDecimal> wholesaleCol = new TableColumn<>("Wholesale");
         wholesaleCol.setCellValueFactory(new PropertyValueFactory<>("wholesaleRate"));
-        wholesaleCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+        wholesaleCol.setCellFactory(TextFieldTableCell.forTableColumn(com.saitech.pos.util.UiUtil.twoDecimalStringConverter()));
         wholesaleCol.setOnEditCommit(event -> {
             event.getRowValue().setWholesaleRate(event.getNewValue() != null ? event.getNewValue() : BigDecimal.ZERO);
         });
@@ -1802,7 +1802,7 @@ public class InvoiceReviewController {
                                 grossLine, effectiveTaxPercent, isInterstate, false, effectiveCessPercent
                         );
                         
-                        pi.setPurchaseRate(packsBigDecimal.compareTo(BigDecimal.ZERO) > 0 ? breakdown.getTaxableValue().divide(packsBigDecimal, 4, RoundingMode.HALF_UP) : effectivePurRate);
+                        pi.setPurchaseRate(packsBigDecimal.compareTo(BigDecimal.ZERO) > 0 ? breakdown.getTaxableValue().divide(packsBigDecimal, 2, RoundingMode.HALF_UP) : com.saitech.pos.util.UiUtil.roundAmount(effectivePurRate));
                         BigDecimal discountPerPack = effectivePtr.subtract(effectivePurRate);
                         pi.setDiscountAmount(discountPerPack.compareTo(BigDecimal.ZERO) > 0 ? discountPerPack.multiply(packsBigDecimal).setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
                         pi.setCgstAmount(breakdown.getCgst());
@@ -1814,9 +1814,9 @@ public class InvoiceReviewController {
                         BigDecimal totalPacks = packsBigDecimal.add(BigDecimal.valueOf(line.getFreeQuantity()).divide(multiplier, 8, RoundingMode.HALF_UP));
                         if (totalPacks.compareTo(BigDecimal.ZERO) > 0) {
                             if ("INELIGIBLE".equalsIgnoreCase(pi.getItcEligibility()) || "BLOCKED".equalsIgnoreCase(pi.getItcEligibility())) {
-                                pi.setLandedCost(breakdown.getNetAmount().divide(totalPacks, 4, RoundingMode.HALF_UP));
+                                pi.setLandedCost(breakdown.getNetAmount().divide(totalPacks, 2, RoundingMode.HALF_UP));
                             } else {
-                                pi.setLandedCost(breakdown.getTaxableValue().divide(totalPacks, 4, RoundingMode.HALF_UP));
+                                pi.setLandedCost(breakdown.getTaxableValue().divide(totalPacks, 2, RoundingMode.HALF_UP));
                             }
                         } else {
                             pi.setLandedCost(BigDecimal.ZERO);

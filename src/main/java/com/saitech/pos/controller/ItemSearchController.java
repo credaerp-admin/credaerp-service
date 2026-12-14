@@ -57,6 +57,7 @@ public class ItemSearchController implements Initializable {
         genericCol.setCellValueFactory(new PropertyValueFactory<>("genericName"));
         stockCol.setCellValueFactory(new PropertyValueFactory<>("currentStock"));
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
+        mrpCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalNumberCellFactory());
     }
 
     private void refreshSearchResults() {

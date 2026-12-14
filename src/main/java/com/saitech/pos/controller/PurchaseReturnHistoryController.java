@@ -67,6 +67,7 @@ public class PurchaseReturnHistoryController implements Initializable {
         ledgerImpactCol.setCellValueFactory(new PropertyValueFactory<>("ledgerImpactStatus"));
         vendorCol.setCellValueFactory(new PropertyValueFactory<>("vendorName"));
         amountCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
+        amountCol.setCellFactory(com.saitech.pos.util.UiUtil.twoDecimalCellFactory());
         reasonCol.setCellValueFactory(new PropertyValueFactory<>("reason"));
 
         dateCol.setCellFactory(column -> new TableCell<PurchaseReturn, LocalDateTime>() {

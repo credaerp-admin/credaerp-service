@@ -271,7 +271,7 @@ public class ItemFormController {
 
         // --- BigDecimal columns (MRP, Sale Price) ---
         variantMrpCol.setCellFactory(
-            javafx.scene.control.cell.TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+            javafx.scene.control.cell.TextFieldTableCell.forTableColumn(com.saitech.pos.util.UiUtil.twoDecimalStringConverter()));
         variantMrpCol.setOnEditCommit(e -> {
             if (e.getNewValue() != null) {
                 ItemVariant v = e.getTableView().getItems().get(e.getTablePosition().getRow());
@@ -281,7 +281,7 @@ public class ItemFormController {
         });
 
         variantPriceCol.setCellFactory(
-            javafx.scene.control.cell.TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+            javafx.scene.control.cell.TextFieldTableCell.forTableColumn(com.saitech.pos.util.UiUtil.twoDecimalStringConverter()));
         variantPriceCol.setOnEditCommit(e -> {
             if (e.getNewValue() != null) {
                 ItemVariant v = e.getTableView().getItems().get(e.getTablePosition().getRow());
@@ -293,7 +293,7 @@ public class ItemFormController {
         if (variantWholesaleCol != null) {
             variantWholesaleCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("wholesaleRate"));
             variantWholesaleCol.setCellFactory(
-                javafx.scene.control.cell.TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+                javafx.scene.control.cell.TextFieldTableCell.forTableColumn(com.saitech.pos.util.UiUtil.twoDecimalStringConverter()));
             variantWholesaleCol.setOnEditCommit(e -> {
                 ItemVariant v = e.getTableView().getItems().get(e.getTablePosition().getRow());
                 v.setWholesaleRate(e.getNewValue());

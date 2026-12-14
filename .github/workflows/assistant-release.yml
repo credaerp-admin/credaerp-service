@@ -83,15 +83,21 @@ jobs:
         run: |
           APP_VERSION="${APP_VERSION#assistant-v}"
           export APP_VERSION
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5; do
             if bash tool/build_release.sh apk && bash tool/build_release.sh appbundle; then
               break
             fi
-            if [ "$attempt" -eq 3 ]; then
+            if [ "$attempt" -eq 5 ]; then
               exit 1
             fi
-            echo "Android dependency download/build failed; retrying after backoff (attempt $attempt/3)."
-            sleep $((attempt * 20))
+            # Maven can cache a transient 404/429 for an artifact. Remove only
+            # the Firebase App Check dependency groups before retrying; never
+            # clear the whole Gradle cache.
+            rm -rf \
+              "$HOME/.gradle/caches/modules-2/files-2.1/com.google.dagger/dagger" \
+              "$HOME/.gradle/caches/modules-2/files-2.1/com.google.crypto.tink/tink-android"
+            echo "Android dependency download/build failed; retrying after backoff (attempt $attempt/5)."
+            sleep $((attempt * 30))
           done
           cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/credaerp-assistant.apk"
           cp build/app/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/credaerp-assistant.aab"
