@@ -55,14 +55,22 @@ public final class FirebaseRetailAssistantFirestoreClient implements RetailAssis
 
     @Override public List<RetailAssistantBill> listPending(UUID ignored) throws RetailAssistantCloudException {
         verifyStoreBinding();
-        JsonNode root = request(URI.create(base + "?pageSize=" + PAGE_SIZE), "GET", null, 200);
         List<RetailAssistantBill> result = new ArrayList<>();
-        for (JsonNode doc : root.path("documents")) {
-            JsonNode fields = doc.path("fields");
-            String status = text(fields, "status");
-            if (List.of("PENDING", "RETRY", "CLAIMED", "PROCESSING").contains(status))
-                result.add(parse(fields));
-        }
+        String pageToken = null;
+        do {
+            String query = base + "?pageSize=" + PAGE_SIZE;
+            if (pageToken != null && !pageToken.isBlank()) {
+                query += "&pageToken=" + java.net.URLEncoder.encode(pageToken, java.nio.charset.StandardCharsets.UTF_8);
+            }
+            JsonNode root = request(URI.create(query), "GET", null, 200);
+            for (JsonNode doc : root.path("documents")) {
+                JsonNode fields = doc.path("fields");
+                String status = text(fields, "status");
+                if (List.of("PENDING", "RETRY", "CLAIMED", "PROCESSING").contains(status))
+                    result.add(parse(fields));
+            }
+            pageToken = root.path("nextPageToken").asText(null);
+        } while (pageToken != null && !pageToken.isBlank());
         return result;
     }
 

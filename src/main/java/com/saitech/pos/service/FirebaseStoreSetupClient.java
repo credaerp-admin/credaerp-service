@@ -45,18 +45,26 @@ public final class FirebaseStoreSetupClient {
     /** Returns the store users visible to the owner, for self-service management feedback. */
     public List<StoreMember> listMembers() throws RetailAssistantCloudException {
         String path = "https://firestore.googleapis.com/v1/projects/" + projectId
-                + "/databases/(default)/documents/stores/" + storeId + "/members?pageSize=100";
-        JsonNode root = request(URI.create(path), "GET", null, 200);
+                + "/databases/(default)/documents/stores/" + storeId + "/members";
         List<StoreMember> result = new ArrayList<>();
-        for (JsonNode document : root.path("documents")) {
-            String name = document.path("name").asText("");
-            String uid = name.substring(name.lastIndexOf('/') + 1);
-            JsonNode fields = document.path("fields");
-            result.add(new StoreMember(uid, fields.path("email").path("stringValue").asText(""),
-                    fields.path("role").path("stringValue").asText(""),
-                    fields.path("deviceId").path("stringValue").asText(""),
-                    fields.path("active").path("booleanValue").asBoolean(false)));
-        }
+        String pageToken = null;
+        do {
+            String query = path + "?pageSize=100";
+            if (pageToken != null && !pageToken.isBlank()) {
+                query += "&pageToken=" + java.net.URLEncoder.encode(pageToken, java.nio.charset.StandardCharsets.UTF_8);
+            }
+            JsonNode root = request(URI.create(query), "GET", null, 200);
+            for (JsonNode document : root.path("documents")) {
+                String name = document.path("name").asText("");
+                String uid = name.substring(name.lastIndexOf('/') + 1);
+                JsonNode fields = document.path("fields");
+                result.add(new StoreMember(uid, fields.path("email").path("stringValue").asText(""),
+                        fields.path("role").path("stringValue").asText(""),
+                        fields.path("deviceId").path("stringValue").asText(""),
+                        fields.path("active").path("booleanValue").asBoolean(false)));
+            }
+            pageToken = root.path("nextPageToken").asText(null);
+        } while (pageToken != null && !pageToken.isBlank());
         return result;
     }
 

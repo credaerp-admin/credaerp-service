@@ -380,7 +380,7 @@ public class RetailAssistantBillsController implements Initializable {
         AppExecutor.runTask(new javafx.concurrent.Task<List<Object>>() {
             @Override protected List<Object> call() {
                 List<Object> result = new java.util.ArrayList<>();
-                result.add(billDAO.findHistory(5000));
+                result.add(billDAO.findHistory());
                 result.add(billDAO.findPerformance());
                 return result;
             }

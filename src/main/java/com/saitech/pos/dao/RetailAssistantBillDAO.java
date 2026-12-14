@@ -144,14 +144,12 @@ public class RetailAssistantBillDAO {
     }
 
     /** Loads the owner-visible local history, including completed and rejected bills. */
-    public List<RetailAssistantBill> findHistory(int limit) {
+    public List<RetailAssistantBill> findHistory() {
         int tenantId = TenantContext.getCurrentTenantId();
-        int safeLimit = Math.max(1, Math.min(limit, 5000));
-        String sql = "SELECT * FROM retail_assistant_bill WHERE tenant_id = ? ORDER BY captured_at DESC, id DESC LIMIT ?";
+        String sql = "SELECT * FROM retail_assistant_bill WHERE tenant_id = ? ORDER BY captured_at DESC, id DESC";
         List<RetailAssistantBill> result = new ArrayList<>();
         try (Connection conn = DatabaseUtil.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, tenantId);
-            ps.setInt(2, safeLimit);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     RetailAssistantBill bill = mapBill(rs);
