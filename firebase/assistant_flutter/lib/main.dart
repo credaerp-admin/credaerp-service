@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import 'config/app_config.dart';
@@ -15,6 +16,7 @@ import 'models/provisional_bill.dart';
 import 'services/assistant_api.dart';
 import 'services/outbox_store.dart';
 import 'services/provisional_document.dart';
+import 'providers/update_provider.dart';
 
 const _brandGreen = Color(0xff0f766e);
 const _brandNavy = Color(0xff123047);
@@ -43,6 +45,19 @@ class AssistantApp extends StatefulWidget {
 
 class _AssistantAppState extends State<AssistantApp> {
   final api = AssistantApi();
+  final updates = AssistantUpdateProvider();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => updates.check());
+  }
+
+  @override
+  void dispose() {
+    updates.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,8 +65,10 @@ class _AssistantAppState extends State<AssistantApp> {
       seedColor: _brandGreen,
       brightness: Brightness.light,
     );
-    return MaterialApp(
-      title: 'CredaERP Assistant',
+    return ChangeNotifierProvider.value(
+      value: updates,
+      child: MaterialApp(
+      title: AppConfig.assistantName,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -102,12 +119,86 @@ class _AssistantAppState extends State<AssistantApp> {
           ),
         ),
       ),
+      builder: (context, child) => Stack(
+        children: [child!, const _AssistantUpdateOverlay()],
+      ),
       home: StreamBuilder<User?>(
         stream: api.authState,
         builder: (context, snapshot) =>
             snapshot.data == null ? LoginPage(api: api) : AppLockGate(api: api),
       ),
+      ),
     );
+  }
+}
+
+class _AssistantUpdateOverlay extends StatelessWidget {
+  const _AssistantUpdateOverlay();
+
+  @override
+  Widget build(BuildContext context) {
+    final update = context.watch<AssistantUpdateProvider>();
+    if (update.status == AssistantUpdateStatus.available && update.release != null) {
+      return Positioned(
+        left: 16,
+        right: 16,
+        bottom: 18,
+        child: Card(
+          elevation: 8,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
+            child: Row(
+              children: [
+                const Icon(Icons.system_update_rounded, color: _brandGreen),
+                const SizedBox(width: 12),
+                Expanded(child: Text('New ${AppConfig.assistantName} update is available (${update.release!.versionName}).')),
+                TextButton(onPressed: update.dismiss, child: const Text('Later')),
+                FilledButton(
+                  onPressed: update.downloadInBackground,
+                  child: const Text('Download'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (update.status == AssistantUpdateStatus.downloading) {
+      return Positioned(
+        left: 16,
+        right: 16,
+        bottom: 18,
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Downloading update… ${(update.progress * 100).round()}%'),
+                const SizedBox(height: 8),
+                LinearProgressIndicator(value: update.progress == 0 ? null : update.progress),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (update.status == AssistantUpdateStatus.ready) {
+      return Positioned(
+        left: 16,
+        right: 16,
+        bottom: 18,
+        child: Card(
+          child: ListTile(
+            leading: const Icon(Icons.download_done_rounded, color: _brandGreen),
+            title: const Text('Update downloaded'),
+            subtitle: const Text('Install it when convenient.'),
+            trailing: FilledButton(onPressed: update.installNow, child: const Text('Install')),
+          ),
+        ),
+      );
+    }
+    return const SizedBox.shrink();
   }
 }
 
@@ -396,6 +487,14 @@ class _LoginPageState extends State<LoginPage> {
                       size: 34,
                     ),
                   ),
+                  const SizedBox(height: 14),
+                  Text(
+                    AppConfig.assistantName,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: _brandNavy,
+                    ),
+                  ),
                   const SizedBox(height: 26),
                   Text(
                     'Welcome back',
@@ -406,7 +505,7 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Sign in once. This device will remember the store securely.',
+                    'Sign in to ${AppConfig.businessName}. Store ID is required so this app can safely support multiple stores.',
                     style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -421,7 +520,7 @@ class _LoginPageState extends State<LoginPage> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
-                              'Assistant sign in',
+                              '${AppConfig.assistantName} sign in',
                               style: Theme.of(context).textTheme.titleLarge
                                   ?.copyWith(fontWeight: FontWeight.w700),
                             ),

@@ -10,8 +10,10 @@ class AppConfig {
   // --dart-define=ASSISTANT_BUSINESS_NAME="Business Name".
   static const businessName = String.fromEnvironment(
     'ASSISTANT_BUSINESS_NAME',
-    defaultValue: 'Store',
+    defaultValue: 'CredaERP',
   );
+
+  static String get assistantName => '$businessName Assistant';
 
   // These are public Firebase client values. They identify the CredaERP
   // project; Auth membership and Firestore rules provide authorization.
