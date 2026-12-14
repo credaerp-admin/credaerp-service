@@ -75,7 +75,20 @@ jobs:
           cache: 'maven'
 
       - name: Run procurement regression tests
-        run: mvn -q -Dtest=ProductResolutionServiceTest,PurchaseRetailAlignmentTest,AdvanceOrderFormControllerTest,RemoteBillingSessionServiceTest,GarmentWholesaleWorkflowTest,RetailInvoiceDocumentTest,DecimalMeasurementProcurementTest,ProcurementPackSizeTest,ProcurementWorkflowRulesTest,EncryptionUtilTest,CompanySettingsSecretTest,PharmacyQuantityUtilTest,SaleDAOTest,SaleExchangeServiceTest,SalesReturnControllerTest,PurchaseReturnControllerTest -Djacoco.skip=true test
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if mvn -q -Dmaven.wagon.http.retryHandler.count=5 -Dtest=ProductResolutionServiceTest,PurchaseRetailAlignmentTest,AdvanceOrderFormControllerTest,RemoteBillingSessionServiceTest,GarmentWholesaleWorkflowTest,RetailInvoiceDocumentTest,DecimalMeasurementProcurementTest,ProcurementPackSizeTest,ProcurementWorkflowRulesTest,EncryptionUtilTest,CompanySettingsSecretTest,PharmacyQuantityUtilTest,SaleDAOTest,SaleExchangeServiceTest,SalesReturnControllerTest,PurchaseReturnControllerTest -Djacoco.skip=true test; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              exit 1
+            fi
+            # Maven can cache a transient 429/failed transfer for a plugin.
+            # Clear only this plugin before retrying; preserve the shared cache.
+            rm -rf "$HOME/.m2/repository/org/apache/maven/plugins/maven-dependency-plugin/3.8.1"
+            echo "Maven dependency download failed; retrying after backoff (attempt $attempt/5)."
+            sleep $((attempt * 30))
+          done
 
   build-macos-silicon:
     name: Build macOS DMG (Apple Silicon)
