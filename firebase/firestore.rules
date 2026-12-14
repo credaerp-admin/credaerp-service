@@ -25,6 +25,13 @@ service cloud.firestore {
       allow get: if signedIn() && request.auth.uid == uid && member(storeId);
       allow list: if false;
       allow create, update, delete: if role(storeId, 'owner') && uid != request.auth.uid;
+      // A single-owner store may bind the owner's own account to the mobile
+      // app, without changing the owner role or active state.
+      allow update: if uid == request.auth.uid
+        && resource.data.role == 'owner'
+        && request.resource.data.role == 'owner'
+        && request.resource.data.active == resource.data.active
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deviceId', 'email']);
     }
 
     match /stores/{storeId} {
@@ -34,7 +41,7 @@ service cloud.firestore {
     }
 
     match /stores/{storeId}/assistantBills/{billId} {
-      allow create: if role(storeId, 'assistant')
+      allow create: if (role(storeId, 'assistant') || role(storeId, 'owner'))
         && request.resource.data.keys().hasAll([
           'requestId', 'storeId', 'assistantUserId', 'deviceId', 'lines',
           'status', 'subtotal', 'discountAmount', 'netAmount', 'capturedAt'
@@ -54,14 +61,14 @@ service cloud.firestore {
       // authenticated assistant; existing documents remain restricted to the
       // assistant that created them.
       allow get: if role(storeId, 'owner')
-        || (role(storeId, 'assistant')
+        || ((role(storeId, 'assistant') || role(storeId, 'owner'))
           && (!exists(/databases/$(database)/documents/stores/$(storeId)/assistantBills/$(billId))
             || resource.data.assistantUserId == request.auth.uid));
       // Assistants may query only their own records. The Flutter client must
       // include where assistantUserId == request.auth.uid; Firestore then
       // evaluates this condition for every returned document.
       allow list: if role(storeId, 'owner')
-        || (role(storeId, 'assistant')
+        || ((role(storeId, 'assistant') || role(storeId, 'owner'))
           && resource.data.assistantUserId == request.auth.uid);
 
       // The desktop may acknowledge queue state, but cannot alter the sale.

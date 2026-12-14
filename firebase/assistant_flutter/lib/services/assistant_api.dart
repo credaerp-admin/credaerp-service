@@ -34,7 +34,7 @@ AssistantBinding? assistantBindingFromClaims(
 ) {
   final storeId = claims['store_id'];
   final deviceId = claims['device_id'];
-  if (claims['role'] != 'assistant'
+  if (claims['role'] != 'assistant' && claims['role'] != 'owner'
       || storeId is! String
       || normalizeStoreId(storeId) == null
       || deviceId is! String
@@ -50,7 +50,7 @@ AssistantBinding? assistantBindingFromMembership(
   String storeId,
 ) {
   final deviceId = data['deviceId'];
-  if (data['role'] != 'assistant' || data['active'] != true ||
+  if ((data['role'] != 'assistant' && data['role'] != 'owner') || data['active'] != true ||
       deviceId is! String || deviceId.trim().isEmpty) {
     return null;
   }
@@ -89,7 +89,7 @@ class AssistantApi {
       final binding = await verifyAssistantBinding();
       if (binding == null) {
         throw const AssistantStoreAccessException(
-          'This Firebase account is not an active assistant for that store.',
+          'This Firebase account is not an active mobile user for that store.',
         );
       }
       await _secureStorage.write(key: _storeIdKey, value: normalizedStoreId);

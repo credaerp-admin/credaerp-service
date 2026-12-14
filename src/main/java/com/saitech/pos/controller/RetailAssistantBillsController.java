@@ -30,6 +30,8 @@ import javafx.fxml.Initializable;
 import javafx.scene.control.*;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.Priority;
 import javafx.geometry.Insets;
 
 import java.math.BigDecimal;
@@ -183,7 +185,7 @@ public class RetailAssistantBillsController implements Initializable {
 
     @FXML private void setupAssistant() {
         if (activeCloudIdentity == null || !LicenseManager.isLicenseValid()) {
-            transportLabel.setText("Activate a valid retail license before setting up an assistant.");
+            transportLabel.setText("Activate a valid retail license before setting up store mobile access.");
             return;
         }
         String projectId = Constants.RETAIL_ASSISTANT_FIREBASE_PROJECT_ID;
@@ -198,23 +200,53 @@ public class RetailAssistantBillsController implements Initializable {
         PasswordField assistantPassword = new PasswordField();
         TextField assistantEmail = new TextField();
         assistantEmail.setPromptText("assistant@example.com");
-        TextField deviceId = new TextField("flutter-device");
+        CheckBox useOwnerAccount = new CheckBox("Use the owner account on mobile (single-owner store)");
+        TextField deviceId = new TextField("store-mobile");
+        deviceId.setPromptText("Example: counter-phone");
+        Label deviceHint = new Label("Suggested device name; change it only when setting up another phone.");
+        deviceHint.setWrapText(true);
+        deviceHint.setStyle("-fx-text-fill: #64748b; -fx-font-size: 11px;");
         Label note = new Label("The owner account must already be connected to this store. Passwords are used only for Firebase sign-in and are never saved.");
         note.setWrapText(true);
         note.setStyle("-fx-text-fill: #64748b; -fx-font-size: 11px;");
         GridPane grid = new GridPane();
-        grid.setHgap(10); grid.setVgap(8); grid.setPadding(new Insets(8, 4, 4, 4));
-        grid.addRow(0, new Label("Owner email"), ownerEmail);
-        grid.addRow(1, new Label("Owner password"), ownerPassword);
-        grid.addRow(2, new Label("Assistant email"), assistantEmail);
-        grid.addRow(3, new Label("Assistant password"), assistantPassword);
-        grid.addRow(4, new Label("Scanner device ID"), deviceId);
-        grid.add(note, 0, 5, 2, 1);
+        grid.setHgap(12); grid.setVgap(9); grid.setPadding(new Insets(8, 4, 4, 4));
+        ColumnConstraints labelColumn = new ColumnConstraints();
+        labelColumn.setMinWidth(145);
+        ColumnConstraints inputColumn = new ColumnConstraints();
+        inputColumn.setHgrow(Priority.ALWAYS);
+        grid.getColumnConstraints().addAll(labelColumn, inputColumn);
+        grid.add(new Label("Owner account"), 0, 0, 2, 1);
+        grid.addRow(1, new Label("Email"), ownerEmail);
+        grid.addRow(2, new Label("Password"), ownerPassword);
+        grid.add(new Separator(), 0, 3, 2, 1);
+        grid.add(new Label("Mobile app account"), 0, 4, 2, 1);
+        grid.addRow(5, new Label("Email"), assistantEmail);
+        grid.addRow(6, new Label("Password"), assistantPassword);
+        grid.add(useOwnerAccount, 0, 7, 2, 1);
+        grid.add(new Label("Mobile device name"), 0, 8);
+        grid.add(deviceId, 1, 8);
+        grid.add(deviceHint, 1, 9);
+        grid.add(note, 0, 10, 2, 1);
+        ownerEmail.textProperty().addListener((o, oldValue, newValue) -> {
+            if (useOwnerAccount.isSelected()) assistantEmail.setText(newValue);
+        });
+        ownerPassword.textProperty().addListener((o, oldValue, newValue) -> {
+            if (useOwnerAccount.isSelected()) assistantPassword.setText(newValue);
+        });
+        useOwnerAccount.selectedProperty().addListener((o, wasSelected, selected) -> {
+            assistantEmail.setDisable(selected);
+            assistantPassword.setDisable(selected);
+            if (selected) {
+                assistantEmail.setText(ownerEmail.getText());
+                assistantPassword.setText(ownerPassword.getText());
+            }
+        });
         Dialog<ButtonType> dialog = new Dialog<>();
-        dialog.setTitle("Set up assistant account");
-        dialog.setHeaderText("Create or update the assistant login for this store");
+        dialog.setTitle("Set up store mobile access");
+        dialog.setHeaderText("Connect a mobile user to this store");
         dialog.getDialogPane().setContent(grid);
-        ButtonType save = new ButtonType("Save assistant", ButtonBar.ButtonData.OK_DONE);
+        ButtonType save = new ButtonType("Save mobile access", ButtonBar.ButtonData.OK_DONE);
         dialog.getDialogPane().getButtonTypes().addAll(save, ButtonType.CANCEL);
         dialog.getDialogPane().lookupButton(save).disableProperty().bind(
                 ownerEmail.textProperty().isEmpty().or(ownerPassword.textProperty().isEmpty())
@@ -227,26 +259,26 @@ public class RetailAssistantBillsController implements Initializable {
         String ownerMail = ownerEmail.getText().trim();
         String ownerPass = ownerPassword.getText();
         String assistantMail = assistantEmail.getText().trim();
-        String assistantPass = assistantPassword.getText();
+        String assistantPass = useOwnerAccount.isSelected() ? ownerPass : assistantPassword.getText();
         String scannerId = deviceId.getText().trim();
-        transportLabel.setText("Creating assistant account and binding its device…");
+        transportLabel.setText("Saving mobile access and binding the device…");
         setupAssistantBtn.setDisable(true);
         AppExecutor.runTask(new javafx.concurrent.Task<Void>() {
             @Override protected Void call() throws Exception {
                 FirebaseEmailPasswordTokenProvider tokens = new FirebaseEmailPasswordTokenProvider(
                         key, () -> new FirebaseEmailPasswordTokenProvider.Credentials(ownerMail, ownerPass));
                 new FirebaseStoreSetupClient(project, key, activeCloudIdentity, tokens)
-                        .provisionAssistant(assistantMail, assistantPass, scannerId);
+                        .provisionAssistant(assistantMail, assistantPass, scannerId, ownerMail);
                 return null;
             }
             @Override protected void succeeded() {
                 setupAssistantBtn.setDisable(false);
-                transportLabel.setText("Assistant account is ready. Sign in on the scanner app with " + assistantMail + ".");
+                transportLabel.setText("Mobile access is ready. Sign in on the assistant app with " + assistantMail + ".");
             }
             @Override protected void failed() {
                 setupAssistantBtn.setDisable(false);
                 Throwable error = getException();
-                transportLabel.setText("Assistant setup failed: " + (error == null ? "unknown error" : error.getMessage()));
+                transportLabel.setText("Mobile access setup failed: " + (error == null ? "unknown error" : error.getMessage()));
             }
         });
     }

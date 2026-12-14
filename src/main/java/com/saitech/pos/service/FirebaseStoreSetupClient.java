@@ -38,8 +38,8 @@ public final class FirebaseStoreSetupClient {
         this.ownerToken = ownerToken;
     }
 
-    /** Creates the assistant Auth account (or signs in to an existing one) and binds it to this store. */
-    public void provisionAssistant(String email, String password, String deviceId)
+    /** Creates/signs in the mobile user and binds its device to this store. */
+    public void provisionAssistant(String email, String password, String deviceId, String ownerEmail)
             throws RetailAssistantCloudException {
         if (email == null || !email.contains("@") || password == null || password.length() < 6) {
             throw new RetailAssistantCloudException("Enter a valid assistant email and a password of at least 6 characters");
@@ -52,8 +52,14 @@ public final class FirebaseStoreSetupClient {
         String uid = auth.path("localId").asText("");
         if (uid.isBlank()) throw new RetailAssistantCloudException("Firebase did not return an assistant user ID");
 
+        // A single-owner store may use the same Firebase account on mobile.
+        // Keep that membership as owner so desktop permissions are retained.
+        boolean ownerMobileAccount = ownerEmail != null
+                && email.trim().equalsIgnoreCase(ownerEmail.trim());
+        String membershipRole = ownerMobileAccount ? "owner" : "assistant";
+
         ObjectNode fields = mapper.createObjectNode();
-        fields.set("role", stringField("assistant"));
+        fields.set("role", stringField(membershipRole));
         fields.set("active", booleanField(true));
         fields.set("deviceId", stringField(deviceId.trim()));
         fields.set("email", stringField(email.trim()));

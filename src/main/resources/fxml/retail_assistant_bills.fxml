@@ -20,7 +20,7 @@
         <HBox spacing="8" alignment="CENTER_RIGHT" styleClass="assistant-header-actions">
             <Button fx:id="copyCloudIdentityBtn" text="Copy setup" onAction="#copyCloudIdentity" disable="true" styleClass="secondary-button"/>
             <Button fx:id="connectFirebaseBtn" text="Connect store" onAction="#connectFirebase" styleClass="secondary-button"/>
-            <Button fx:id="setupAssistantBtn" text="Set up assistant" onAction="#setupAssistant" styleClass="secondary-button"/>
+            <Button fx:id="setupAssistantBtn" text="Set up store mobile access" onAction="#setupAssistant" styleClass="secondary-button"/>
             <Button fx:id="refreshBtn" text="↻  Refresh" onAction="#refresh" styleClass="btn-primary"/>
         </HBox>
     </VBox>
