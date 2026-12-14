@@ -8,6 +8,9 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.nio.charset.StandardCharsets;
 import java.util.Enumeration;
 import java.util.concurrent.Executors;
@@ -147,11 +150,17 @@ public class ScannerDiscoveryServer {
     // ── Utility ───────────────────────────────────────────────────────────────
 
     /**
-     * Returns the first non-loopback, non-link-local IPv4 LAN address, or null.
+     * Returns the most likely reachable private IPv4 LAN address.
+     *
+     * macOS and Windows machines commonly have VPN, Docker, VMware and
+     * virtual adapter addresses in addition to the Wi-Fi/Ethernet address.
+     * Returning the first interface made the QR code point at an unreachable
+     * adapter, even though the WebSocket server itself was healthy.
      */
     public static String getLocalIp() {
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            List<AddressCandidate> candidates = new ArrayList<>();
             while (interfaces.hasMoreElements()) {
                 NetworkInterface ni = interfaces.nextElement();
                 if (ni.isLoopback() || !ni.isUp()) continue;
@@ -161,13 +170,34 @@ public class ScannerDiscoveryServer {
                     if (addr instanceof java.net.Inet4Address
                             && !addr.isLoopbackAddress()
                             && !addr.isLinkLocalAddress()) {
-                        return addr.getHostAddress();
+                        String ip = addr.getHostAddress();
+                        int score = privateAddressScore(ip);
+                        String name = ni.getName().toLowerCase(java.util.Locale.ROOT);
+                        if (name.contains("utun") || name.contains("tun")
+                                || name.contains("tap") || name.contains("docker")
+                                || name.contains("vmnet") || name.contains("vbox")) {
+                            score -= 100;
+                        }
+                        candidates.add(new AddressCandidate(ip, score));
                     }
                 }
             }
+            return candidates.stream()
+                    .max(Comparator.comparingInt(AddressCandidate::score))
+                    .map(AddressCandidate::ip)
+                    .orElse(null);
         } catch (SocketException e) {
             logger.warn("Could not determine local IP: {}", e.getMessage());
         }
         return null;
     }
+
+    private static int privateAddressScore(String ip) {
+        if (ip.startsWith("192.168.")) return 40;
+        if (ip.startsWith("10.")) return 30;
+        if (ip.matches("172\\.(1[6-9]|2[0-9]|3[0-1])\\..*")) return 20;
+        return 0;
+    }
+
+    private record AddressCandidate(String ip, int score) {}
 }

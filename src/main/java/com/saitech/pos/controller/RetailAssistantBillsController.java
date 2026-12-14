@@ -8,6 +8,7 @@ import com.saitech.pos.model.HeldSale;
 import com.saitech.pos.model.SalePayment;
 import com.saitech.pos.service.FirebaseEmailPasswordTokenProvider;
 import com.saitech.pos.service.FirebaseRetailAssistantFirestoreClient;
+import com.saitech.pos.service.FirebaseStoreSetupClient;
 import com.saitech.pos.service.RetailAssistantBillConversionService;
 import com.saitech.pos.service.RetailAssistantCloudClient;
 import com.saitech.pos.service.RetailAssistantCloudException;
@@ -51,6 +52,7 @@ public class RetailAssistantBillsController implements Initializable {
     @FXML private Label queueBadge;
     @FXML private Button copyCloudIdentityBtn;
     @FXML private Button connectFirebaseBtn;
+    @FXML private Button setupAssistantBtn;
     @FXML private Button refreshBtn;
     @FXML private Button convertBtn;
     @FXML private Button rejectBtn;
@@ -177,6 +179,76 @@ public class RetailAssistantBillsController implements Initializable {
         createCoordinator(projectId, apiKey, ownerEmail, ownerPassword);
         transportLabel.setText("Connected to Firebase. Pulling bills for this store…");
         refresh();
+    }
+
+    @FXML private void setupAssistant() {
+        if (activeCloudIdentity == null || !LicenseManager.isLicenseValid()) {
+            transportLabel.setText("Activate a valid retail license before setting up an assistant.");
+            return;
+        }
+        String projectId = Constants.RETAIL_ASSISTANT_FIREBASE_PROJECT_ID;
+        String apiKey = Constants.RETAIL_ASSISTANT_FIREBASE_WEB_API_KEY;
+        if (projectId == null || projectId.isBlank() || apiKey == null || apiKey.isBlank()) {
+            transportLabel.setText("Firebase is not configured in this CredaERP release.");
+            return;
+        }
+        TextField ownerEmail = new TextField();
+        ownerEmail.setPromptText("owner@example.com");
+        PasswordField ownerPassword = new PasswordField();
+        PasswordField assistantPassword = new PasswordField();
+        TextField assistantEmail = new TextField();
+        assistantEmail.setPromptText("assistant@example.com");
+        TextField deviceId = new TextField("flutter-device");
+        Label note = new Label("The owner account must already be connected to this store. Passwords are used only for Firebase sign-in and are never saved.");
+        note.setWrapText(true);
+        note.setStyle("-fx-text-fill: #64748b; -fx-font-size: 11px;");
+        GridPane grid = new GridPane();
+        grid.setHgap(10); grid.setVgap(8); grid.setPadding(new Insets(8, 4, 4, 4));
+        grid.addRow(0, new Label("Owner email"), ownerEmail);
+        grid.addRow(1, new Label("Owner password"), ownerPassword);
+        grid.addRow(2, new Label("Assistant email"), assistantEmail);
+        grid.addRow(3, new Label("Assistant password"), assistantPassword);
+        grid.addRow(4, new Label("Scanner device ID"), deviceId);
+        grid.add(note, 0, 5, 2, 1);
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Set up assistant account");
+        dialog.setHeaderText("Create or update the assistant login for this store");
+        dialog.getDialogPane().setContent(grid);
+        ButtonType save = new ButtonType("Save assistant", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(save, ButtonType.CANCEL);
+        dialog.getDialogPane().lookupButton(save).disableProperty().bind(
+                ownerEmail.textProperty().isEmpty().or(ownerPassword.textProperty().isEmpty())
+                        .or(assistantEmail.textProperty().isEmpty()).or(assistantPassword.textProperty().isEmpty())
+                        .or(deviceId.textProperty().isEmpty()));
+        if (dialog.showAndWait().orElse(ButtonType.CANCEL) != save) return;
+
+        String project = projectId.trim();
+        String key = apiKey.trim();
+        String ownerMail = ownerEmail.getText().trim();
+        String ownerPass = ownerPassword.getText();
+        String assistantMail = assistantEmail.getText().trim();
+        String assistantPass = assistantPassword.getText();
+        String scannerId = deviceId.getText().trim();
+        transportLabel.setText("Creating assistant account and binding its device…");
+        setupAssistantBtn.setDisable(true);
+        AppExecutor.runTask(new javafx.concurrent.Task<Void>() {
+            @Override protected Void call() throws Exception {
+                FirebaseEmailPasswordTokenProvider tokens = new FirebaseEmailPasswordTokenProvider(
+                        key, () -> new FirebaseEmailPasswordTokenProvider.Credentials(ownerMail, ownerPass));
+                new FirebaseStoreSetupClient(project, key, activeCloudIdentity, tokens)
+                        .provisionAssistant(assistantMail, assistantPass, scannerId);
+                return null;
+            }
+            @Override protected void succeeded() {
+                setupAssistantBtn.setDisable(false);
+                transportLabel.setText("Assistant account is ready. Sign in on the scanner app with " + assistantMail + ".");
+            }
+            @Override protected void failed() {
+                setupAssistantBtn.setDisable(false);
+                Throwable error = getException();
+                transportLabel.setText("Assistant setup failed: " + (error == null ? "unknown error" : error.getMessage()));
+            }
+        });
     }
 
     private void createCoordinator(String projectId, String apiKey, String email, String password) {

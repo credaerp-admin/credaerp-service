@@ -2588,7 +2588,11 @@ public class POSController implements Initializable {
                     Alert.AlertType.WARNING);
         }
 
-        return false;
+        // selectCustomer() uses showAndWait(), so a customer selected in that
+        // dialog is available immediately. The old code always returned false
+        // here, forcing a second Save click and making the first checkout look
+        // like it had been lost.
+        return selectedCustomer != null;
     }
 
     @FXML
@@ -3352,12 +3356,15 @@ public class POSController implements Initializable {
 
             Customer customer = resolveSelectedCustomerForCompliance();
             if (customer == null) {
-                showAlert(
-                        "Schedule " + scheduleName
-                                + " sale requires a registered customer/patient record before billing.",
-                        Alert.AlertType.WARNING);
                 selectCustomer();
-                return false;
+                customer = resolveSelectedCustomerForCompliance();
+                if (customer == null) {
+                    showAlert(
+                            "Schedule " + scheduleName
+                                    + " sale requires a registered customer/patient record before billing.",
+                            Alert.AlertType.WARNING);
+                    return false;
+                }
             }
             if (customer.getAddress() == null || customer.getAddress().trim().isEmpty()) {
                 showAlert("Selected customer is missing address. Update Customer Master before billing Schedule "
@@ -3560,6 +3567,7 @@ public class POSController implements Initializable {
         Task<SaveBillResult> saveTask = new Task<>() {
             @Override
             protected SaveBillResult call() throws Exception {
+                updateMessage("Preparing bill transaction…");
                 SaleInvoice invoice = new SaleInvoice();
                 invoice.setInvoiceDate(billingDateTimeSnapshot);
                 invoice.setCustomerId(customerSnapshot.getId());
@@ -3651,6 +3659,7 @@ public class POSController implements Initializable {
                 invoice.setCashReceived(CashTenderUtil.money(cashReceived));
                 invoice.setChangeDue(CashTenderUtil.money(changeDue));
 
+                updateMessage("Saving bill and updating stock…");
                 int invoiceId = new com.saitech.pos.service.SaleService().processSale(invoice, false);
                 if (invoiceId > 0 && assistantRequestIdSnapshot != null) {
                     new RetailAssistantBillDAO().markCompleted(assistantRequestIdSnapshot, invoiceId, invoice.getInvoiceNo());
@@ -3661,6 +3670,7 @@ public class POSController implements Initializable {
                 if (invoiceId <= 0) {
                     return new SaveBillResult(null, null);
                 }
+                updateMessage("Finalizing invoice and print data…");
                 if (invoice.getReissuedCreditNoteNo() != null && !invoice.getReissuedCreditNoteNo().isBlank()
                         && invoice.getReissuedCreditNote() == null) {
                     invoice.setReissuedCreditNote(saleDAO.getCreditNoteByNo(invoice.getReissuedCreditNoteNo()));
@@ -3752,7 +3762,11 @@ public class POSController implements Initializable {
             }
         };
 
-        AppExecutor.runTask(saveTask);
+        if (posStatusLabel != null) {
+            posStatusLabel.textProperty().bind(saveTask.messageProperty());
+            posStatusLabel.setVisible(true);
+        }
+        AppExecutor.executeDbTask(saveTask);
     }
 
     private PaymentService getIntegratedPaymentService(List<SalePayment> payments) {
