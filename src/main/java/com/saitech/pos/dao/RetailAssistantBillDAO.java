@@ -40,14 +40,15 @@ public class RetailAssistantBillDAO {
         bill.setCloudTenantKey(activeCloudTenantKey);
         String headerSql = """
                 INSERT INTO retail_assistant_bill
-                    (request_id, tenant_id, cloud_tenant_key, device_id, assistant_user_id,
+                    (request_id, tenant_id, cloud_tenant_key, device_id, assistant_user_id, assistant_email,
                      customer_name, customer_phone, status, subtotal, discount_amount,
                      basket_discount_amount, net_amount, notes, captured_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                 ON CONFLICT (tenant_id, request_id) DO UPDATE SET
                     cloud_tenant_key = EXCLUDED.cloud_tenant_key,
                     device_id = EXCLUDED.device_id,
                     assistant_user_id = EXCLUDED.assistant_user_id,
+                    assistant_email = EXCLUDED.assistant_email,
                     customer_name = EXCLUDED.customer_name,
                     customer_phone = EXCLUDED.customer_phone,
                     subtotal = EXCLUDED.subtotal,
@@ -72,6 +73,7 @@ public class RetailAssistantBillDAO {
                     ps.setObject(p++, cloudTenantKey);
                     ps.setString(p++, bill.getDeviceId());
                     ps.setString(p++, bill.getAssistantUserId());
+                    ps.setString(p++, bill.getAssistantEmail());
                     ps.setString(p++, bill.getCustomerName());
                     ps.setString(p++, bill.getCustomerPhone());
                     ps.setString(p++, RetailAssistantBill.STATUS_PENDING);
@@ -137,6 +139,56 @@ public class RetailAssistantBillDAO {
             }
         } catch (SQLException e) {
             logger.error("Could not load pending assistant provisional bills", e);
+        }
+        return result;
+    }
+
+    /** Loads the owner-visible local history, including completed and rejected bills. */
+    public List<RetailAssistantBill> findHistory(int limit) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        int safeLimit = Math.max(1, Math.min(limit, 5000));
+        String sql = "SELECT * FROM retail_assistant_bill WHERE tenant_id = ? ORDER BY captured_at DESC, id DESC LIMIT ?";
+        List<RetailAssistantBill> result = new ArrayList<>();
+        try (Connection conn = DatabaseUtil.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            ps.setInt(2, safeLimit);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    RetailAssistantBill bill = mapBill(rs);
+                    bill.setLines(loadLines(conn, bill.getRequestId(), tenantId));
+                    result.add(bill);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Could not load assistant bill history", e);
+        }
+        return result;
+    }
+
+    public record AssistantPerformance(String assistantUserId, String assistantEmail,
+                                       String deviceId, long billCount, long completedCount,
+                                       BigDecimal totalValue) {}
+
+    /** Aggregates all locally mirrored assistant bills for the owner performance view. */
+    public List<AssistantPerformance> findPerformance() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String sql = "SELECT COALESCE(NULLIF(assistant_user_id, ''), 'Unknown') AS assistant_user_id, "
+                + "COALESCE(NULLIF(MAX(assistant_email), ''), 'Email unavailable') AS assistant_email, "
+                + "COALESCE(NULLIF(MAX(device_id), ''), 'Unknown device') AS device_id, "
+                + "COUNT(*) AS bill_count, SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) AS completed_count, "
+                + "COALESCE(SUM(CASE WHEN status = 'COMPLETED' THEN net_amount ELSE 0 END), 0) AS total_value "
+                + "FROM retail_assistant_bill WHERE tenant_id = ? GROUP BY COALESCE(NULLIF(assistant_user_id, ''), 'Unknown') "
+                + "ORDER BY total_value DESC, bill_count DESC";
+        List<AssistantPerformance> result = new ArrayList<>();
+        try (Connection conn = DatabaseUtil.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) result.add(new AssistantPerformance(rs.getString("assistant_user_id"),
+                        rs.getString("assistant_email"), rs.getString("device_id"), rs.getLong("bill_count"),
+                        rs.getLong("completed_count"), rs.getBigDecimal("total_value")));
+            }
+        } catch (SQLException e) {
+            logger.error("Could not load assistant performance", e);
         }
         return result;
     }
@@ -298,6 +350,7 @@ public class RetailAssistantBillDAO {
                 .cloudTenantKey((UUID) rs.getObject("cloud_tenant_key"))
                 .deviceId(rs.getString("device_id"))
                 .assistantUserId(rs.getString("assistant_user_id"))
+                .assistantEmail(rs.getString("assistant_email"))
                 .customerName(rs.getString("customer_name"))
                 .customerPhone(rs.getString("customer_phone"))
                 .status(rs.getString("status"))

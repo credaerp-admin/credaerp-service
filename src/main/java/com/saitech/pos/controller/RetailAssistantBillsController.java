@@ -48,6 +48,21 @@ public class RetailAssistantBillsController implements Initializable {
     @FXML private TableColumn<RetailAssistantBill, String> phoneCol;
     @FXML private TableColumn<RetailAssistantBill, BigDecimal> amountCol;
     @FXML private TableColumn<RetailAssistantBill, String> statusCol;
+    @FXML private TableColumn<RetailAssistantBill, String> assistantCol;
+    @FXML private TableView<RetailAssistantBill> historyTable;
+    @FXML private TableColumn<RetailAssistantBill, String> historyCapturedCol;
+    @FXML private TableColumn<RetailAssistantBill, String> historyAssistantCol;
+    @FXML private TableColumn<RetailAssistantBill, String> historyDeviceCol;
+    @FXML private TableColumn<RetailAssistantBill, String> historyCustomerCol;
+    @FXML private TableColumn<RetailAssistantBill, BigDecimal> historyAmountCol;
+    @FXML private TableColumn<RetailAssistantBill, String> historyStatusCol;
+    @FXML private TableView<RetailAssistantBillDAO.AssistantPerformance> performanceTable;
+    @FXML private TableColumn<RetailAssistantBillDAO.AssistantPerformance, String> performanceAssistantCol;
+    @FXML private TableColumn<RetailAssistantBillDAO.AssistantPerformance, String> performanceDeviceCol;
+    @FXML private TableColumn<RetailAssistantBillDAO.AssistantPerformance, Number> performanceBillsCol;
+    @FXML private TableColumn<RetailAssistantBillDAO.AssistantPerformance, Number> performanceCompletedCol;
+    @FXML private TableColumn<RetailAssistantBillDAO.AssistantPerformance, BigDecimal> performanceValueCol;
+    @FXML private Label performanceSummaryLabel;
     @FXML private Label detailsLabel;
     @FXML private Label transportLabel;
     @FXML private Label cloudIdentityLabel;
@@ -69,6 +84,7 @@ public class RetailAssistantBillsController implements Initializable {
     private UUID activeCloudIdentity;
     private String licenseSubject;
     private String licenseKeyDigest;
+    private long configuredMobileUsers;
 
     @Override public void initialize(URL url, ResourceBundle rb) {
         capturedCol.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(
@@ -77,6 +93,9 @@ public class RetailAssistantBillsController implements Initializable {
         phoneCol.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getCustomerPhone()));
         amountCol.setCellValueFactory(d -> new javafx.beans.property.SimpleObjectProperty<>(d.getValue().getNetAmount()));
         statusCol.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getStatus()));
+        assistantCol.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(assistantLabel(d.getValue())));
+        configureHistoryColumns();
+        configurePerformanceColumns();
         billTable.getSelectionModel().selectedItemProperty().addListener((o, old, value) -> showDetails(value));
         initializeCloudIdentity();
         configureTransport();
@@ -206,7 +225,7 @@ public class RetailAssistantBillsController implements Initializable {
         Label deviceHint = new Label("Suggested device name; change it only when setting up another phone.");
         deviceHint.setWrapText(true);
         deviceHint.setStyle("-fx-text-fill: #64748b; -fx-font-size: 11px;");
-        Label note = new Label("The owner account must already be connected to this store. Passwords are used only for Firebase sign-in and are never saved.");
+        Label note = new Label("The owner account must already be connected to this store. Add one separate mobile account per assistant; repeat this setup for additional assistants. Passwords are used only for Firebase sign-in and are never saved.");
         note.setWrapText(true);
         note.setStyle("-fx-text-fill: #64748b; -fx-font-size: 11px;");
         GridPane grid = new GridPane();
@@ -267,13 +286,15 @@ public class RetailAssistantBillsController implements Initializable {
             @Override protected Void call() throws Exception {
                 FirebaseEmailPasswordTokenProvider tokens = new FirebaseEmailPasswordTokenProvider(
                         key, () -> new FirebaseEmailPasswordTokenProvider.Credentials(ownerMail, ownerPass));
-                new FirebaseStoreSetupClient(project, key, activeCloudIdentity, tokens)
-                        .provisionAssistant(assistantMail, assistantPass, scannerId, ownerMail);
+                FirebaseStoreSetupClient setup = new FirebaseStoreSetupClient(project, key, activeCloudIdentity, tokens);
+                setup.provisionAssistant(assistantMail, assistantPass, scannerId, ownerMail);
+                configuredMobileUsers = setup.listMembers().stream().filter(m -> m.active() && !"owner".equals(m.role())).count();
                 return null;
             }
             @Override protected void succeeded() {
                 setupAssistantBtn.setDisable(false);
-                transportLabel.setText("Mobile access is ready. Sign in on the assistant app with " + assistantMail + ".");
+                transportLabel.setText("Mobile access is ready. " + configuredMobileUsers + " assistant account"
+                        + (configuredMobileUsers == 1 ? "" : "s") + " configured. Sign in with " + assistantMail + ".");
             }
             @Override protected void failed() {
                 setupAssistantBtn.setDisable(false);
@@ -328,11 +349,63 @@ public class RetailAssistantBillsController implements Initializable {
                 List<RetailAssistantBill> bills = getValue();
                 billTable.setItems(FXCollections.observableArrayList(bills));
                 if (queueBadge != null) queueBadge.setText(bills.size() + " pending");
+                loadHistoryAndPerformance();
                 if (coordinator != null) transportLabel.setText("Connected to Firebase. " + bills.size() + " pending bill" + (bills.size() == 1 ? "" : "s") + ".");
                 setBusy(false);
             }
             @Override protected void failed() { setBusy(false); AlertUtil.showError("Assistant Bills", "Could not load pending bills."); }
         });
+    }
+
+    private void configureHistoryColumns() {
+        historyCapturedCol.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(
+                d.getValue().getCapturedAt() == null ? "" : d.getValue().getCapturedAt().toString()));
+        historyAssistantCol.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(assistantLabel(d.getValue())));
+        historyDeviceCol.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getDeviceId()));
+        historyCustomerCol.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getCustomerName()));
+        historyAmountCol.setCellValueFactory(d -> new javafx.beans.property.SimpleObjectProperty<>(d.getValue().getNetAmount()));
+        historyStatusCol.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getStatus()));
+    }
+
+    private void configurePerformanceColumns() {
+        performanceAssistantCol.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(
+                d.getValue().assistantEmail() + "\n" + d.getValue().assistantUserId()));
+        performanceDeviceCol.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().deviceId()));
+        performanceBillsCol.setCellValueFactory(d -> new javafx.beans.property.SimpleLongProperty(d.getValue().billCount()).asObject());
+        performanceCompletedCol.setCellValueFactory(d -> new javafx.beans.property.SimpleLongProperty(d.getValue().completedCount()).asObject());
+        performanceValueCol.setCellValueFactory(d -> new javafx.beans.property.SimpleObjectProperty<>(d.getValue().totalValue()));
+    }
+
+    private void loadHistoryAndPerformance() {
+        AppExecutor.runTask(new javafx.concurrent.Task<List<Object>>() {
+            @Override protected List<Object> call() {
+                List<Object> result = new java.util.ArrayList<>();
+                result.add(billDAO.findHistory(5000));
+                result.add(billDAO.findPerformance());
+                return result;
+            }
+            @Override protected void succeeded() {
+                @SuppressWarnings("unchecked") List<RetailAssistantBill> history = (List<RetailAssistantBill>) getValue().get(0);
+                @SuppressWarnings("unchecked") List<RetailAssistantBillDAO.AssistantPerformance> performance =
+                        (List<RetailAssistantBillDAO.AssistantPerformance>) getValue().get(1);
+                historyTable.setItems(FXCollections.observableArrayList(history));
+                performanceTable.setItems(FXCollections.observableArrayList(performance));
+                long completed = performance.stream().mapToLong(RetailAssistantBillDAO.AssistantPerformance::completedCount).sum();
+                BigDecimal total = performance.stream().map(RetailAssistantBillDAO.AssistantPerformance::totalValue)
+                        .filter(java.util.Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
+                performanceSummaryLabel.setText(performance.size() + " mobile user" + (performance.size() == 1 ? "" : "s")
+                        + " • " + completed + " completed sale" + (completed == 1 ? "" : "s")
+                        + " • Rs. " + money(total) + " completed value");
+            }
+        });
+    }
+
+    private static String assistantLabel(RetailAssistantBill bill) {
+        if (bill == null) return "";
+        String email = bill.getAssistantEmail();
+        if (email != null && !email.isBlank()) return email;
+        return bill.getAssistantUserId() == null || bill.getAssistantUserId().isBlank()
+                ? "Unknown mobile user" : bill.getAssistantUserId();
     }
 
     @FXML private void convertSelected() {

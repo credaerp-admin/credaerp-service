@@ -119,6 +119,7 @@ class AssistantApi {
   Future<void> submit(ProvisionalBill bill, AssistantBinding binding) async {
     final ref = firestore.doc('stores/${binding.storeId}/assistantBills/${bill.requestId}');
     final payload = bill.toFirestoreJson(storeId: binding.storeId, deviceId: binding.deviceId, assistantUserId: binding.uid);
+    payload['assistantEmail'] = auth.currentUser?.email ?? '';
     final existing = await ref.get();
     if (existing.exists) {
       if (existing.data()?['assistantUserId'] != binding.uid || existing.data()?['deviceId'] != binding.deviceId) {

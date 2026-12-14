@@ -23,7 +23,7 @@ service cloud.firestore {
       // A user can verify only their own membership. Initial owner/assistant
       // membership is bootstrapped from the Firebase console or local admin tool.
       allow get: if signedIn() && request.auth.uid == uid && member(storeId);
-      allow list: if false;
+      allow list: if role(storeId, 'owner');
       allow create, update, delete: if role(storeId, 'owner') && uid != request.auth.uid;
       // A single-owner store may bind the owner's own account to the mobile
       // app, without changing the owner role or active state.

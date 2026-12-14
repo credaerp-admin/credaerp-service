@@ -31,7 +31,10 @@
         <Label text="Owner confirmation required before invoice creation" styleClass="assistant-status-hint"/>
     </HBox>
 
-    <SplitPane VBox.vgrow="ALWAYS" dividerPositions="0.60" styleClass="assistant-bills-split">
+    <TabPane VBox.vgrow="ALWAYS" tabClosingPolicy="UNAVAILABLE" styleClass="assistant-bills-tabs">
+      <Tab text="Review queue">
+        <content>
+          <SplitPane dividerPositions="0.60" styleClass="assistant-bills-split">
         <VBox spacing="10" styleClass="assistant-panel-card">
             <HBox alignment="CENTER_LEFT">
                 <VBox spacing="2">
@@ -44,6 +47,7 @@
             <TableView fx:id="billTable" prefHeight="580" VBox.vgrow="ALWAYS" styleClass="assistant-bills-table">
                 <columns>
                     <TableColumn fx:id="capturedCol" text="Captured" prefWidth="150"/>
+                    <TableColumn fx:id="assistantCol" text="Mobile user" prefWidth="170"/>
                     <TableColumn fx:id="customerCol" text="Customer" prefWidth="170"/>
                     <TableColumn fx:id="phoneCol" text="Mobile" prefWidth="120"/>
                     <TableColumn fx:id="amountCol" text="Amount" prefWidth="100"/>
@@ -68,5 +72,48 @@
                 <Button fx:id="convertBtn" text="Open in POS for final verification" onAction="#convertSelected" styleClass="btn-primary"/>
             </FlowPane>
         </VBox>
-    </SplitPane>
+          </SplitPane>
+        </content>
+      </Tab>
+      <Tab text="Assistant performance">
+        <content>
+          <VBox spacing="12" styleClass="assistant-panel-card">
+            <VBox spacing="3">
+              <Label text="Assistant performance" styleClass="assistant-section-title"/>
+              <Label text="Compare provisional bills and completed sale value by mobile user." styleClass="assistant-section-subtitle"/>
+              <Label fx:id="performanceSummaryLabel" text="Loading performance…" styleClass="assistant-status-text"/>
+            </VBox>
+            <TableView fx:id="performanceTable" VBox.vgrow="ALWAYS" styleClass="assistant-bills-table">
+              <columns>
+                <TableColumn fx:id="performanceAssistantCol" text="Mobile user" prefWidth="260"/>
+                <TableColumn fx:id="performanceDeviceCol" text="Device" prefWidth="180"/>
+                <TableColumn fx:id="performanceBillsCol" text="Bills" prefWidth="100"/>
+                <TableColumn fx:id="performanceCompletedCol" text="Completed" prefWidth="110"/>
+                <TableColumn fx:id="performanceValueCol" text="Completed value" prefWidth="150"/>
+              </columns>
+            </TableView>
+          </VBox>
+        </content>
+      </Tab>
+      <Tab text="All bill history">
+        <content>
+          <VBox spacing="10" styleClass="assistant-panel-card">
+            <VBox spacing="3">
+              <Label text="All assistant bill history" styleClass="assistant-section-title"/>
+              <Label text="Every locally synchronized provisional bill, including completed, rejected, and pending records." styleClass="assistant-section-subtitle"/>
+            </VBox>
+            <TableView fx:id="historyTable" VBox.vgrow="ALWAYS" styleClass="assistant-bills-table">
+              <columns>
+                <TableColumn fx:id="historyCapturedCol" text="Captured" prefWidth="155"/>
+                <TableColumn fx:id="historyAssistantCol" text="Mobile user" prefWidth="210"/>
+                <TableColumn fx:id="historyDeviceCol" text="Device" prefWidth="150"/>
+                <TableColumn fx:id="historyCustomerCol" text="Customer" prefWidth="170"/>
+                <TableColumn fx:id="historyAmountCol" text="Value" prefWidth="110"/>
+                <TableColumn fx:id="historyStatusCol" text="Status" prefWidth="110"/>
+              </columns>
+            </TableView>
+          </VBox>
+        </content>
+      </Tab>
+    </TabPane>
 </VBox>

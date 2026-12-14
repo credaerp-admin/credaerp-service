@@ -37,6 +37,7 @@ public class RetailAssistantBill {
     private UUID cloudTenantKey;
     private String deviceId;
     private String assistantUserId;
+    private String assistantEmail;
     private String customerName;
     private String customerPhone;
     @Builder.Default

@@ -17,7 +17,6 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -25,8 +24,6 @@ import java.util.UUID;
 /** Spark-compatible Firestore REST queue client. It uses only the signed-in user's ID token. */
 public final class FirebaseRetailAssistantFirestoreClient implements RetailAssistantCloudClient {
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
-    // TESTING RETENTION: change to 60 after acceptance testing.
-    private static final int RETENTION_DAYS = 1;
     private static final int PAGE_SIZE = 100;
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
@@ -93,45 +90,10 @@ public final class FirebaseRetailAssistantFirestoreClient implements RetailAssis
     }
     @Override public int purgeCompleted(UUID ignored) throws RetailAssistantCloudException {
         verifyStoreBinding();
-        // Spark-compatible retention: no scheduled function and no server-side
-        // job. The owner refresh performs a bounded cleanup of old queue
-        // payloads while Firestore rules enforce the store scope.
-        Instant cutoff = Instant.now().minus(RETENTION_DAYS, ChronoUnit.DAYS);
-        int deleted = 0;
-        String pageToken = null;
-        do {
-            String query = base + "?pageSize=" + PAGE_SIZE + "&orderBy=createdAt";
-            if (pageToken != null && !pageToken.isBlank()) {
-                query += "&pageToken=" + java.net.URLEncoder.encode(
-                        pageToken, java.nio.charset.StandardCharsets.UTF_8);
-            }
-            JsonNode root = request(URI.create(query), "GET", null, 200);
-            for (JsonNode doc : root.path("documents")) {
-                String createdAt = text(doc.path("fields"), "createdAt");
-                if (createdAt != null && createdAtInstant(createdAt).isBefore(cutoff)) {
-                    String name = doc.path("name").asText("");
-                    if (name.isBlank()) continue;
-                    try {
-                        request(URI.create(name), "DELETE", null, 200, 204);
-                    } catch (RetailAssistantCloudException deletionFailure) {
-                        // A concurrent owner action or a rules rejection should
-                        // not prevent the remaining retention scan from running.
-                        if (!deletionFailure.getMessage().contains("(404)")) throw deletionFailure;
-                    }
-                    deleted++;
-                }
-            }
-            pageToken = root.path("nextPageToken").asText(null);
-        } while (pageToken != null && !pageToken.isBlank());
-        return deleted;
-    }
-
-    private static Instant createdAtInstant(String value) throws RetailAssistantCloudException {
-        try {
-            return Instant.parse(value);
-        } catch (Exception ex) {
-            throw new RetailAssistantCloudException("Firestore bill has an invalid createdAt timestamp", ex);
-        }
+        // History is an owner-facing record, not disposable queue data. Keep
+        // completed/rejected documents in Firestore until an explicit future
+        // archive policy is introduced.
+        return 0;
     }
 
     private boolean transition(UUID id, String status, Object... changes) throws RetailAssistantCloudException {
@@ -184,6 +146,7 @@ public final class FirebaseRetailAssistantFirestoreClient implements RetailAssis
             UUID requestId = UUID.fromString(text(f, "requestId"));
             RetailAssistantBill b = RetailAssistantBill.builder().requestId(requestId).cloudTenantKey(storeId)
                     .deviceId(text(f, "deviceId")).assistantUserId(text(f, "assistantUserId"))
+                    .assistantEmail(text(f, "assistantEmail"))
                     .customerName(text(f, "customerName")).customerPhone(text(f, "customerPhone"))
                     .status(text(f, "status")).subtotal(decimal(f, "subtotal"))
                     .discountAmount(decimal(f, "discountAmount"))

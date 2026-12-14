@@ -11,6 +11,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Owner-scoped Firebase setup operations. This deliberately uses only the
@@ -36,6 +38,26 @@ public final class FirebaseStoreSetupClient {
         this.apiKey = apiKey.trim();
         this.storeId = storeId;
         this.ownerToken = ownerToken;
+    }
+
+    public record StoreMember(String uid, String email, String role, String deviceId, boolean active) {}
+
+    /** Returns the store users visible to the owner, for self-service management feedback. */
+    public List<StoreMember> listMembers() throws RetailAssistantCloudException {
+        String path = "https://firestore.googleapis.com/v1/projects/" + projectId
+                + "/databases/(default)/documents/stores/" + storeId + "/members?pageSize=100";
+        JsonNode root = request(URI.create(path), "GET", null, 200);
+        List<StoreMember> result = new ArrayList<>();
+        for (JsonNode document : root.path("documents")) {
+            String name = document.path("name").asText("");
+            String uid = name.substring(name.lastIndexOf('/') + 1);
+            JsonNode fields = document.path("fields");
+            result.add(new StoreMember(uid, fields.path("email").path("stringValue").asText(""),
+                    fields.path("role").path("stringValue").asText(""),
+                    fields.path("deviceId").path("stringValue").asText(""),
+                    fields.path("active").path("booleanValue").asBoolean(false)));
+        }
+        return result;
     }
 
     /** Creates/signs in the mobile user and binds its device to this store. */
