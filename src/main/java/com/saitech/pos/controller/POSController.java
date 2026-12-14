@@ -80,6 +80,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicBoolean;
 import com.saitech.pos.service.*;
 import com.saitech.pos.service.payment.*;
 import org.slf4j.Logger;
@@ -88,6 +89,8 @@ import org.slf4j.LoggerFactory;
 public class POSController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(POSController.class);
     private final TaxCalculationService taxCalculationService = new TaxCalculationService();
+    /** Guards the whole checkout transaction, including integrated payment and printing. */
+    private final AtomicBoolean saveInProgress = new AtomicBoolean(false);
 
     @FXML
     private TextField searchField;
@@ -2641,17 +2644,21 @@ public class POSController implements Initializable {
             }
         }
 
-        if (!validateControlledSaleCompliance()) {
-            clearPendingRemoteCheckout();
-            return;
-        }
-
         if (!validateGstCompliance()) {
             clearPendingRemoteCheckout();
             return;
         }
 
+        // Resolve the customer before doctor/prescription validation. Both
+        // dialogs can be required for a pharmacy sale; showing them in a
+        // deterministic order prevents the first Save & Print click from
+        // ending in an apparently empty state.
         if (!ensureCustomerSelectedForSave()) {
+            clearPendingRemoteCheckout();
+            return;
+        }
+
+        if (!validateControlledSaleCompliance()) {
             clearPendingRemoteCheckout();
             return;
         }
@@ -3497,6 +3504,11 @@ public class POSController implements Initializable {
             return;
         }
 
+        if (!saveInProgress.compareAndSet(false, true)) {
+            logger.warn("Save is already in progress. Ignoring duplicate checkout request.");
+            return;
+        }
+
         setUIBusy(true);
 
         final String doctorNameSnapshot = doctorNameField != null ? doctorNameField.getText().trim() : "";
@@ -3694,6 +3706,7 @@ public class POSController implements Initializable {
             @Override
             protected void succeeded() {
                 setUIBusy(false);
+                saveInProgress.set(false);
                 SaveBillResult result = getValue();
                 SaleInvoice savedInvoice = result != null ? result.invoice : null;
                 if (savedInvoice != null && savedInvoice.getId() > 0) {
@@ -3742,6 +3755,7 @@ public class POSController implements Initializable {
             @Override
             protected void failed() {
                 setUIBusy(false);
+                saveInProgress.set(false);
                 clearPendingRemoteCheckout();
                 Throwable e = getException();
                 logger.error("Error saving bill", e);
@@ -3759,6 +3773,14 @@ public class POSController implements Initializable {
                 } else {
                     showAlert("Error saving bill: " + e.getMessage(), Alert.AlertType.ERROR);
                 }
+            }
+
+            @Override
+            protected void cancelled() {
+                setUIBusy(false);
+                saveInProgress.set(false);
+                clearPendingRemoteCheckout();
+                showAlert("Bill saving was cancelled. No invoice was created.", Alert.AlertType.WARNING);
             }
         };
 
